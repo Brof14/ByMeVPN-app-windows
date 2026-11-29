@@ -72,7 +72,7 @@ test('catalogue latency is one TCP handshake and never starts Xray per row', () 
   // cold tunnel, so the displayed ping stays truthful.
   assert.match(
     native,
-    /measure_tcp_rtt\(&latency_host, endpoint_port, Duration::from_millis\(1400\)\)/,
+    /measure_tcp_rtt\(&latency_host, endpoint_port, Duration::from_millis\(900\)\)/,
   );
   // The handshake is measured before any route changes: once the TUN owns the
   // default route, Xray's own stack answers it locally and every server reads

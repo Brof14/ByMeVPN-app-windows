@@ -215,14 +215,14 @@ pub async fn preflight_xray_server(port: u16, password: &str) -> bool {
     ) else {
         return false;
     };
-    if preflight_attempt(client.clone(), Duration::from_secs(10)).await {
+    if preflight_attempt(client.clone(), Duration::from_secs(6)).await {
         return true;
     }
     // One bounded retry on the same listener distinguishes a transient
     // handshake/startup timeout from a server that genuinely cannot carry
     // HTTPS. The caller still keeps Windows routes untouched until success.
     tokio::time::sleep(Duration::from_millis(600)).await;
-    preflight_attempt(client, Duration::from_secs(5)).await
+    preflight_attempt(client, Duration::from_secs(3)).await
 }
 
 async fn preflight_attempt(client: reqwest::Client, budget: Duration) -> bool {

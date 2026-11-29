@@ -50,7 +50,7 @@ static API_CLIENT: OnceLock<Client> = OnceLock::new();
 // that proof for a few minutes lets a reconnect skip a whole extra Xray process
 // and a second HTTPS round trip while staying bounded to one server config.
 static PREFLIGHT_CACHE: OnceLock<Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
-const PREFLIGHT_CACHE_TTL: Duration = Duration::from_secs(600);
+const PREFLIGHT_CACHE_TTL: Duration = Duration::from_secs(1200);
 
 fn preflight_cache_hit(key: &str) -> bool {
     let now = std::time::Instant::now();
@@ -2225,7 +2225,7 @@ pub async fn vpn_start(
         // that landed while Windows was still settling, not a dead country:
         // customers made it work by pressing "Повторить". Do that once here.
         Err(error) if is_transient_start_failure(&error) => {
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
             vpn_start_inner(app, &state, node_code, false).await
         }
         Err(error) => Err(error),
@@ -2299,16 +2299,18 @@ async fn vpn_start_inner(
 
     cancellation_requested()?;
     // Check that user has an active or trial subscription before launching tunnel
-    let sub_status = request_in_session(
-        &app,
-        Method::GET,
-        "/subscription/status",
-        None,
-        true,
-        false,
-        Some(generation),
-    )
-    .await
+    let sub_status = tokio::select! {
+        result = request_in_session(
+            &app,
+            Method::GET,
+            "/subscription/status",
+            None,
+            true,
+            false,
+            Some(generation),
+        ) => result,
+        _ = wait_for_connect_cancel() => return Err(CONNECTION_CANCELLED.into()),
+    }
     .map_err(|e| format!("Не удалось проверить подписку. Подключение не начато: {e}"))?;
     let subscription = sub_status.get("subscription").unwrap_or(&sub_status);
     let status = subscription
@@ -2368,20 +2370,25 @@ async fn vpn_start_inner(
     // after the real-server preflight. This keeps the comparison before any
     // Windows route change while overlapping it with Xray startup work.
     let baseline_task = tauri::async_runtime::spawn(crate::egress::public_egress_ip());
-    let session_val = match request_in_session(
-        &app,
-        Method::POST,
-        "/vpn/session",
-        Some(json!({
-            "node_code": chosen_node,
-            "install_id": id
-        })),
-        true,
-        false,
-        Some(generation),
-    )
-    .await
-    {
+    let session_val = tokio::select! {
+        result = request_in_session(
+            &app,
+            Method::POST,
+            "/vpn/session",
+            Some(json!({
+                "node_code": chosen_node,
+                "install_id": id
+            })),
+            true,
+            false,
+            Some(generation),
+        ) => result,
+        _ = wait_for_connect_cancel() => {
+            baseline_task.abort();
+            return Err(CONNECTION_CANCELLED.into());
+        }
+    };
+    let session_val = match session_val {
         Ok(value) => value,
         Err(error) => {
             baseline_task.abort();
@@ -2469,7 +2476,7 @@ async fn vpn_start_inner(
         // is the real distance, and it runs beside the preflight below.
         let latency_host = host.to_string();
         let latency_task = tauri::async_runtime::spawn(async move {
-            measure_tcp_rtt(&latency_host, endpoint_port, Duration::from_millis(1400)).await
+            measure_tcp_rtt(&latency_host, endpoint_port, Duration::from_millis(900)).await
         });
 
         // The preflight below parses and runs this exact configuration, so a
@@ -2536,7 +2543,7 @@ async fn vpn_start_inner(
             };
             let preflight_process_running = matches!(preflight_child.try_wait(), Ok(None));
             let preflight_listener_ready = preflight_process_running
-                && wait_for_probe_listener(probe_port, Duration::from_secs(8)).await;
+                && wait_for_probe_listener(probe_port, Duration::from_secs(4)).await;
             let preflight_server_reachable = preflight_listener_ready
                 && tokio::select! {
                     reachable = preflight_xray_server(probe_port, &probe_password) => reachable,
@@ -2559,7 +2566,7 @@ async fn vpn_start_inner(
             }
             if !preflight_listener_ready {
                 return Err(format!(
-                    "Xray не открыл локальный порт проверки за 8 секунд.{} Маршруты Windows не менялись. Журнал: {}. Попробуйте другой сервер.",
+                    "Xray не открыл локальный порт проверки за 4 секунды.{} Маршруты Windows не менялись. Журнал: {}. Попробуйте другой сервер.",
                     log_diagnosis(&startup_log),
                     startup_log.display()
                 ));
@@ -2579,7 +2586,7 @@ async fn vpn_start_inner(
         // so this request can never accidentally measure the VPN egress.
         // A slow baseline lookup must never hold the tunnel hostage; without it
         // the connection stays explicitly unverified until the next probe.
-        let baseline_ip = match tokio::time::timeout(Duration::from_millis(500), baseline_task)
+        let baseline_ip = match tokio::time::timeout(Duration::from_millis(300), baseline_task)
             .await
         {
             Ok(Ok(Ok(ip))) => Some(ip),
@@ -2646,10 +2653,10 @@ async fn vpn_start_inner(
                 stop_failed_tun(&mut child, &config_path).await?;
                 return Err(CONNECTION_CANCELLED.into());
             }
-            result = tokio::time::timeout(Duration::from_secs(15), async {
+            result = tokio::time::timeout(Duration::from_secs(10), async {
             if !crate::egress::wait_for_attestation_listener(
                 probe_port,
-                Duration::from_secs(2),
+                Duration::from_secs(1),
             )
             .await
             {
@@ -2668,7 +2675,7 @@ async fn vpn_start_inner(
                 // coming up, which is how a healthy server was once reported
                 // as "no traffic". One bounded retry costs a working
                 // connection nothing and removes that false failure.
-                tokio::time::sleep(Duration::from_millis(300)).await;
+                tokio::time::sleep(Duration::from_millis(150)).await;
                 proof = match tokio::time::timeout(
                     Duration::from_secs(4),
                     verify_tunnel_path(baseline_ip, probe_port, &probe_password),
@@ -2690,7 +2697,7 @@ async fn vpn_start_inner(
                 async { latency_task.await.unwrap_or_default() },
             );
             if routes.definitely_missing() {
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
                 routes = crate::tun_health::inspect().await;
             }
             let healthy = crate::tun_health::health_proves_connection(

@@ -6,13 +6,17 @@ use uuid::Uuid;
 /// Russian segment, the government list, the country TLDs and the state
 /// services host. Used both to answer Russian names from a Russian resolver
 /// and to route them direct.
-const RU_DOMAINS: [&str; 6] = [
+const RU_DOMAINS: [&str; 10] = [
     "geosite:category-ru",
     "geosite:category-gov-ru",
     "domain:ru",
     "domain:su",
     "domain:xn--p1ai",
     "domain:gosuslugi.ru",
+    "domain:yandex.net",
+    "domain:vk.com",
+    "domain:mail.ru",
+    "domain:mos.ru",
 ];
 
 fn text<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
@@ -431,13 +435,21 @@ pub fn build_tun_config_split(
     // site is carried through the tunnel, where many Russian sites refuse to
     // serve. Windows' DNS leak filters exempt Xray's own queries, so this one
     // leaves through the physical adapter.
+    // Two Russian resolvers are configured: if the primary (Yandex) is
+    // unreachable, Xray falls back to the secondary instead of leaving the
+    // name unresolved. `skipFallback` is intentionally omitted so fallback is
+    // allowed.
     const RU_DNS: &str = "77.88.8.8";
+    const RU_DNS_SECONDARY: &str = "77.88.8.1";
     let mut dns_entries: Vec<Value> = Vec::new();
     if bypass_ru {
         dns_entries.push(json!({
             "address": RU_DNS,
-            "domains": RU_DOMAINS,
-            "skipFallback": true
+            "domains": RU_DOMAINS
+        }));
+        dns_entries.push(json!({
+            "address": RU_DNS_SECONDARY,
+            "domains": RU_DOMAINS
         }));
     }
     dns_entries.extend(dns_servers.iter().map(|server| json!(server)));
@@ -466,7 +478,7 @@ pub fn build_tun_config_split(
         // country, not from the exit.
         rules.push(json!({
             "type": "field",
-            "ip": [format!("{RU_DNS}/32")],
+            "ip": [format!("{RU_DNS}/32"), format!("{RU_DNS_SECONDARY}/32")],
             "outboundTag": "direct"
         }));
     }
@@ -546,7 +558,7 @@ pub fn build_tun_config_split(
             // name. `routeOnly` keeps the address the system actually dials.
             "sniffing": {
                 "enabled": true,
-                "destOverride": ["http", "tls"],
+                "destOverride": ["http", "tls", "quic"],
                 "routeOnly": true
             },
             "settings": {
@@ -1061,8 +1073,8 @@ mod tests {
             config["dns"]["servers"][0]["domains"][0],
             "geosite:category-ru"
         );
-        assert_eq!(config["dns"]["servers"][0]["skipFallback"], true);
-        assert_eq!(config["dns"]["servers"][1], "94.140.14.14");
+        assert_eq!(config["dns"]["servers"][1]["address"], "77.88.8.1");
+        assert_eq!(config["dns"]["servers"][2], "94.140.14.14");
         assert_eq!(config["inbounds"][0]["settings"]["dns"][0], "94.140.14.14");
         assert!(build_tun_config_ext(&session(), true, "none", "untrusted").is_err());
     }
@@ -1389,7 +1401,7 @@ mod tests {
         assert_eq!(config["inbounds"][0]["sniffing"]["routeOnly"], true);
         assert_eq!(
             config["inbounds"][0]["sniffing"]["destOverride"],
-            json!(["http", "tls"])
+            json!(["http", "tls", "quic"])
         );
     }
 

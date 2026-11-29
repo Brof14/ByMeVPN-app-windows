@@ -3309,7 +3309,10 @@ button:disabled, input:disabled {
   outline: 3px solid #2ee9b8;
 }
 #vpn-power-ring[aria-busy="true"], #vpn-power-ring-off[aria-busy="true"] {
-  pointer-events: none;
+  /* Keep the power button clickable while connecting so the tap can cancel
+     the in-progress connection (see toggleVpn/cancelVpnConnect). */
+  pointer-events: auto;
+  cursor: pointer;
   opacity: .72;
 }
 /* Google uses a native system-browser PKCE login. Do not hide the button. */

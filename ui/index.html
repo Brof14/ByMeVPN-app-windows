@@ -878,7 +878,7 @@
                 <div class="android-support-card-group">
                   <button type="button" class="android-support-row" id="card-support-about">
                     <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></span>
-                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="1.2.35">Версия 1.2.35</span></span>
+                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="1.2.36">Версия 1.2.36</span></span>
                     <span class="android-support-row-arrow" aria-hidden="true">›</span>
                   </button>
                   <button type="button" class="android-support-row" id="card-support-legal">
@@ -950,6 +950,27 @@
                       <span class="switch-slider"></span>
                     </label>
                   </div>
+                  <div class="card-divider-line"></div>
+                  <div class="setting-item-row">
+                    <span class="setting-row-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="m8 11 4 4 4-4"/><path d="M4.5 18.5h15"/></svg></span>
+                    <div class="setting-copy-column">
+                      <strong data-i18n="background_updates_title">Фоновое обновление</strong>
+                      <span data-i18n="background_updates_desc">ByMeVPN сам проверяет новые версии и предлагает обновиться</span>
+                    </div>
+                    <label class="switch-control">
+                      <input type="checkbox" id="set-background-updates" checked />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                  <div class="card-divider-line"></div>
+                  <div class="setting-item-row">
+                    <span class="setting-row-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg></span>
+                    <div class="setting-copy-column">
+                      <strong data-i18n="update_check_title">Проверить обновления</strong>
+                      <span id="update-check-status" data-i18n="update_check_idle">Установлена последняя версия</span>
+                    </div>
+                    <button type="button" id="btn-check-updates" class="btn-secondary update-check-button" data-i18n="update_check_action">Проверить</button>
+                  </div>
                 </div>
                 <div class="settings-bottom-bar android-settings-version">
                   <div class="settings-version-block">
@@ -966,7 +987,7 @@
                         <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#vShieldGrad)"/>
                       </svg>
                     </div>
-                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="1.2.35">Версия 1.2.35</span></span>
+                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="1.2.36">Версия 1.2.36</span></span>
                   </div>
                 </div>
               </section>
@@ -1385,6 +1406,18 @@
         <div id="vpn-health-details" class="mobile-health-results" role="status" aria-live="polite">—</div>
         <button type="button" id="btn-vpn-health-refresh" class="btn-secondary"
                 data-i18n="vpn_health_refresh">Проверить повторно</button>
+      </div>
+    </div>
+
+    <!-- In-app update offer: the app checks by itself, no browser needed. -->
+    <div id="update-banner" class="update-banner hidden" role="status" aria-live="polite">
+      <div class="update-banner-copy">
+        <strong id="update-banner-title">Доступно обновление</strong>
+        <span id="update-banner-text">Приложение обновится само, ничего скачивать не нужно.</span>
+      </div>
+      <div class="update-banner-actions">
+        <button type="button" id="btn-update-install" class="btn-primary update-banner-button">Обновить</button>
+        <button type="button" id="btn-update-later" class="btn-secondary update-banner-button">Позже</button>
       </div>
     </div>
 

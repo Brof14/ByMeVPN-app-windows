@@ -2088,13 +2088,19 @@ fn default_settings() -> Value {
         "dnsMode": "cloudflare",
         "killSwitch": false,
         "language": "system",
+        "backgroundUpdates": true,
         "selectedServerCode": "auto"
     })
 }
 
 fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
     match key {
-        "autoStart" | "autoConnect" | "autoReconnect" | "bypassRu" | "splitTunneling" => {
+        "autoStart"
+        | "autoConnect"
+        | "autoReconnect"
+        | "backgroundUpdates"
+        | "bypassRu"
+        | "splitTunneling" => {
             if !value.is_boolean() {
                 return Err("Эта настройка должна иметь значение вкл./выкл.".into());
             }
@@ -2225,7 +2231,7 @@ pub async fn vpn_start(
         // that landed while Windows was still settling, not a dead country:
         // customers made it work by pressing "Повторить". Do that once here.
         Err(error) if is_transient_start_failure(&error) => {
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            tokio::time::sleep(Duration::from_millis(50)).await;
             vpn_start_inner(app, &state, node_code, false).await
         }
         Err(error) => Err(error),
@@ -2543,7 +2549,7 @@ async fn vpn_start_inner(
             };
             let preflight_process_running = matches!(preflight_child.try_wait(), Ok(None));
             let preflight_listener_ready = preflight_process_running
-                && wait_for_probe_listener(probe_port, Duration::from_secs(4)).await;
+                && wait_for_probe_listener(probe_port, Duration::from_secs(1)).await;
             let preflight_server_reachable = preflight_listener_ready
                 && tokio::select! {
                     reachable = preflight_xray_server(probe_port, &probe_password) => reachable,
@@ -2653,10 +2659,10 @@ async fn vpn_start_inner(
                 stop_failed_tun(&mut child, &config_path).await?;
                 return Err(CONNECTION_CANCELLED.into());
             }
-            result = tokio::time::timeout(Duration::from_secs(10), async {
+            result = tokio::time::timeout(Duration::from_secs(3), async {
             if !crate::egress::wait_for_attestation_listener(
                 probe_port,
-                Duration::from_secs(1),
+                Duration::from_millis(300),
             )
             .await
             {
@@ -2675,9 +2681,9 @@ async fn vpn_start_inner(
                 // coming up, which is how a healthy server was once reported
                 // as "no traffic". One bounded retry costs a working
                 // connection nothing and removes that false failure.
-                tokio::time::sleep(Duration::from_millis(150)).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
                 proof = match tokio::time::timeout(
-                    Duration::from_secs(4),
+                    Duration::from_secs(1),
                     verify_tunnel_path(baseline_ip, probe_port, &probe_password),
                 )
                 .await
@@ -2697,7 +2703,7 @@ async fn vpn_start_inner(
                 async { latency_task.await.unwrap_or_default() },
             );
             if routes.definitely_missing() {
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
                 routes = crate::tun_health::inspect().await;
             }
             let healthy = crate::tun_health::health_proves_connection(

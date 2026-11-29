@@ -9,6 +9,7 @@ mod service;
 mod tun_config;
 mod tun_health;
 mod tunnel_runtime;
+mod updater;
 mod window_layout;
 #[cfg(windows)]
 mod windows_job;
@@ -179,7 +180,9 @@ fn main() {
             service::window_toggle_maximize,
             service::window_close,
             service::open_external_url,
-            service::open_support_email
+            service::open_support_email,
+            updater::update_check,
+            updater::update_install
         ])
         .build(tauri::generate_context!())
         .expect("ByMeVPN failed to start")

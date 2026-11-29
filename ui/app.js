@@ -44,6 +44,7 @@ const state = {
   },
   connectionBusy: false,
   cancelRequested: false,
+  updateInstalling: false,
   serverSwitchBusy: false,
   vpnSequence: 0,
   connectionError: null,
@@ -481,6 +482,11 @@ const I18N = {
     autostart_desc: 'ByMeVPN будет включаться автоматически при запуске компьютера',
     background_title: 'Оставаться подключённым в фоне',
     background_desc: 'Закрытие окна скроет приложение в область уведомлений и оставит VPN включённым.',
+    background_updates_title: 'Фоновое обновление',
+    background_updates_desc: 'ByMeVPN сам проверяет новые версии и предлагает обновиться',
+    update_check_title: 'Проверить обновления',
+    update_check_idle: 'Установлена последняя версия',
+    update_check_action: 'Проверить',
     bypass_title: 'Российские сайты напрямую',
     bypass_desc: 'Локальные сайты открываются без VPN',
     set_security_title: 'Комфорт и защита',
@@ -876,6 +882,11 @@ const I18N = {
     autostart_desc: 'ByMeVPN starts automatically with your system',
     background_title: 'Stay connected in background',
     background_desc: 'Closing the window hides the app in the system tray and keeps VPN connected.',
+    background_updates_title: 'Background updates',
+    background_updates_desc: 'ByMeVPN checks for new versions by itself and offers to update',
+    update_check_title: 'Check for updates',
+    update_check_idle: 'You are on the latest version',
+    update_check_action: 'Check',
     bypass_title: 'Russian sites directly',
     bypass_desc: 'Russian sites bypass the VPN tunnel',
     set_security_title: 'Comfort & Protection',
@@ -973,6 +984,8 @@ async function loadInitialData() {
     state.settings.autoStart = nativeStartupEnabled;
   }
   applySettingsToUi();
+  // Updates are checked without an account, so this never waits for login.
+  scheduleUpdateChecks();
 
   // Plans can be requested without an authenticated user. Never show stale
   // local price constants as a live checkout option.
@@ -1874,6 +1887,10 @@ function setupEventListeners() {
   document.getElementById('set-autoconnect')?.addEventListener('change', e => handleSettingChange('autoConnect', e.target.checked));
   document.getElementById('set-autoreconnect')?.addEventListener('change', e => handleSettingChange('autoReconnect', e.target.checked));
   document.getElementById('set-background')?.addEventListener('change', (e) => handleSettingChange('stayConnectedInBackground', e.target.checked));
+  document.getElementById('set-background-updates')?.addEventListener('change', (e) => handleSettingChange('backgroundUpdates', e.target.checked));
+  document.getElementById('btn-check-updates')?.addEventListener('click', () => void checkForUpdates({ manual: true }));
+  document.getElementById('btn-update-install')?.addEventListener('click', () => void installAvailableUpdate());
+  document.getElementById('btn-update-later')?.addEventListener('click', dismissUpdateBanner);
   document.getElementById('set-bypass')?.addEventListener('change', (e) => handleSettingChange('bypassRu', e.target.checked));
   document.getElementById('set-dns-mode')?.addEventListener('change', e => handleSettingChange('dnsMode', e.target.value));
 
@@ -4659,6 +4676,7 @@ async function handleSettingChange(key, value) {
     await invoke('save_setting', { key, value });
     state.settings[key] = value;
     if (key === 'language') applyLanguage(value);
+    if (key === 'backgroundUpdates') scheduleUpdateChecks();
     if (key === 'autoReconnect') {
       if (value && state.user && !state.vpnConnected && !state.pollInterval) startStatusPolling();
       if (!value && !state.vpnConnected && state.pollInterval) {
@@ -4695,6 +4713,7 @@ function applySettingsToUi() {
   const setAutoConnect = document.getElementById('set-autoconnect');
   const setAutoReconnect = document.getElementById('set-autoreconnect');
   const setBg = document.getElementById('set-background');
+  const setBackgroundUpdates = document.getElementById('set-background-updates');
   const setBypass = document.getElementById('set-bypass');
   const setDnsMode = document.getElementById('set-dns-mode');
   const setSplitTunnel = document.getElementById('set-split-tunnel');
@@ -4706,10 +4725,103 @@ function applySettingsToUi() {
   if (setAutoConnect) setAutoConnect.checked = !!s.autoConnect;
   if (setAutoReconnect) setAutoReconnect.checked = s.autoReconnect !== false;
   if (setBg) setBg.checked = !!s.stayConnectedInBackground;
+  if (setBackgroundUpdates) setBackgroundUpdates.checked = s.backgroundUpdates !== false;
   if (setBypass) setBypass.checked = !!s.bypassRu;
   if (setDnsMode) setDnsMode.value = s.dnsMode || 'cloudflare';
 
   applyLanguage(s.language || 'system');
+}
+
+// In-app updates. The native side reads the published release, verifies the
+// installer and runs it, so nobody has to open GitHub: the UI only offers
+// what the native check reports.
+const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+let pendingUpdate = null;
+let dismissedUpdateVersion = '';
+let updateCheckTimer = null;
+
+function setUpdateStatus(message) {
+  const status = document.getElementById('update-check-status');
+  if (status) status.textContent = message;
+}
+
+function renderUpdateBanner() {
+  const banner = document.getElementById('update-banner');
+  if (!banner) return;
+  const show = !!pendingUpdate && dismissedUpdateVersion !== pendingUpdate.version;
+  banner.classList.toggle('hidden', !show);
+  if (!show) return;
+  const title = document.getElementById('update-banner-title');
+  const text = document.getElementById('update-banner-text');
+  if (title) title.textContent = uiText(`Доступно обновление ${pendingUpdate.version}`,
+    `Update ${pendingUpdate.version} is available`);
+  if (text) text.textContent = uiText('Приложение обновится само, ничего скачивать не нужно.',
+    'The app updates itself; nothing to download.');
+}
+
+async function checkForUpdates({ manual = false } = {}) {
+  if (manual) setUpdateStatus(uiText('Проверяем обновления…', 'Checking for updates…'));
+  try {
+    const update = await invoke('update_check');
+    if (update && update.version) {
+      if (pendingUpdate?.version !== update.version) dismissedUpdateVersion = '';
+      pendingUpdate = update;
+      setUpdateStatus(uiText(`Доступна версия ${update.version}`, `Version ${update.version} is available`));
+      renderUpdateBanner();
+    } else {
+      pendingUpdate = null;
+      setUpdateStatus(uiText('Установлена последняя версия', 'You are on the latest version'));
+      renderUpdateBanner();
+    }
+    return update;
+  } catch (error) {
+    // A background check never interrupts the user; a manual one explains itself.
+    if (manual) {
+      setUpdateStatus(uiText('Не удалось проверить обновления', 'Could not check for updates'));
+      showToast(error?.message || uiText('Не удалось проверить обновления', 'Could not check for updates'), true);
+    }
+    return null;
+  }
+}
+
+async function installAvailableUpdate() {
+  if (!pendingUpdate || state.updateInstalling) return;
+  const button = document.getElementById('btn-update-install');
+  state.updateInstalling = true;
+  if (button) {
+    button.disabled = true;
+    button.textContent = uiText('Обновляем…', 'Updating…');
+  }
+  setUpdateStatus(uiText('Скачиваем и устанавливаем обновление…', 'Downloading and installing the update…'));
+  try {
+    await invoke('update_install', { version: pendingUpdate.version });
+    showToast(uiText('Обновление устанавливается. Приложение перезапустится.',
+      'The update is installing. The app will restart.'));
+  } catch (error) {
+    state.updateInstalling = false;
+    if (button) {
+      button.disabled = false;
+      button.textContent = uiText('Обновить', 'Update');
+    }
+    setUpdateStatus(uiText('Обновление не установилось', 'The update was not installed'));
+    showToast(error?.message || uiText('Не удалось установить обновление.',
+      'Could not install the update.'), true);
+  }
+}
+
+function dismissUpdateBanner() {
+  dismissedUpdateVersion = pendingUpdate?.version || '';
+  renderUpdateBanner();
+}
+
+function scheduleUpdateChecks() {
+  if (updateCheckTimer) {
+    clearInterval(updateCheckTimer);
+    updateCheckTimer = null;
+  }
+  if (state.settings.backgroundUpdates === false) return;
+  void checkForUpdates();
+  updateCheckTimer = setInterval(() => { void checkForUpdates(); }, UPDATE_CHECK_INTERVAL_MS);
 }
 
 function applyLanguage(lang) {

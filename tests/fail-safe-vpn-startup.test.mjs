@@ -15,7 +15,8 @@ test('selected VPN endpoint must respond before Xray takes over Windows TUN', ()
   assert.ok(preflight > 0 && tunLaunch > preflight, 'preflight must finish before full tunnel starts');
   assert.match(start, /preflight_attestation_config\(&xray_config\)/);
   assert.match(start, /if !preflight_server_reachable \{/);
-  assert.match(start, /Duration::from_secs\(4\)/);
+  // The listener wait is a startup guard, not a second connect budget.
+  assert.match(start, /wait_for_probe_listener\(probe_port, Duration::from_secs\(1\)\)/);
   assert.match(start, /xray_failure_diagnosis/);
   assert.match(start, /preflight_child\.kill\(\)/);
   assert.match(start, /preflight_child\.wait\(\)/);
@@ -34,7 +35,10 @@ test('observed traffic without IP proof stays unverified; failed TUN proof is ro
   // The verified window stays bounded; it now also covers one retry of the
   // traffic proof, which removed a false "no traffic" failure on a healthy
   // server.
-  assert.match(start, /tokio::time::timeout\(Duration::from_secs\(10\)/);
+  assert.match(start, /tokio::time::timeout\(Duration::from_secs\(3\)/);
+  // Connecting must finish within three seconds: nothing on that path may
+  // reintroduce a four-second-or-longer wait.
+  assert.doesNotMatch(start, /Duration::from_secs\((?:[4-9]|\d{2,})\)/);
   assert.match(start, /return Err\(/);
   assert.ok(start.indexOf('if !tunnel_ready') < start.indexOf('*lock = Some(ActiveTunnel {'));
   assert.match(egress, /TrafficObservedUnverified/);
@@ -47,8 +51,11 @@ test('observed traffic without IP proof stays unverified; failed TUN proof is ro
 
 test('missing transport proof is a failure, never a fabricated green status', () => {
   assert.match(egress, /pub async fn preflight_xray_server\(/);
-  assert.match(egress, /preflight_attempt\(client\.clone\(\), Duration::from_secs\(6\)\)/);
-  assert.match(egress, /preflight_attempt\(client, Duration::from_secs\(3\)\)/);
+  // The first attempt and the retry share one three-second ceiling, so a dead
+  // endpoint cannot hold the connect button for ten seconds.
+  assert.match(egress, /const PREFLIGHT_BUDGET: Duration = Duration::from_secs\(3\)/);
+  assert.match(egress, /preflight_attempt\(client\.clone\(\), Duration::from_millis\(2000\)\)/);
+  assert.match(egress, /let retry_budget = PREFLIGHT_BUDGET\s*\.saturating_sub\(started\.elapsed\(\)\)/);
   assert.match(egress, /probe_egress\(client\)\.await\.is_some\(\)/);
   assert.match(tunHealth, /pub fn xray_failure_diagnosis/);
   assert.match(service, /verify_tunnel_path\(/);

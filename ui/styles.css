@@ -2390,6 +2390,61 @@ html, body {
   padding: 8px 4px;
 }
 
+/* In-app update offer */
+.update-banner {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: min(92vw, 640px);
+  padding: 14px 18px;
+  background: rgba(10, 22, 50, 0.97);
+  border: 1px solid var(--border-neon-green);
+  border-radius: 18px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+  z-index: 2100;
+}
+
+.update-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.update-banner-copy strong {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.update-banner-copy span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.update-banner-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.update-banner-button {
+  min-height: 34px;
+  padding: 0 16px;
+  font-size: 13px;
+}
+
+.update-check-button {
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
 /* Toast Notification */
 .toast-popup {
   position: fixed;

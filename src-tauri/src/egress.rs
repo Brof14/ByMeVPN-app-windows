@@ -165,8 +165,8 @@ fn authenticated_proxy_client(port: u16, password: &str) -> Result<reqwest::Clie
     authenticated_proxy_client_with_timeouts(
         port,
         password,
-        Duration::from_millis(2500),
-        Duration::from_millis(4500),
+        Duration::from_millis(2000),
+        Duration::from_millis(3000),
     )
 }
 
@@ -203,26 +203,34 @@ pub async fn wait_for_attestation_listener(port: u16, timeout: Duration) -> bool
 /// providers. Some networks block Google/Microsoft checks while allowing the
 /// same VPN to carry ordinary HTTPS traffic. Until one real request succeeds,
 /// Windows TUN routes must not be changed.
+/// Hard ceiling for both preflight attempts together. A successful HTTPS probe
+/// through a healthy server returns in a few hundred milliseconds; this bound
+/// only limits how long a dead endpoint can hold up the connect button.
+const PREFLIGHT_BUDGET: Duration = Duration::from_secs(3);
+
 pub async fn preflight_xray_server(port: u16, password: &str) -> bool {
-    // Preflight gets a slightly longer request budget than steady-state
-    // verification: a cold Reality/QUIC handshake can need more than the
-    // ordinary 4.5 seconds on a slow uplink.
     let Ok(client) = authenticated_proxy_client_with_timeouts(
         port,
         password,
+        Duration::from_millis(1500),
         Duration::from_millis(3000),
-        Duration::from_millis(6000),
     ) else {
         return false;
     };
-    if preflight_attempt(client.clone(), Duration::from_secs(6)).await {
+    let started = tokio::time::Instant::now();
+    if preflight_attempt(client.clone(), Duration::from_millis(2000)).await {
         return true;
     }
     // One bounded retry on the same listener distinguishes a transient
     // handshake/startup timeout from a server that genuinely cannot carry
     // HTTPS. The caller still keeps Windows routes untouched until success.
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    preflight_attempt(client, Duration::from_secs(3)).await
+    // The retry gets whatever is left of the shared budget, never less than
+    // 300 ms, so the two attempts cannot add up past three seconds.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let retry_budget = PREFLIGHT_BUDGET
+        .saturating_sub(started.elapsed())
+        .max(Duration::from_millis(300));
+    preflight_attempt(client, retry_budget).await
 }
 
 async fn preflight_attempt(client: reqwest::Client, budget: Duration) -> bool {
@@ -278,7 +286,7 @@ pub async fn verify_tunnel_path(
     // based only on an accepted CONNECT or an unanswered request.
     // Give slow Windows DNS/TUN resolution a little longer than the per-host
     // request deadline before declaring the whole path unavailable.
-    tokio::time::timeout(Duration::from_secs(8), pair)
+    tokio::time::timeout(Duration::from_secs(3), pair)
         .await
         .unwrap_or(TunnelProof::ProbeUnavailable)
 }

@@ -14,8 +14,7 @@ use tauri::AppHandle;
 
 /// Public latest release. Only HTTPS is used; the manifest is read with the
 /// same TLS stack (Rustls) as the account API.
-const RELEASE_API: &str =
-    "https://api.github.com/repos/Brof14/ByMeVPN-app-windows/releases/latest";
+const RELEASE_API: &str = "https://api.github.com/repos/Brof14/ByMeVPN-app-windows/releases/latest";
 /// The installer asset is the one NSIS package published with each release.
 const INSTALLER_SUFFIX: &str = "x64-setup.exe";
 /// Checksums published beside the installer in the same release.
@@ -50,7 +49,9 @@ async fn latest_release(timeout_secs: u64) -> Result<Value, String> {
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .map_err(|_| "Не удалось проверить обновления. Проверьте подключение к интернету.".to_string())?;
+        .map_err(|_| {
+            "Не удалось проверить обновления. Проверьте подключение к интернету.".to_string()
+        })?;
     if !response.status().is_success() {
         return Err("Не удалось проверить обновления.".to_string());
     }
@@ -152,15 +153,16 @@ fn expected_digest(checksums: &str, installer_name: &str) -> Option<String> {
 }
 
 async fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    let response = http_client(120)?
-        .get(url)
-        .send()
-        .await
-        .map_err(|_| "Не удалось скачать обновление. Проверьте подключение к интернету.".to_string())?;
+    let response = http_client(120)?.get(url).send().await.map_err(|_| {
+        "Не удалось скачать обновление. Проверьте подключение к интернету.".to_string()
+    })?;
     if !response.status().is_success() {
         return Err("Не удалось скачать обновление.".to_string());
     }
-    if response.content_length().is_some_and(|length| length > limit) {
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit)
+    {
         return Err("Обновление оказалось слишком большим и было отменено.".to_string());
     }
     let bytes = response

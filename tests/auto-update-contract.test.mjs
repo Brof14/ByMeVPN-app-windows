@@ -24,7 +24,7 @@ test('the app checks for and installs updates itself, without a browser', () => 
 
 test('background updates are on by default and can be switched off', () => {
   assert.match(service, /"backgroundUpdates": true,/);
-  assert.match(service, /"backgroundUpdates"\n/);
+  assert.match(service, /\| "backgroundUpdates" \|/);
   assert.match(html, /id="set-background-updates" checked/);
   assert.match(html, /data-i18n="background_updates_title"/);
   assert.match(app, /handleSettingChange\('backgroundUpdates'/);

@@ -12,8 +12,12 @@ const app = read('ui/app.js');
 test('the app checks for and installs updates itself, without a browser', () => {
   assert.match(updater, /https:\/\/api\.github\.com\/repos\/Brof14\/ByMeVPN-app-windows\/releases\/latest/);
   assert.match(updater, /\.https_only\(true\)/);
-  assert.match(updater, /#\[tauri::command\]\npub async fn update_check\(\)/);
-  assert.match(updater, /#\[tauri::command\]\npub async fn update_install\(app: AppHandle, version: String\)/);
+  // Windows checkouts use CRLF, so no assertion may depend on bare \n.
+  assert.match(updater, /#\[tauri::command\]\r?\npub async fn update_check\(\)/);
+  assert.match(
+    updater,
+    /#\[tauri::command\]\r?\npub async fn update_install\(app: AppHandle, version: String\)/,
+  );
   assert.match(main, /updater::update_check,/);
   assert.match(main, /updater::update_install/);
   // The installer only runs after the checksum published beside it matches.

@@ -152,7 +152,7 @@ fn expected_digest(checksums: &str, installer_name: &str) -> Option<String> {
 }
 
 async fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    let response = http_client(120)
+    let response = http_client(120)?
         .get(url)
         .send()
         .await

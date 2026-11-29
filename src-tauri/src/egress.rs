@@ -165,8 +165,8 @@ fn authenticated_proxy_client(port: u16, password: &str) -> Result<reqwest::Clie
     authenticated_proxy_client_with_timeouts(
         port,
         password,
-        Duration::from_millis(2000),
-        Duration::from_millis(3000),
+        Duration::from_millis(5000),
+        Duration::from_millis(8000),
     )
 }
 
@@ -212,8 +212,8 @@ pub async fn preflight_xray_server(port: u16, password: &str) -> bool {
     let Ok(client) = authenticated_proxy_client_with_timeouts(
         port,
         password,
-        Duration::from_millis(1500),
-        Duration::from_millis(3000),
+        Duration::from_millis(5000),
+        Duration::from_millis(8000),
     ) else {
         return false;
     };
@@ -286,7 +286,7 @@ pub async fn verify_tunnel_path(
     // based only on an accepted CONNECT or an unanswered request.
     // Give slow Windows DNS/TUN resolution a little longer than the per-host
     // request deadline before declaring the whole path unavailable.
-    tokio::time::timeout(Duration::from_secs(3), pair)
+    tokio::time::timeout(Duration::from_secs(8), pair)
         .await
         .unwrap_or(TunnelProof::ProbeUnavailable)
 }
@@ -558,8 +558,8 @@ fn probe_client() -> Result<reqwest::Client, String> {
         // Check the OS-installed route, never a browser-configured proxy.
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_millis(2500))
-        .timeout(Duration::from_millis(4500))
+        .connect_timeout(Duration::from_millis(5000))
+        .timeout(Duration::from_millis(8000))
         .build()
         .map_err(|_| "Не удалось подготовить проверку выхода VPN.".to_string())
 }

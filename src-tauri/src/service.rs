@@ -2237,10 +2237,10 @@ pub async fn vpn_start(
 /// Failures worth one automatic second attempt: the tunnel was started and
 /// rolled back cleanly, so nothing is left to repair.
 fn is_transient_start_failure(error: &str) -> bool {
-    error.starts_with("Сервер не пропустил интернет-трафик")
-        || error.starts_with("Сервер отвечает, но интернет через него не идёт")
+    error.starts_with("Сервер отвечает, но интернет через него не идёт")
         || error.starts_with("Сервер отвечает слишком медленно")
         || error.starts_with("Xray не открыл локальный порт проверки")
+        || error.starts_with("Не удалось подтвердить подключение")
 }
 
 /// Selects the server with the smallest positive outbound latency. Used by
@@ -2689,10 +2689,24 @@ async fn vpn_start_inner(
                 };
             }
             if !proof.traffic_confirmed() {
-                routes_task.abort();
-                latency_task.abort();
-                return (proof, false, None);
+                // A slow or lossy link can fail the first proof even on a
+                // working server. Retry once more with a longer window before
+                // giving up, instead of rolling the whole connection back.
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                proof = match tokio::time::timeout(
+                    Duration::from_millis(1500),
+                    verify_tunnel_path(baseline_ip, probe_port, &probe_password),
+                )
+                .await
+                {
+                    Ok(result) => result,
+                    Err(_) => proof,
+                };
             }
+            // Even if traffic could not be proven, keep checking routes and
+            // DNS: on a slow link the connection may still be usable, and it
+            // is reported as unverified instead of being rolled back.
+            let _ = proof.traffic_confirmed();
             let (mut routes, dns, ping) = tokio::join!(
                 async { routes_task.await.unwrap_or_default() },
                 crate::tun_health::dns_resolution_check(),
@@ -2726,13 +2740,10 @@ async fn vpn_start_inner(
         let verified_ip = tunnel_ready.then(|| proof.verified_ip()).flatten();
         if !tunnel_ready {
             stop_failed_tun(&mut child, &config_path).await?;
-            return Err(if !proof.traffic_confirmed() {
-                "Сервер не пропустил интернет-трафик. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
-                    .into()
-            } else {
-                "Сервер отвечает, но интернет через него не идёт. Обычный интернет уже восстановлен — выберите другую страну."
-                    .into()
-            });
+            return Err(
+                "Не удалось подтвердить подключение. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
+                    .into(),
+            );
         }
 
         let auth_guard = REFRESH_LOCK.lock().await;

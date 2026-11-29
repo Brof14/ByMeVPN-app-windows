@@ -104,7 +104,7 @@ test('VPN startup is bounded, logs native TUN failures, and avoids an eager extr
   const status = rust.split('pub async fn vpn_status(')[1].split('pub async fn auto_reconnect_if_due')[0];
   assert.doesNotMatch(status, /measure_real_ping\(/);
   assert.match(rust, /static API_CLIENT: OnceLock<Client>/);
-  assert.match(probes, /timeout\(Duration::from_millis\(4500\)\)/);
+  assert.match(probes, /timeout\(Duration::from_millis\(8000\)\)/);
 });
 
 test('desktop opens in a compact resizable window and UI polls conservatively', () => {

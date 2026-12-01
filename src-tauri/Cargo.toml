@@ -1,6 +1,6 @@
 [package]
 name = "bymevpn"
-version = "1.2.37"
+version = "1.2.38"
 description = "ByMeVPN Windows desktop client"
 authors = ["ByMeVPN"]
 edition = "2021"

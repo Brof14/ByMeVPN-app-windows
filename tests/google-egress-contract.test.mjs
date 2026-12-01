@@ -31,7 +31,7 @@ test('external IP probe outage is not a proven leak', () => {
   assert.match(rust, /verify_tunnel_path\(/);
   assert.match(rust, /active\.egress_verified = path_ready && result\.verified_ip\(\)\.is_some\(\)/);
   assert.match(rust, /if !proof\.traffic_confirmed\(\) \{/);
-  assert.match(rust, /if !tunnel_ready \{/);
+  assert.match(rust, /if routes\.definitely_missing\(\) \{/);
   assert.match(rust, /stop_failed_tun\(&mut child, &config_path\)\.await/);
   assert.match(rust, /let _ = active\.child\.kill\(\)/);
   assert.match(rust, /async fn stop_tunnel_and_restore_network\(/);

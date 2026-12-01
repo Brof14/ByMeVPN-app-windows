@@ -206,7 +206,7 @@ pub async fn wait_for_attestation_listener(port: u16, timeout: Duration) -> bool
 /// Hard ceiling for both preflight attempts together. A successful HTTPS probe
 /// through a healthy server returns in a few hundred milliseconds; this bound
 /// only limits how long a dead endpoint can hold up the connect button.
-const PREFLIGHT_BUDGET: Duration = Duration::from_secs(3);
+const PREFLIGHT_BUDGET: Duration = Duration::from_millis(2200);
 
 pub async fn preflight_xray_server(port: u16, password: &str) -> bool {
     let Ok(client) = authenticated_proxy_client_with_timeouts(
@@ -218,7 +218,7 @@ pub async fn preflight_xray_server(port: u16, password: &str) -> bool {
         return false;
     };
     let started = tokio::time::Instant::now();
-    if preflight_attempt(client.clone(), Duration::from_millis(2000)).await {
+    if preflight_attempt(client.clone(), Duration::from_millis(1200)).await {
         return true;
     }
     // One bounded retry on the same listener distinguishes a transient
@@ -226,7 +226,7 @@ pub async fn preflight_xray_server(port: u16, password: &str) -> bool {
     // HTTPS. The caller still keeps Windows routes untouched until success.
     // The retry gets whatever is left of the shared budget, never less than
     // 300 ms, so the two attempts cannot add up past three seconds.
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    tokio::time::sleep(Duration::from_millis(60)).await;
     let retry_budget = PREFLIGHT_BUDGET
         .saturating_sub(started.elapsed())
         .max(Duration::from_millis(300));

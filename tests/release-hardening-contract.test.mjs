@@ -83,7 +83,7 @@ test('catalogue latency is one TCP handshake and never starts Xray per row', () 
   );
   assert.ok(
     native.indexOf('let latency_task') <
-      native.indexOf('let mut proof = verify_tunnel_path'),
+      native.indexOf('let mut proof = TunnelProof::ProbeUnavailable'),
   );
   // While connected the catalogue must not measure a tunnel-local handshake:
   // the probe is skipped and the pre-tunnel round trip is shown instead.

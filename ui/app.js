@@ -4164,7 +4164,7 @@ function serverHasFreshMeasurement(server) {
 
 function isRetryableAutomaticServerFailure(error) {
   const message = String(typeof error === 'string' ? error : error?.message || '');
-  return /Выбранный сервер не передал проверочный HTTPS-запрос|VPN не передаёт трафик \(server_unreachable\)|Сервер отвечает, но интернет через него не идёт|Сервер отвечает слишком медленно|Xray завершился во время локальной проверки|Xray не открыл локальный порт проверки|Ошибка конфигурации Xray|Сервер вернул|Сервер не вернул|Сервер использует|Некорректные параметры Hysteria|Не удалось подтвердить подключение/i.test(message);
+  return /Выбранный сервер не передал проверочный HTTPS-запрос|VPN не передаёт трафик \(server_unreachable\)|Сервер отвечает, но интернет через него не идёт|VPN остановился сразу после запуска|Windows не применила маршруты VPN|Xray завершился во время локальной проверки|Xray не открыл локальный порт проверки|Ошибка конфигурации Xray|Сервер вернул|Сервер не вернул|Сервер использует|Некорректные параметры Hysteria/i.test(message);
 }
 
 // Automatic selection must also fail over when no latency result pinned a

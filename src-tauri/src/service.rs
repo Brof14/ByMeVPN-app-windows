@@ -2238,9 +2238,9 @@ pub async fn vpn_start(
 /// rolled back cleanly, so nothing is left to repair.
 fn is_transient_start_failure(error: &str) -> bool {
     error.starts_with("Сервер отвечает, но интернет через него не идёт")
-        || error.starts_with("Сервер отвечает слишком медленно")
+        || error.starts_with("VPN остановился сразу после запуска")
         || error.starts_with("Xray не открыл локальный порт проверки")
-        || error.starts_with("Не удалось подтвердить подключение")
+        || error.starts_with("Windows не применила маршруты VPN")
 }
 
 /// Selects the server with the smallest positive outbound latency. Used by
@@ -2545,7 +2545,7 @@ async fn vpn_start_inner(
             };
             let preflight_process_running = matches!(preflight_child.try_wait(), Ok(None));
             let preflight_listener_ready = preflight_process_running
-                && wait_for_probe_listener(probe_port, Duration::from_secs(1)).await;
+                && wait_for_probe_listener(probe_port, Duration::from_millis(600)).await;
             let preflight_server_reachable = preflight_listener_ready
                 && tokio::select! {
                     reachable = preflight_xray_server(probe_port, &probe_password) => reachable,
@@ -2595,7 +2595,11 @@ async fn vpn_start_inner(
             _ => None,
         };
 
-        if routing_loop_task.await.unwrap_or(false) {
+        let routing_loop = tokio::select! {
+            _ = wait_for_connect_cancel() => return Err(CONNECTION_CANCELLED.into()),
+            detected = routing_loop_task => detected.unwrap_or(false),
+        };
+        if routing_loop {
             return Err(
                 "Часть сети уже перехвачена туннелем, поэтому маршрут до сервера не проложен. Отключите VPN и подключитесь снова."
                     .into(),
@@ -2645,106 +2649,97 @@ async fn vpn_start_inner(
             }
         };
 
-        // Bound the ENTIRE period that Windows routes through an unverified
-        // TUN. Includes the HTTPS probe (with one bounded retry), route
-        // inspection and DNS.
-        let handoff = tokio::select! {
-            // A cancel tap during the TUN handoff must roll the network back
-            // immediately instead of waiting out the whole budget.
+        // The TUN handoff is one bounded, best-effort window. Wintun creates
+        // the adapter a moment after Xray starts, and the first HTTPS request
+        // over a fresh route can be slow on a weak link, so an inconclusive
+        // check never rolls a running tunnel back. The connection stays and is
+        // reported as unverified until the background health probe upgrades
+        // it; only definite breakage is a failure.
+        let handoff_deadline = tokio::time::Instant::now() + Duration::from_millis(2200);
+        // Route inspection shells out to Windows networking, so it runs beside
+        // the HTTPS proof instead of after it.
+        let routes_task = tauri::async_runtime::spawn(crate::tun_health::inspect());
+        // The handshake was measured before the TUN was installed (see
+        // `latency_task` above); here it is only collected.
+        let mut proof = TunnelProof::ProbeUnavailable;
+        let listener_ready = tokio::select! {
             _ = wait_for_connect_cancel() => {
                 stop_failed_tun(&mut child, &config_path).await?;
                 return Err(CONNECTION_CANCELLED.into());
             }
-            result = tokio::time::timeout(Duration::from_secs(3), async {
-            if !crate::egress::wait_for_attestation_listener(
+            ready = crate::egress::wait_for_attestation_listener(
                 probe_port,
-                Duration::from_millis(300),
-            )
-            .await
-            {
-                return (TunnelProof::ProbeUnavailable, false, None);
-            }
-            // Route inspection shells out to Windows networking, so it runs
-            // alongside the HTTPS proof instead of after it. The connect path
-            // no longer pays for both in sequence.
-            let routes_task = tauri::async_runtime::spawn(crate::tun_health::inspect());
-            // The handshake was measured before the TUN was installed (see
-            // `latency_task` above); here it only needs to be collected, still
-            // without adding a wait to a healthy connection.
-            let mut proof = verify_tunnel_path(baseline_ip, probe_port, &probe_password).await;
-            if !proof.traffic_confirmed() {
-                // The very first HTTPS attempt can race the Wintun adapter
-                // coming up, which is how a healthy server was once reported
-                // as "no traffic". One bounded retry costs a working
-                // connection nothing and removes that false failure.
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                proof = match tokio::time::timeout(
-                    Duration::from_secs(1),
-                    verify_tunnel_path(baseline_ip, probe_port, &probe_password),
-                )
-                .await
-                {
-                    Ok(result) => result,
-                    Err(_) => proof,
-                };
-            }
-            if !proof.traffic_confirmed() {
-                // A slow or lossy link can fail the first proof even on a
-                // working server. Retry once more with a longer window before
-                // giving up, instead of rolling the whole connection back.
-                tokio::time::sleep(Duration::from_millis(200)).await;
-                proof = match tokio::time::timeout(
-                    Duration::from_millis(1500),
-                    verify_tunnel_path(baseline_ip, probe_port, &probe_password),
-                )
-                .await
-                {
-                    Ok(result) => result,
-                    Err(_) => proof,
-                };
-            }
-            // Even if traffic could not be proven, keep checking routes and
-            // DNS: on a slow link the connection may still be usable, and it
-            // is reported as unverified instead of being rolled back.
-            let _ = proof.traffic_confirmed();
-            let (mut routes, dns, ping) = tokio::join!(
-                async { routes_task.await.unwrap_or_default() },
-                crate::tun_health::dns_resolution_check(),
-                async { latency_task.await.unwrap_or_default() },
-            );
-            if routes.definitely_missing() {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                routes = crate::tun_health::inspect().await;
-            }
-            let healthy = crate::tun_health::health_proves_connection(
-                &routes,
-                dns,
-                true,
-                proof.traffic_confirmed(),
-            );
-            (proof, healthy, ping)
-            }) => result,
+                Duration::from_millis(400),
+            ) => ready,
         };
-
-        let (proof, route_and_dns_ok, initial_ping) = match handoff {
-            Ok(result) => result,
-            Err(_) => {
-                stop_failed_tun(&mut child, &config_path).await?;
-                return Err(
-                    "Сервер отвечает слишком медленно. Обычный интернет уже восстановлен — попробуйте другую страну."
-                        .into(),
-                );
+        if listener_ready {
+            // One real HTTPS round trip through both paths. A working server
+            // answers in a few hundred milliseconds; anything slower is left
+            // to the health probe instead of delaying the connect button.
+            proof = tokio::select! {
+                _ = wait_for_connect_cancel() => TunnelProof::ProbeUnavailable,
+                result = tokio::time::timeout(
+                    Duration::from_millis(1200),
+                    verify_tunnel_path(baseline_ip, probe_port, &probe_password),
+                ) => result.unwrap_or(TunnelProof::ProbeUnavailable),
+            };
+            if !proof.traffic_confirmed() {
+                let left =
+                    handoff_deadline.saturating_duration_since(tokio::time::Instant::now());
+                if left > Duration::from_millis(350) {
+                    proof = tokio::time::timeout(
+                        left,
+                        verify_tunnel_path(baseline_ip, probe_port, &probe_password),
+                    )
+                    .await
+                    .unwrap_or(proof);
+                }
             }
-        };
-        let tunnel_ready = route_and_dns_ok && matches!(child.try_wait(), Ok(None));
-        let verified_ip = tunnel_ready.then(|| proof.verified_ip()).flatten();
-        if !tunnel_ready {
+        }
+        if connect_cancelled() {
+            stop_failed_tun(&mut child, &config_path).await?;
+            return Err(CONNECTION_CANCELLED.into());
+        }
+        // The adapter and its routes appear asynchronously. Judge the tunnel on
+        // the settled state instead of its first moment: "adapter missing" a
+        // moment after launch is a warm-up, not a broken VPN.
+        let mut routes = routes_task.await.unwrap_or_default();
+        while routes.definitely_missing()
+            && tokio::time::Instant::now() < handoff_deadline
+            && !connect_cancelled()
+        {
+            tokio::time::sleep(Duration::from_millis(120)).await;
+            routes = crate::tun_health::inspect().await;
+        }
+        let initial_ping =
+            match tokio::time::timeout(Duration::from_millis(250), latency_task).await {
+                Ok(Ok(ping)) => ping,
+                _ => None,
+            };
+        if !matches!(child.try_wait(), Ok(None)) {
             stop_failed_tun(&mut child, &config_path).await?;
             return Err(
-                "Не удалось подтвердить подключение. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
+                "VPN остановился сразу после запуска. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
                     .into(),
             );
         }
+        // A confirmed bypass is not a false alarm: the proof reached the exit
+        // through the physical adapter, so this tunnel would leak traffic.
+        if proof == TunnelProof::RoutingBypass {
+            stop_failed_tun(&mut child, &config_path).await?;
+            return Err(
+                "Трафик прошёл мимо VPN. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
+                    .into(),
+            );
+        }
+        if routes.definitely_missing() {
+            stop_failed_tun(&mut child, &config_path).await?;
+            return Err(
+                "Windows не применила маршруты VPN. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
+                    .into(),
+            );
+        }
+        let verified_ip = proof.verified_ip();
 
         let auth_guard = REFRESH_LOCK.lock().await;
         if let Err(error) = require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst)) {
@@ -2847,9 +2842,10 @@ pub async fn vpn_status(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<TunnelMetrics, String> {
-    // An old watchdog must never remove routes after a new VPN has begun
-    // connecting. Lock in the same order as start/stop.
-    let _connection_guard = state.connection_gate.lock().await;
+    // A health probe takes seconds, so a status poll never holds the lifecycle
+    // gate: a disconnect must not queue behind it. Every result below is
+    // applied only while the same tunnel (`started_at`) is still active, and
+    // route repair takes the gate without waiting.
     let _probe_guard = state.status_probe_gate.lock().await;
     let mut revoke_session = false;
     // This is evidence of an actual Xray server path AND the normal Windows
@@ -2875,14 +2871,12 @@ pub async fn vpn_status(
         // it on every status poll kept a second HTTPS round trip alive for the
         // whole session, and the number it produced moved for no user benefit.
         let result = verify_tunnel_path(baseline_ip, port, &password).await;
+        // A timeout, a failed DNS lookup or an unavailable PowerShell command
+        // cannot restart a tunnel that demonstrably carries traffic. Only a
+        // definite Windows routing problem counts here; the strict evidence is
+        // reserved for the user-facing diagnostics.
         let path_ready = if result.traffic_confirmed() {
-            let routes = crate::tun_health::inspect().await;
-            crate::tun_health::health_proves_connection(
-                &routes,
-                crate::tun_health::dns_resolution_check().await,
-                true,
-                result.traffic_confirmed(),
-            )
+            !crate::tun_health::inspect().await.definitely_missing()
         } else {
             false
         };
@@ -2957,14 +2951,21 @@ pub async fn vpn_status(
         .map(|required| *required)
         .unwrap_or(true);
     if revoke_session {
-        // Never leave the UI falsely connected if Windows refuses our route
-        // cleanup: report a disconnected process and a specific repair status.
-        recovery_failed = crate::tun_health::cleanup_bymevpn_routes_after_exit()
-            .await
-            .is_err();
-        if let Ok(mut required) = state.network_recovery_required.lock() {
-            *required = recovery_failed;
+        // Never remove routes while a connect or disconnect owns the network,
+        // and never make this poll wait for one: repair only when the gate is
+        // free, otherwise the watchdog retries on its next tick.
+        if let Ok(_gate) = state.connection_gate.try_lock() {
+            // Never leave the UI falsely connected if Windows refuses our
+            // route cleanup: report a disconnected process and a repair state.
+            recovery_failed = crate::tun_health::cleanup_bymevpn_routes_after_exit()
+                .await
+                .is_err();
+            if let Ok(mut required) = state.network_recovery_required.lock() {
+                *required = recovery_failed;
+            }
         }
+        // The revoke runs without the lifecycle gate, so a slow HTTP round
+        // trip can never delay a disconnect the user just requested.
         let _ = request(&app, Method::DELETE, "/vpn/session", None, true, false).await;
     }
     if let Some((elapsed, server_name, country, ip, verified, ping, proof)) = active_info {

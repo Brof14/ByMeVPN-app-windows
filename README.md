@@ -2,6 +2,8 @@
 
 A Windows desktop client for the ByMeVPN service, built with **Tauri 2**, **Rust**, and a lightweight HTML/CSS/JavaScript interface.
 
+> **Current build:** `1.2.39` adds separate IPv6 leak measurement and restricts update downloads to GitHub HTTPS hosts. See [`SECURITY.md`](SECURITY.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/RELEASE_ACCEPTANCE_MATRIX.md`](docs/RELEASE_ACCEPTANCE_MATRIX.md).
+
 > **Status:** Experimental, NOT production-ready. Xray launch and a fail-closed egress probe are implemented; real Windows routing, IPv4/IPv6/DNS leak behavior, elevated service isolation and crash recovery still require full end-to-end acceptance. Do not rely on this build for privacy until those tests pass.
 
 ## Download installer (.exe)

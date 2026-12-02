@@ -80,6 +80,22 @@ fn asset_url<'a>(release: &'a Value, matches: impl Fn(&str) -> bool) -> Option<(
         .next()
 }
 
+/// Release assets must be served from GitHub's own HTTPS hosts. A release
+/// record is trusted only as far as it points back at the publisher, so a
+/// redirect to an unexpected host is refused instead of downloaded.
+fn trusted_asset_url(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url) else {
+        return false;
+    };
+    parsed.scheme() == "https"
+        && matches!(
+            parsed.host_str(),
+            Some("github.com")
+                | Some("objects.githubusercontent.com")
+                | Some("release-assets.githubusercontent.com")
+        )
+}
+
 fn installer_asset(release: &Value) -> Option<(&str, &str)> {
     asset_url(release, |name| {
         name.to_ascii_lowercase().ends_with(INSTALLER_SUFFIX)
@@ -190,6 +206,9 @@ pub async fn install(app: &AppHandle, version: &str) -> Result<(), String> {
         installer_asset(&release).ok_or("В обновлении нет установщика Windows.")?;
     let (_, checksums_url) =
         checksums_asset(&release).ok_or("В обновлении нет контрольной суммы.")?;
+    if !trusted_asset_url(installer_url) || !trusted_asset_url(checksums_url) {
+        return Err("Обновление получено не от ByMeVPN и было отменено.".to_string());
+    }
 
     let checksums = download(checksums_url, 1024 * 1024).await?;
     let checksums = String::from_utf8_lossy(&checksums);
@@ -237,6 +256,23 @@ mod tests {
         assert!(!is_newer("1.2.35", "1.2.35"));
         assert!(!is_newer("1.2.34", "1.2.35"));
         assert!(!is_newer("nightly", "1.2.35"));
+    }
+
+    #[test]
+    fn updates_are_only_downloaded_from_github_https_hosts() {
+        assert!(trusted_asset_url(
+            "https://github.com/Brof14/ByMeVPN-app-windows/releases/download/v1/x.exe"
+        ));
+        assert!(trusted_asset_url(
+            "https://objects.githubusercontent.com/github-production-release-asset/x"
+        ));
+        assert!(trusted_asset_url(
+            "https://release-assets.githubusercontent.com/x"
+        ));
+        assert!(!trusted_asset_url("http://github.com/x.exe"));
+        assert!(!trusted_asset_url("https://example.invalid/x.exe"));
+        assert!(!trusted_asset_url("https://github.com.evil.invalid/x.exe"));
+        assert!(!trusted_asset_url("not a url"));
     }
 
     #[test]

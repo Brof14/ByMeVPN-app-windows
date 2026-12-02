@@ -90,6 +90,8 @@ pub struct ActiveTunnel {
     pub cached_ping_ms: u32,
     pub baseline_ip: Option<std::net::IpAddr>,
     pub egress_verified: bool,
+    /// Windows has no usable IPv6 path outside the tunnel, or the TUN owns it.
+    pub ipv6_protected: bool,
     /// Transient public probe failures are tolerated before restarting Xray.
     pub failed_health_probes: u8,
     pub probe_port: u16,
@@ -308,6 +310,9 @@ pub struct TunnelMetrics {
     pub connected: bool,
     #[serde(default)]
     pub verified: bool,
+    /// IPv6 either does not exist on the physical link or is carried by TUN.
+    #[serde(default)]
+    pub ipv6_protected: bool,
     /// Runtime process and a verified VPN path are separate states.
     #[serde(default)]
     pub proof: String,
@@ -2740,6 +2745,10 @@ async fn vpn_start_inner(
             );
         }
         let verified_ip = proof.verified_ip();
+        // A physical IPv6 address without a TUN ::/0 route would let IPv6
+        // traffic leave outside the tunnel, so such a session is never
+        // reported as verified protection.
+        let ipv6_protected = !routes.ipv6_unprotected();
 
         let auth_guard = REFRESH_LOCK.lock().await;
         if let Err(error) = require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst)) {
@@ -2767,6 +2776,7 @@ async fn vpn_start_inner(
             cached_ping_ms: ping,
             baseline_ip,
             egress_verified: verified_ip.is_some(),
+            ipv6_protected,
             failed_health_probes: 0,
             probe_port,
             probe_password,
@@ -2775,7 +2785,8 @@ async fn vpn_start_inner(
 
         Ok(TunnelMetrics {
             connected: true,
-            verified: verified_ip.is_some(),
+            verified: verified_ip.is_some() && ipv6_protected,
+            ipv6_protected,
             proof: proof.status().into(),
             connected_seconds: 0,
             download_mbps: 0.0,
@@ -2875,11 +2886,17 @@ pub async fn vpn_status(
         // cannot restart a tunnel that demonstrably carries traffic. Only a
         // definite Windows routing problem counts here; the strict evidence is
         // reserved for the user-facing diagnostics.
-        let path_ready = if result.traffic_confirmed() {
-            !crate::tun_health::inspect().await.definitely_missing()
+        let routes = if result.traffic_confirmed() {
+            Some(crate::tun_health::inspect().await)
         } else {
-            false
+            None
         };
+        let path_ready = routes
+            .as_ref()
+            .is_some_and(|routes| !routes.definitely_missing());
+        let ipv6_protected = routes
+            .as_ref()
+            .is_some_and(|routes| !routes.ipv6_unprotected());
         let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
         if let Some(active) = lock.as_mut() {
             if active.started_at == started_at {
@@ -2887,6 +2904,7 @@ pub async fn vpn_status(
                 active.force_egress_probe = false;
                 active.last_tunnel_proof = result;
                 active.egress_verified = path_ready && result.verified_ip().is_some();
+                active.ipv6_protected = ipv6_protected;
                 let restart = should_restart_after_health_probe(
                     result,
                     path_ready,
@@ -2937,6 +2955,7 @@ pub async fn vpn_status(
                 active.country.clone(),
                 active.server_ip.clone(),
                 active.egress_verified,
+                active.ipv6_protected,
                 active.cached_ping_ms,
                 active.last_tunnel_proof.status().to_string(),
             )
@@ -2968,10 +2987,13 @@ pub async fn vpn_status(
         // trip can never delay a disconnect the user just requested.
         let _ = request(&app, Method::DELETE, "/vpn/session", None, true, false).await;
     }
-    if let Some((elapsed, server_name, country, ip, verified, ping, proof)) = active_info {
+    if let Some((elapsed, server_name, country, ip, verified, ipv6_protected, ping, proof)) =
+        active_info
+    {
         return Ok(TunnelMetrics {
             connected: true,
-            verified,
+            verified: verified && ipv6_protected,
+            ipv6_protected,
             proof,
             connected_seconds: elapsed,
             download_mbps: 0.0,
@@ -2985,6 +3007,7 @@ pub async fn vpn_status(
     Ok(TunnelMetrics {
         connected: false,
         verified: false,
+        ipv6_protected: true,
         proof: if recovery_failed {
             "network_recovery_required".into()
         } else {
@@ -3101,6 +3124,7 @@ pub async fn vpn_health_report(
             tunnel.last_tunnel_proof = proof;
             tunnel.last_egress_probe = std::time::Instant::now();
             tunnel.egress_verified = verified;
+            tunnel.ipv6_protected = !routes.ipv6_unprotected();
             tunnel.server_ip = if verified {
                 proof
                     .verified_ip()
@@ -3128,6 +3152,7 @@ pub async fn vpn_health_report(
         .lock()
         .map(|required| *required)
         .unwrap_or(true);
+    let ipv6_protected = !routes.ipv6_unprotected();
     Ok(json!({
         "process_tracked": process_tracked,
         "ip_verified": ip_verified,
@@ -3135,6 +3160,9 @@ pub async fn vpn_health_report(
         "adapter": routes.adapter,
         "ipv4_default": routes.ipv4_default,
         "ipv6_default": routes.ipv6_default,
+        "physical_ipv6": routes.physical_ipv6,
+        "ipv6_leak": routes.ipv6_leak,
+        "ipv6_protected": ipv6_protected,
         "effective_ipv4": routes.effective_ipv4,
         "dns_resolution": dns_resolution,
         "egress_probe": egress_probe,

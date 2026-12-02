@@ -16,6 +16,12 @@ pub struct RouteReport {
     /// True when the VPN endpoint resolves to the TUN adapter instead of the
     /// physical network, which would create a routing loop.
     pub routing_loop: bool,
+    /// Does Windows have a preferred global/ULA IPv6 address on a physical
+    /// link? `Some(false)` means IPv6 is not in use, so there is nothing to
+    /// leak; `None` means the state could not be read.
+    pub physical_ipv6: Option<bool>,
+    /// A usable physical IPv6 path exists while the TUN has no `::/0` route.
+    pub ipv6_leak: bool,
 }
 
 impl Default for RouteReport {
@@ -27,6 +33,8 @@ impl Default for RouteReport {
             effective_ipv4: None,
             endpoint_via_physical_gateway: None,
             routing_loop: false,
+            physical_ipv6: None,
+            ipv6_leak: false,
         }
     }
 }
@@ -44,6 +52,19 @@ impl RouteReport {
     pub fn has_routing_loop(&self) -> bool {
         self.routing_loop || self.endpoint_via_physical_gateway == Some(false)
     }
+
+    /// IPv6 is not proven protected. A missing TUN IPv6 route is only safe
+    /// when Windows has no usable IPv6 address on the physical link; an
+    /// unknown physical state is never treated as protection.
+    pub fn ipv6_unprotected(&self) -> bool {
+        if self.ipv6_leak {
+            return true;
+        }
+        if self.ipv6_default == Some(true) {
+            return false;
+        }
+        self.physical_ipv6 != Some(false)
+    }
 }
 
 /// Conservative evidence for a *current* tunnel, not a proof against all
@@ -58,6 +79,7 @@ pub fn health_proves_connection(
         && routes.adapter == "up"
         && routes.ipv4_default == Some(true)
         && routes.effective_ipv4 == Some(true)
+        && !routes.ipv6_unprotected()
         && dns_ok == Some(true)
         && traffic_observed
 }
@@ -79,6 +101,8 @@ fn parse_report(text: &str) -> RouteReport {
                 report.endpoint_via_physical_gateway = parse_bool(value)
             }
             "routing_loop" => report.routing_loop = value == "1",
+            "physical_ipv6" => report.physical_ipv6 = parse_bool(value),
+            "ipv6_leak" => report.ipv6_leak = value == "1",
             _ => {}
         }
     }
@@ -109,10 +133,21 @@ $r = @(Get-NetRoute -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue |
     Select-Object -ExpandProperty DestinationPrefix)
 $v4 = ($r -contains '0.0.0.0/0') -or (
     ($r -contains '0.0.0.0/1') -and ($r -contains '128.0.0.0/1'))
-$v6 = ($r -contains '::/0') -or (
+$tunV6 = ($r -contains '::/0') -or (
     ($r -contains '::/1') -and ($r -contains '8000::/1'))
 Write-Output ('ipv4=' + [int]$v4)
-Write-Output ('ipv6=' + [int]$v6)
+Write-Output ('ipv6=' + [int]$tunV6)
+# A preferred global/ULA address handed out by the router or DHCP means the
+# machine really uses IPv6. Link-local-only adapters are not a usable path.
+$phys6 = @(Get-NetIPAddress -AddressFamily IPv6 -ErrorAction SilentlyContinue |
+    Where-Object {
+        $_.InterfaceIndex -ne $a.ifIndex -and
+        $_.AddressState -eq 'Preferred' -and
+        ($_.PrefixOrigin -eq 'RouterAdvertisement' -or $_.PrefixOrigin -eq 'Dhcp')
+    })
+$hasPhys6 = $phys6.Count -gt 0
+Write-Output ('physical_ipv6=' + [int]$hasPhys6)
+Write-Output ('ipv6_leak=' + [int]($hasPhys6 -and -not $tunV6))
 # Get-NetRoute alone only proves that a route was installed. Find-NetRoute
 # tests the actual route Windows picks for a public destination without
 # transmitting a packet or changing any OS configuration.
@@ -461,6 +496,33 @@ mod tests {
 
         let unknown = parse_report("adapter=up\nipv4=1\n");
         assert_eq!(unknown.effective_ipv4, None);
+        assert!(!health_proves_connection(&unknown, Some(true), true, true));
+    }
+
+    #[test]
+    fn ipv6_that_bypasses_the_tunnel_never_counts_as_verified_protection() {
+        let leak = parse_report(
+            "adapter=up\nipv4=1\nipv6=0\nphysical_ipv6=1\nipv6_leak=1\neffective_ipv4=1\n",
+        );
+        assert!(leak.ipv6_unprotected());
+        assert!(!health_proves_connection(&leak, Some(true), true, true));
+
+        // No usable IPv6 on the physical link: there is nothing to leak, so a
+        // missing TUN IPv6 route is not a protection failure.
+        let no_physical = parse_report(
+            "adapter=up\nipv4=1\nipv6=0\nphysical_ipv6=0\nipv6_leak=0\neffective_ipv4=1\n",
+        );
+        assert!(!no_physical.ipv6_unprotected());
+        assert!(health_proves_connection(
+            &no_physical,
+            Some(true),
+            true,
+            true
+        ));
+
+        // An unread physical state is not proof of protection.
+        let unknown = parse_report("adapter=up\nipv4=1\neffective_ipv4=1\n");
+        assert!(unknown.ipv6_unprotected());
         assert!(!health_proves_connection(&unknown, Some(true), true, true));
     }
 

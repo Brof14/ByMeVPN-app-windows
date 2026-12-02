@@ -2404,8 +2404,12 @@ async function refreshVpnHealth() {
     // Локальные признаки туннеля без выхода наружу: адаптер, маршрут и DNS
     // работают, но внешний проверяющий сервис не ответил. Это не ошибка.
     const runtimeHealthy = report?.runtime_healthy === true;
+    // IPv6 is protected when the TUN carries it, when the network has no IPv6
+    // at all, or when an older report only proved the TUN route.
+    const ipv6Ok = report?.ipv6_protected === true || report?.physical_ipv6 === false ||
+      (report?.ipv6_protected == null && report?.ipv6_default === true);
     const localPathHealthy = report?.adapter === 'up' && report?.ipv4_default === true &&
-      report?.effective_ipv4 === true && report?.dns_resolution === true;
+      report?.effective_ipv4 === true && report?.dns_resolution === true && ipv6Ok;
     const lines = [
       uiText('Процесс Xray: ', 'Xray process: ') +
         checked(report?.process_tracked, uiText('запущен приложением', 'managed by app'), uiText('не запущен', 'not running')),
@@ -2418,6 +2422,12 @@ async function refreshVpnHealth() {
           : uiText('последняя очистка подтверждена', 'last cleanup confirmed')),
       uiText('Маршрут IPv6: ', 'IPv6 route: ') +
         checked(report?.ipv6_default, uiText('установлен', 'installed'), uiText('отсутствует', 'missing')),
+      uiText('Защита IPv6: ', 'IPv6 protection: ') +
+        (report?.physical_ipv6 === false
+          ? uiText('в этой сети нет IPv6 — утечки нет', 'no IPv6 on this network — no leak')
+          : ipv6Ok
+            ? uiText('трафик IPv6 идёт через VPN', 'IPv6 traffic goes through the VPN')
+            : uiText('IPv6 может идти мимо VPN', 'IPv6 may bypass the VPN')),
       uiText('Выбранный Windows маршрут IPv4: ', 'Windows-selected IPv4 route: ') +
         checked(report?.effective_ipv4, uiText('через ByMeVPN TUN', 'via ByMeVPN TUN'),
           uiText('мимо VPN — трафик идёт напрямую', 'bypasses the VPN — traffic goes direct')),

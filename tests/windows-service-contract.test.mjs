@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+// Checkout on Windows rewrites line endings, so compare against LF text.
+const read = path =>
+  readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 const protocol = read('service/src/protocol.rs');
 const state = read('service/src/killswitch/state.rs');
@@ -58,6 +60,9 @@ test('WFP objects are project-owned and installed transactionally', () => {
   const wfp = read('service/src/wfp.rs');
   assert.match(wfp, /PROVIDER_GUID: GUID = GUID::from_u128/);
   assert.match(wfp, /SUBLAYER_GUID: GUID = GUID::from_u128/);
+  // A sublayer cannot name a provider that was never registered.
+  assert.match(wfp, /FwpmProviderAdd0/);
+  assert.match(wfp, /FwpmProviderDeleteByKey0/);
   assert.match(wfp, /FwpmTransactionBegin0/);
   assert.match(wfp, /FwpmTransactionCommit0/);
   assert.match(wfp, /FwpmTransactionAbort0/);

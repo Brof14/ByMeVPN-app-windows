@@ -112,6 +112,7 @@ impl Engine {
     pub fn install(&self, policy: &Policy, plan: &[Rule]) -> Result<u32, WfpError> {
         self.in_transaction(|engine| {
             engine.delete_own_filters()?;
+            engine.ensure_provider()?;
             engine.ensure_sublayer()?;
             for rule in plan {
                 engine.add_rule(policy, rule)?;
@@ -131,6 +132,16 @@ impl Engine {
             if status != ERROR_SUCCESS && !is_not_found(status) {
                 return Err(WfpError {
                     operation: "delete-sublayer",
+                    code: status,
+                });
+            }
+            let provider = self.provider;
+            let status = unsafe { wfp::FwpmProviderDeleteByKey0(engine.handle, &provider) };
+            // The provider is ours, so removing it cannot touch anyone else's
+            // objects; a missing provider is equally fine.
+            if status != ERROR_SUCCESS && !is_not_found(status) {
+                return Err(WfpError {
+                    operation: "delete-provider",
                     code: status,
                 });
             }
@@ -266,6 +277,26 @@ impl Engine {
                 Err(error)
             }
         }
+    }
+
+    /// Registers our provider. WFP refuses a sublayer that names a provider
+    /// that does not exist yet, so this must run first in the transaction.
+    fn ensure_provider(&self) -> Result<(), WfpError> {
+        let mut name = wide("ByMeVPN");
+        let mut description = wide("ByMeVPN network protection objects");
+        let mut provider: wfp::FWPM_PROVIDER0 = unsafe { std::mem::zeroed() };
+        provider.providerKey = self.provider;
+        provider.displayData = wfp::FWPM_DISPLAY_DATA0 {
+            name: name.as_mut_ptr(),
+            description: description.as_mut_ptr(),
+        };
+        provider.flags = 0;
+        provider.serviceName = std::ptr::null_mut();
+        let status = unsafe { wfp::FwpmProviderAdd0(self.handle, &provider, std::ptr::null_mut()) };
+        if is_already_exists(status) {
+            return Ok(());
+        }
+        check("add-provider", status)
     }
 
     fn ensure_sublayer(&self) -> Result<(), WfpError> {
@@ -598,7 +629,8 @@ fn is_already_exists(status: u32) -> bool {
 }
 
 fn is_not_found(status: u32) -> bool {
-    status == 0x8032_0003 || status == 0x8032_0006
+    // filter-not-found, sublayer-not-found, provider-not-found
+    status == 0x8032_0003 || status == 0x8032_0006 || status == 0x8032_0005
 }
 
 /// Releases a security descriptor allocated by the SDDL helper. Kept here so

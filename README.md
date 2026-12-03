@@ -2,7 +2,9 @@
 
 A Windows desktop client for the ByMeVPN service, built with **Tauri 2**, **Rust**, and a lightweight HTML/CSS/JavaScript interface.
 
-> **Current build:** `1.2.40` fixes in-app updates: the installer is now streamed to disk with a byte budget, retries and resume instead of a single 120-second attempt, every redirect hop is checked against GitHub HTTPS hosts, and release metadata falls back to the official GitHub manifest when the JSON API is blocked or rate limited. It also adds separate IPv6 leak measurement. See [`SECURITY.md`](SECURITY.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/RELEASE_ACCEPTANCE_MATRIX.md`](docs/RELEASE_ACCEPTANCE_MATRIX.md).
+> **Current build:** `1.2.41` adds a real kernel kill switch, owned by a separate privileged Windows service (`ByMeVPNService.exe`) and reachable only through an authenticated local pipe. Filters live in the Windows Filtering Platform under ByMeVPN-owned provider and sublayer GUIDs, cover IPv4 and IPv6 separately, block DNS outside the tunnel, survive a service crash and are read back from the kernel before the app may say protection is active. The update manifest is also validated as UTF-8 JSON with matching size and SHA-256 in CI. See [`docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md`](docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md), [`SECURITY.md`](SECURITY.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/RELEASE_ACCEPTANCE_MATRIX.md`](docs/RELEASE_ACCEPTANCE_MATRIX.md).
+>
+> **Updating from 1.2.39 or older:** install `1.2.41` once by hand. Those builds contain the old updater that could fail on slow or filtered connections, and no server-side change can repair code already installed. From `1.2.40` onwards in-app updates continue to work.
 
 > **Status:** Experimental, NOT production-ready. Xray launch and a fail-closed egress probe are implemented; real Windows routing, IPv4/IPv6/DNS leak behavior, elevated service isolation and crash recovery still require full end-to-end acceptance. Do not rely on this build for privacy until those tests pass.
 
@@ -15,7 +17,7 @@ The current source is built on Windows by GitHub Actions after frontend contract
 - Verify downloaded files against the release's `SHA256SUMS.txt` (Windows: `Get-FileHash .\\YourInstaller.exe -Algorithm SHA256`).
 - The bare `bymevpn.exe` from a development build **is not portable**; it requires the bundled Xray/Wintun runtime. Download an installer, not a bare executable.
 
-**Security disclaimer:** Windows preview builds are not yet certified as leak-free or production-ready. The application still runs with administrator privileges and lacks a verified kernel-level Kill Switch. CI verifies packaging, not actual Windows VPN routing, DNS/IPv6 leak protection or real billing. Unsigned builds can trigger SmartScreen warnings; do not disable Windows security settings to bypass them.
+**Security disclaimer:** Windows preview builds are not yet certified as leak-free or production-ready. The kernel kill switch exists and is wired to the app, but the desktop client still runs with administrator privileges because tunnel creation has not moved into the service yet, and no physical Windows acceptance run has been recorded. The service and kill switch are not Authenticode-signed: no publicly trusted certificate is configured in this repository. CI verifies packaging and WFP/IPC mechanics, not actual Windows VPN routing, DNS/IPv6 leak behaviour on hardware or real billing. Unsigned builds can trigger SmartScreen warnings; do not disable Windows security settings to bypass them.
 
 The previously published `v1.2.0` installers (October 30, 2026) predate major Android-parity fixes and advertise unsupported security guarantees. Use newer verified-preview CI builds for evaluation, and do not interpret 'preview' as a security certification.
 
@@ -52,12 +54,13 @@ Never commit passwords, API tokens, subscription URLs, or VPN keys. Store user c
 - VPN `Connected` is not reported unless an external-IP verification succeeds. The process is monitored for early exit.
 - Email/Telegram account flows are aligned with the matching backend PR `Brof14/ByMeVPN_bot#14`. Deploy the server first and provide a secure JWT_SECRET.
 - Payment terms are validated against the server tariff catalog, and account deletion/device management endpoints intentionally report unavailable until implemented.
-- Kill Switch and background/tray mode are disabled in the UI until properly implemented and tested.
+- The kill-switch toggle is shown only because the mechanism exists: it is driven by the privileged service and displays the state the service verified. It stays off by default; enabling it without a connected VPN is refused instead of locking the machine out.
+- Background/tray mode remains as previously implemented.
 - Release workflow creates **draft prereleases** only. A passing Rust unit test does not prove a working, leak-free VPN.
 
 ### Critical uncompleted work
 
-Windows Service privilege separation, Wintun adapter and route inspection, IPv6/DNS leak prevention, sleep/resume recovery, reliable TUN health monitoring, auto updates/code signing, and actual account/payment/VPN acceptance with test credentials. A full production release must not be made until these pass.
+Moving tunnel creation (Wintun adapter, Xray process, route/DNS handoff) into the service so the UI can run unelevated, WFP acceptance on physical hardware across the seventeen scenarios in the service document, Authenticode code signing, and actual account/payment/VPN acceptance with test credentials. A full production release must not be made until these pass.
 
 
 ## Android V2 parity work (November 2, 2026)

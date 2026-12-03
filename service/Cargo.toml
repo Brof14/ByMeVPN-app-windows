@@ -1,0 +1,45 @@
+[package]
+name = "bymevpn-service"
+version = "1.2.41"
+edition = "2021"
+publish = false
+description = "ByMeVPN privileged Windows service: WFP kill switch and network policy"
+
+[[bin]]
+name = "ByMeVPNService"
+path = "src/main.rs"
+
+[lib]
+name = "bymevpn_service"
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.8"
+windows-sys = { version = "0.60.2", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_System_IO",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Pipes",
+  "Win32_System_Services",
+  "Win32_System_Threading",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_NetworkManagement_WindowsFilteringPlatform",
+  "Win32_Networking_WinSock",
+  "Win32_System_Rpc",
+] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

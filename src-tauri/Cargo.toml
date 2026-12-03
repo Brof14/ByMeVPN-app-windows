@@ -1,6 +1,6 @@
 [package]
 name = "bymevpn"
-version = "1.2.40"
+version = "1.2.41"
 description = "ByMeVPN Windows desktop client"
 authors = ["ByMeVPN"]
 edition = "2021"
@@ -26,6 +26,7 @@ uuid = { version = "1", features = ["v4"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net", "io-util"] }
 
 [target.'cfg(windows)'.dependencies]
+bymevpn-service = { path = "../service" }
 winreg = "0.56"
 windows-sys = { version = "0.60.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading"] }
 

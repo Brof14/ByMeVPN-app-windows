@@ -20,6 +20,7 @@ commands.
 | `windows_job.rs` | Kill-on-close Job Object ownership of the Xray child process. |
 | `net_watch.rs` | Detects physical interface changes and prompts an immediate re-probe. |
 | `updater.rs` | GitHub release check, SHA-256 verification, host allowlist, silent NSIS install. |
+| `protection.rs` | Client side of the service pipe: typed `kill_switch_status` / `kill_switch_set` commands, endpoint handoff on connect, release on disconnect and exit. No privileged operation. |
 | `installed_apps.rs` | Registry/program-folder catalog for split tunneling. |
 | `window_layout.rs` | Caps the initial window to 70 % of the monitor work area. |
 
@@ -44,16 +45,46 @@ gate, stops the process and hands route cleanup to one background task.
 `vpn_status` deliberately does not hold the connection gate, so disconnect is
 never delayed by a health probe.
 
+## Privileged service (`service/`)
+
+A separate crate with no Tauri dependency, built as `ByMeVPNService.exe` and
+installed by the NSIS hooks.
+
+| Module | Responsibility |
+| --- | --- |
+| `protocol.rs` | Framing (4-byte length + JSON, 16 KiB cap), version, the closed command enum, argument validation, replay guard, status view. |
+| `endpoint.rs` | Bounded DNS resolution of the VPN endpoint (max 8 addresses). |
+| `killswitch/plan.rs` | Pure filter plan: family-split block, tunnel/loopback/DHCP/endpoint permits, DNS-bypass block, stable derived filter keys. |
+| `killswitch/state.rs` | `disabled → arming → active → recovering → disabled` plus `failed` and `recovery_required`; `Active` only after verification. |
+| `wfp.rs` | WFP engine: persistent provider/sublayer, transaction, install, enumeration, verification, removal by provider only. |
+| `netcfg.rs` | Adapter LUID lookup, DNS reset and route removal scoped to the `ByMeVPN` adapter. |
+| `ipc/` | Pipe transport with deadlines, peer SID/image authentication, handshake, command dispatch, client for tests. |
+| `runtime.rs` | Single owner of the filter set: arm, disarm, reconcile, persisted endpoint and status. |
+| `host.rs` | SCM registration, recovery actions, `--install` / `--uninstall` / `--wfp-selftest` / `--ipc-selftest`. |
+
+Design rationale and the physical acceptance checklist:
+[docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md](WINDOWS_SERVICE_AND_KILL_SWITCH.md).
+
 ## Trust boundaries
 
 - WebView → Rust commands: allowlisted commands with typed arguments.
 - Rust → Xray: generated configuration only; no frontend-supplied config.
+- Rust → service: one local pipe, typed commands only, pinned client image,
+  SID and replay checks on the service side. A compromised client cannot turn
+  the pipe into an elevation primitive.
 - Rust → Windows: read-only inspection PowerShell for routes/DNS, plus cleanup
   scoped to the `ByMeVPN` adapter. No arbitrary shell or PowerShell from the
   WebView.
 - Rust → backend: HTTPS with Rustls, JWT in memory/Credential Manager, account
   generation checks around every protected retry.
 - Rust → updates: GitHub HTTPS release API, host allowlist, SHA-256.
+
+## Elevation
+
+The client manifest still requests `requireAdministrator` because tunnel
+creation is still client-owned. The service and kill switch are in place, but
+the manifest must not be removed until the Wintun adapter, Xray process and
+route/DNS handoff move into the service and pass the Windows integration job.
 
 ## Known structural debt
 

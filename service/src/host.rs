@@ -1,0 +1,521 @@
+//! Service lifecycle: SCM registration, recovery actions, start/stop and the
+//! command line used by the installer.
+//!
+//! The service runs as LocalSystem because creating WFP objects, reading the
+//! routing table and configuring adapter DNS are privileged operations. It
+//! holds no other privilege: it never executes a client-supplied program,
+//! never opens a network listener and never impersonates the caller.
+
+use std::ffi::OsString;
+use std::net::{IpAddr, SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use windows_service::service::{
+    ServiceControl, ServiceControlAccept, ServiceExitCode, ServiceState, ServiceStatus, ServiceType,
+};
+use windows_service::service_control_handler::{self, ServiceControlHandlerResult};
+use windows_service::service_dispatcher;
+use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+use windows_sys::Win32::System::Services as sc;
+
+use crate::ipc::client::ServiceClient;
+use crate::killswitch::plan::{Family, Policy, Rule, RuleKind, WEIGHT_BLOCK_ALL};
+use crate::protocol::{Command, StatusReport};
+use crate::runtime::Runtime;
+use crate::wfp::Engine;
+
+/// File next to the service state that pins the installed client executable.
+const POLICY_FILE: &str = "service-policy.json";
+/// Address range reserved for documentation. The WFP self test blocks only
+/// this range, so running it on a CI runner cannot cut real connectivity.
+const TEST_NET: &str = "203.0.113.7";
+/// `DELETE` standard access right for a service object.
+const DELETE_ACCESS: u32 = 0x0001_0000;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ServicePolicy {
+    /// Full path of the only client executable allowed to talk to the pipe.
+    client_image: Option<String>,
+}
+
+impl ServicePolicy {
+    fn client_path(&self) -> PathBuf {
+        self.client_image
+            .as_ref()
+            .map(PathBuf::from)
+            .unwrap_or_else(default_client_path)
+    }
+}
+
+fn default_client_path() -> PathBuf {
+    let base = std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+    base.join("ByMeVPN").join("ByMeVPN.exe")
+}
+
+fn policy_path() -> PathBuf {
+    crate::audit::data_dir().join(POLICY_FILE)
+}
+
+fn read_policy() -> ServicePolicy {
+    std::fs::read(policy_path())
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<ServicePolicy>(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// Records which client the service may trust. Called only by the elevated
+/// installer.
+pub fn write_policy(client: &Path) -> Result<(), String> {
+    let policy = ServicePolicy {
+        client_image: Some(client.to_string_lossy().to_string()),
+    };
+    let path = policy_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|_| "Не удалось создать папку службы.".to_string())?;
+    }
+    let bytes = serde_json::to_vec_pretty(&policy)
+        .map_err(|_| "Не удалось сохранить настройки службы.".to_string())?;
+    std::fs::write(&path, bytes).map_err(|_| "Не удалось сохранить настройки службы.".to_string())
+}
+
+windows_service::define_windows_service!(ffi_service_main, service_main);
+
+/// Runs the process as the service. Called when the SCM starts the binary.
+pub fn run() -> windows_service::Result<()> {
+    service_dispatcher::start(crate::SERVICE_NAME, ffi_service_main)
+}
+
+fn service_main(_arguments: Vec<OsString>) {
+    let _ = run_service();
+}
+
+fn run_service() -> windows_service::Result<()> {
+    crate::audit::init();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_for_handler = Arc::clone(&stop);
+    let status_handle =
+        service_control_handler::register(crate::SERVICE_NAME, move |control| match control {
+            ServiceControl::Stop | ServiceControl::Shutdown => {
+                stop_for_handler.store(true, Ordering::SeqCst);
+                ServiceControlHandlerResult::NoError
+            }
+            ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
+            _ => ServiceControlHandlerResult::NotImplemented,
+        })?;
+    status_handle.set_service_status(status(ServiceState::Running))?;
+
+    let runtime = match Runtime::start() {
+        Ok(runtime) => Arc::new(runtime),
+        Err(message) => {
+            crate::audit::line(&format!("runtime start failed: {message}"));
+            status_handle.set_service_status(status(ServiceState::Stopped))?;
+            return Ok(());
+        }
+    };
+
+    let client_image = read_policy().client_path();
+    let ipc_stop = Arc::clone(&stop);
+    let ipc_runtime = Arc::clone(&runtime);
+    let ipc = thread::spawn(move || {
+        crate::ipc::server::serve(ipc_stop, ipc_runtime, client_image);
+    });
+
+    let watchdog_stop = Arc::clone(&stop);
+    let watchdog_runtime = Arc::clone(&runtime);
+    let watchdog = thread::spawn(move || {
+        while !watchdog_stop.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_secs(3));
+            if watchdog_stop.load(Ordering::SeqCst) {
+                break;
+            }
+            watchdog_runtime.reconcile();
+        }
+    });
+
+    while !stop.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(200));
+    }
+
+    // The pipe thread wakes on its accept timeout; the watchdog on its tick.
+    let _ = ipc.join();
+    let _ = watchdog.join();
+    crate::audit::line("service stopped");
+    status_handle.set_service_status(status(ServiceState::Stopped))?;
+    Ok(())
+}
+
+fn status(state: ServiceState) -> ServiceStatus {
+    ServiceStatus {
+        service_type: ServiceType::OWN_PROCESS,
+        current_state: state,
+        controls_accepted: ServiceControlAccept::STOP | ServiceControlAccept::SHUTDOWN,
+        exit_code: ServiceExitCode::Win32(0),
+        checkpoint: 0,
+        wait_hint: Duration::from_secs(10),
+        process_id: None,
+    }
+}
+
+/// Registers or updates the service and starts it.
+pub fn install(client: Option<PathBuf>) -> Result<(), String> {
+    let client = client.unwrap_or_else(default_client_path);
+    let exe = std::env::current_exe()
+        .map_err(|_| "Не удалось определить расположение службы.".to_string())?;
+    let command = format!("\"{}\"", exe.display());
+
+    unsafe {
+        let manager = sc::OpenSCManagerW(
+            std::ptr::null(),
+            std::ptr::null(),
+            sc::SC_MANAGER_ALL_ACCESS,
+        );
+        if manager.is_null() {
+            return Err(
+                "Не удалось открыть службы Windows. Запустите установку от имени администратора."
+                    .to_string(),
+            );
+        }
+        let name = wide(crate::SERVICE_NAME);
+        let display = wide(crate::SERVICE_DISPLAY_NAME);
+        let command_w = wide(&command);
+        let mut handle = sc::OpenServiceW(manager, name.as_ptr(), sc::SERVICE_ALL_ACCESS);
+        let mut created = false;
+        if handle.is_null() {
+            handle = sc::CreateServiceW(
+                manager,
+                name.as_ptr(),
+                display.as_ptr(),
+                sc::SERVICE_ALL_ACCESS,
+                sc::SERVICE_WIN32_OWN_PROCESS,
+                sc::SERVICE_AUTO_START,
+                sc::SERVICE_ERROR_NORMAL,
+                command_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+            created = true;
+        }
+        if handle.is_null() {
+            sc::CloseServiceHandle(manager);
+            return Err("Не удалось создать службу защиты.".to_string());
+        }
+        if !created {
+            let ok = sc::ChangeServiceConfigW(
+                handle,
+                sc::SERVICE_NO_CHANGE,
+                sc::SERVICE_NO_CHANGE,
+                sc::SERVICE_NO_CHANGE,
+                command_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                display.as_ptr(),
+            );
+            if ok == 0 {
+                sc::CloseServiceHandle(handle);
+                sc::CloseServiceHandle(manager);
+                return Err("Не удалось обновить службу защиты.".to_string());
+            }
+        }
+        set_description(handle);
+        set_recovery(handle);
+        let started = sc::StartServiceW(handle, 0, std::ptr::null());
+        if started == 0 {
+            let error = windows_sys::Win32::Foundation::GetLastError();
+            // 1056 = ERROR_SERVICE_ALREADY_RUNNING
+            if error != 1056 {
+                crate::audit::line(&format!("service start failed: {error}"));
+            }
+        }
+        sc::CloseServiceHandle(handle);
+        sc::CloseServiceHandle(manager);
+    }
+    write_policy(&client)?;
+    crate::audit::line("service installed");
+    Ok(())
+}
+
+/// Stops and removes the service, then removes our WFP objects.
+pub fn uninstall() -> Result<(), String> {
+    // Removing the filters first means a failed service deletion cannot leave
+    // the machine without internet.
+    purge_filters();
+
+    unsafe {
+        let manager =
+            sc::OpenSCManagerW(std::ptr::null(), std::ptr::null(), sc::SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return Err("Не удалось открыть службы Windows.".to_string());
+        }
+        let name = wide(crate::SERVICE_NAME);
+        let handle = sc::OpenServiceW(
+            manager,
+            name.as_ptr(),
+            sc::SERVICE_STOP | sc::SERVICE_QUERY_STATUS | DELETE_ACCESS,
+        );
+        if handle.is_null() {
+            sc::CloseServiceHandle(manager);
+            let _ = std::fs::remove_file(policy_path());
+            return Ok(());
+        }
+        let mut status: sc::SERVICE_STATUS = std::mem::zeroed();
+        sc::ControlService(handle, sc::SERVICE_CONTROL_STOP, &mut status);
+        for _ in 0..40 {
+            let mut process_status: sc::SERVICE_STATUS_PROCESS = std::mem::zeroed();
+            let mut needed = 0u32;
+            let ok = sc::QueryServiceStatusEx(
+                handle,
+                sc::SC_STATUS_PROCESS_INFO,
+                &mut process_status as *mut _ as *mut u8,
+                std::mem::size_of::<sc::SERVICE_STATUS_PROCESS>() as u32,
+                &mut needed,
+            );
+            if ok == 0 || process_status.dwCurrentState == sc::SERVICE_STOPPED {
+                break;
+            }
+            thread::sleep(Duration::from_millis(250));
+        }
+        let deleted = sc::DeleteService(handle);
+        let error = windows_sys::Win32::Foundation::GetLastError();
+        sc::CloseServiceHandle(handle);
+        sc::CloseServiceHandle(manager);
+        if deleted == 0 && error != ERROR_SUCCESS && error != 1060 {
+            return Err("Не удалось удалить службу защиты.".to_string());
+        }
+    }
+    let _ = std::fs::remove_file(policy_path());
+    let _ = std::fs::remove_file(crate::audit::data_dir().join("service-state.json"));
+    crate::audit::line("service uninstalled");
+    Ok(())
+}
+
+unsafe fn set_description(handle: *mut core::ffi::c_void) {
+    let mut text = wide("Защищает трафик ByMeVPN и блокирует обход туннеля.");
+    let description = sc::SERVICE_DESCRIPTIONW {
+        lpDescription: text.as_mut_ptr(),
+    };
+    sc::ChangeServiceConfig2W(
+        handle,
+        sc::SERVICE_CONFIG_DESCRIPTION,
+        &description as *const _ as *mut core::ffi::c_void,
+    );
+}
+
+unsafe fn set_recovery(handle: *mut core::ffi::c_void) {
+    let mut actions = [
+        sc::SC_ACTION {
+            Type: sc::SC_ACTION_RESTART,
+            Delay: 5_000,
+        },
+        sc::SC_ACTION {
+            Type: sc::SC_ACTION_RESTART,
+            Delay: 15_000,
+        },
+        sc::SC_ACTION {
+            Type: sc::SC_ACTION_RESTART,
+            Delay: 60_000,
+        },
+    ];
+    let mut failure = sc::SERVICE_FAILURE_ACTIONSW {
+        dwResetPeriod: 86_400,
+        lpRebootMsg: std::ptr::null_mut(),
+        lpCommand: std::ptr::null_mut(),
+        cActions: actions.len() as u32,
+        lpsaActions: actions.as_mut_ptr(),
+    };
+    sc::ChangeServiceConfig2W(
+        handle,
+        sc::SERVICE_CONFIG_FAILURE_ACTIONS,
+        &mut failure as *mut _ as *mut core::ffi::c_void,
+    );
+}
+
+/// Deletes every WFP object this provider owns, and nothing else.
+pub fn purge_filters() {
+    match Engine::open() {
+        Ok(engine) => match engine.remove_all_own() {
+            Ok(removed) => crate::audit::line(&format!("purged {removed} filters")),
+            Err(error) => crate::audit::line(&format!("purge failed: {error:?}")),
+        },
+        Err(error) => crate::audit::line(&format!("purge engine failed: {error:?}")),
+    }
+}
+
+/// WFP integration self test.
+///
+/// Installs a real filter through the real engine and transaction path, but
+/// scoped to the documentation address range, so the host's own connectivity
+/// is never at risk. It then checks that the filter actually refuses a
+/// connection, that our keys are enumerated back, and that removal leaves no
+/// filter of ours and no change to anybody else's filter count.
+pub fn wfp_selftest() -> Result<Vec<String>, String> {
+    let mut report = Vec::new();
+    let engine = Engine::open().map_err(|error| format!("engine: {error:?}"))?;
+    let foreign_before = engine
+        .count_all()
+        .map_err(|error| format!("count: {error:?}"))?
+        .saturating_sub(engine.count_own().unwrap_or(0));
+    report.push(format!("foreign_filters_before={foreign_before}"));
+
+    let rule = Rule {
+        id: "selftest-scoped-block".to_string(),
+        kind: RuleKind::BlockAll,
+        family: Family::V4,
+        weight: WEIGHT_BLOCK_ALL,
+        address: Some(
+            TEST_NET
+                .parse::<IpAddr>()
+                .map_err(|_| "test address".to_string())?,
+        ),
+    };
+    let plan = vec![rule];
+    let policy = Policy::default();
+    engine
+        .install(&policy, &plan)
+        .map_err(|error| format!("install: {error:?}"))?;
+    let evidence = engine
+        .verify(&plan)
+        .map_err(|error| format!("verify: {error:?}"))?;
+    report.push(format!(
+        "installed={} expected={} verified={}",
+        evidence.installed, evidence.expected, evidence.verified
+    ));
+    if !evidence.verified {
+        let _ = engine.remove_all_own();
+        return Err("verify mismatch".to_string());
+    }
+
+    let blocked = probe(TEST_NET);
+    report.push(format!("scoped_target={blocked}"));
+    let reachable = probe("1.1.1.1");
+    report.push(format!("control_target={reachable}"));
+
+    engine
+        .remove_all_own()
+        .map_err(|error| format!("remove: {error:?}"))?;
+    let left = engine.count_own().unwrap_or(u32::MAX);
+    let foreign_after = engine
+        .count_all()
+        .map_err(|error| format!("count: {error:?}"))?
+        .saturating_sub(left);
+    report.push(format!("own_after_remove={left}"));
+    report.push(format!("foreign_filters_after={foreign_after}"));
+
+    if left != 0 {
+        return Err("filters left behind".to_string());
+    }
+    if foreign_before != foreign_after {
+        return Err("foreign filter count changed".to_string());
+    }
+    if blocked != "denied" {
+        return Err(format!("scoped target not blocked ({blocked})"));
+    }
+    Ok(report)
+}
+
+fn probe(host: &str) -> String {
+    let address: SocketAddr = match format!("{host}:443").parse() {
+        Ok(address) => address,
+        Err(_) => return "bad-address".to_string(),
+    };
+    match TcpStream::connect_timeout(&address, Duration::from_millis(1500)) {
+        Ok(_) => "connected".to_string(),
+        Err(error) => match error.kind() {
+            std::io::ErrorKind::PermissionDenied => "denied".to_string(),
+            std::io::ErrorKind::TimedOut => "timeout".to_string(),
+            _ => format!("{:?}", error.kind()).to_lowercase(),
+        },
+    }
+}
+
+/// Exercises the full IPC command path against the running service.
+///
+/// Arms the real plan, confirms the kernel reports the expected filters,
+/// then disarms. The armed window is a few hundred milliseconds and is always
+/// cleaned up, even on failure.
+pub fn ipc_selftest() -> Result<Vec<String>, String> {
+    let mut report = Vec::new();
+    let mut client = ServiceClient::connect().map_err(|error| error.to_string())?;
+    let status = client.status().map_err(|error| error.to_string())?;
+    report.push(format!("version={}", status.service_version));
+    report.push(format!("initial_state={}", status.kill_switch.state));
+
+    let endpoint = client
+        .call(Command::EndpointSet {
+            host: TEST_NET.to_string(),
+            port: 443,
+        })
+        .map_err(|error| format!("endpoint: {error}"))?;
+    if let Some(status) = &endpoint {
+        report.push(format!(
+            "endpoint_addresses={}",
+            status.tunnel.endpoint_addresses
+        ));
+    }
+
+    let armed = client
+        .call(Command::KillSwitchSet { enabled: true })
+        .map_err(|error| format!("arm: {error}"))?;
+    let armed_state = armed
+        .as_ref()
+        .map(|status| status.kill_switch.state.clone())
+        .unwrap_or_default();
+    let verified = armed
+        .as_ref()
+        .map(|status| status.filters.verified)
+        .unwrap_or(false);
+    report.push(format!("armed_state={armed_state} verified={verified}"));
+
+    let disarmed = client.call(Command::KillSwitchSet { enabled: false });
+    let after = disarmed
+        .as_ref()
+        .ok()
+        .and_then(|status| status.clone())
+        .map(|status| status.kill_switch.state)
+        .unwrap_or_default();
+    report.push(format!("after_disable={after}"));
+
+    if armed_state != "active" || !verified {
+        return Err("kill switch did not verify".to_string());
+    }
+    if after != "disabled" {
+        return Err("kill switch did not disable".to_string());
+    }
+    Ok(report)
+}
+
+/// Reads status over the pipe without changing anything.
+pub fn ipc_status() -> Result<StatusReport, String> {
+    let mut client = ServiceClient::connect().map_err(|error| error.to_string())?;
+    client.status().map_err(|error| error.to_string())
+}
+
+/// Reads the filter set through the same code path the service uses, for CI.
+pub fn filter_count() -> Result<(u32, u32), String> {
+    let engine = Engine::open().map_err(|error| format!("engine: {error:?}"))?;
+    let own = engine
+        .count_own()
+        .map_err(|error| format!("own: {error:?}"))?;
+    let all = engine
+        .count_all()
+        .map_err(|error| format!("all: {error:?}"))?;
+    Ok((own, all))
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}

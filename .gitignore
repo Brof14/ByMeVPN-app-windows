@@ -1,4 +1,5 @@
 /src-tauri/target/
+/service/target/
 /src-tauri/.tauri/
 /src-tauri/gen/
 /runtime/

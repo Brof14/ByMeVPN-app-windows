@@ -2765,8 +2765,7 @@ async fn vpn_start_inner(
         // the UI keeps that distinct from a measured value).
         let ping = initial_ping.unwrap_or(0);
         let started_at = std::time::Instant::now();
-        let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
-        *lock = Some(ActiveTunnel {
+        let active = ActiveTunnel {
             child,
             #[cfg(windows)]
             _job: child_job,
@@ -2786,12 +2785,14 @@ async fn vpn_start_inner(
             probe_port,
             probe_password,
             last_tunnel_proof: proof,
-        });
+        };
+        // The guard lives only for this statement, so no non-Send value is
+        // alive across the await below and the command future stays `Send`.
+        *state.tunnel.lock().map_err(|e| e.to_string())? = Some(active);
 
         // The tunnel is verified and owns the default route. Hand the endpoint
         // to the privileged service so the kernel kill switch can keep exactly
         // this address reachable while dropping everything else.
-        drop(lock);
         let kill_switch_enabled =
             load_settings(&app)["killSwitch"] == serde_json::Value::Bool(true);
         crate::protection::on_tunnel_up(

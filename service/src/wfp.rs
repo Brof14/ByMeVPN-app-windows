@@ -311,7 +311,11 @@ impl Engine {
         };
         sublayer.flags = 0;
         sublayer.providerKey = &mut provider;
-        sublayer.weight = 0x7100;
+        // Sublayers are evaluated from the highest weight down. The Windows
+        // Firewall sublayer terminates outbound decisions with a permit, so a
+        // block in a lower sublayer would never be reached; ours must sort
+        // first for the kill switch to actually hold.
+        sublayer.weight = 0xFFFF;
         let status = unsafe { wfp::FwpmSubLayerAdd0(self.handle, &sublayer, std::ptr::null_mut()) };
         if is_already_exists(status) {
             return Ok(());

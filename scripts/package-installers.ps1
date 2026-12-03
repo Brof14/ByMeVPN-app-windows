@@ -68,8 +68,15 @@ if (-not [string]::IsNullOrWhiteSpace($tag)) {
             }
         )
     }
-    $manifest | ConvertTo-Json -Depth 5 |
-        Set-Content -LiteralPath (Join-Path $dist "UPDATE.json") -Encoding ascii
+    # UTF-8 without a BOM: Windows PowerShell's `ascii` turns the Russian text
+    # into question marks, and a BOM makes the manifest invalid JSON.
+    $manifestPath = Join-Path $dist "UPDATE.json"
+    $manifestJson = $manifest | ConvertTo-Json -Depth 5
+    [System.IO.File]::WriteAllText(
+        $manifestPath,
+        $manifestJson,
+        [System.Text.UTF8Encoding]::new($false)
+    )
 }
 
 Write-Host "Verified installer artifacts ready:"

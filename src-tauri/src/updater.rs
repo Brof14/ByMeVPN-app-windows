@@ -492,6 +492,9 @@ impl UpdateClient {
     }
 
     fn release_from_manifest(&self, text: &str) -> Result<ReleaseMeta, UpdateError> {
+        // A byte-order mark is not part of JSON, so a manifest written by an
+        // editor that adds one must still be readable.
+        let text = text.trim_start_matches('\u{feff}');
         let value: serde_json::Value = serde_json::from_str(text)
             .map_err(|error| UpdateError::new(Stage::Malformed, error.to_string()))?;
         let version = value
@@ -1095,6 +1098,31 @@ mod tests {
             .expect("meta");
         assert_eq!(meta.version, "1.2.40");
         assert_eq!(meta.installer_size, 16_278_550);
+    }
+
+    #[test]
+    fn a_manifest_with_a_byte_order_mark_is_still_read() {
+        let bom = char::from_u32(0xFEFF).expect("bom");
+        let manifest = format!(
+            "{bom}{}",
+            serde_json::json!({
+                "version": "1.2.40",
+                "assets": [
+                    {
+                        "name": "ByMeVPN_1.2.40_x64-setup.exe",
+                        "url": "https://github.com/Brof14/ByMeVPN-app-windows/releases/download/v1.2.40/ByMeVPN_1.2.40_x64-setup.exe",
+                        "size": 16_307_649
+                    },
+                    {
+                        "name": "SHA256SUMS.txt",
+                        "url": "https://github.com/Brof14/ByMeVPN-app-windows/releases/download/v1.2.40/SHA256SUMS.txt",
+                        "size": 96
+                    }
+                ]
+            })
+        );
+        let meta = client().release_from_manifest(&manifest).expect("meta");
+        assert_eq!(meta.version, "1.2.40");
     }
 
     #[test]

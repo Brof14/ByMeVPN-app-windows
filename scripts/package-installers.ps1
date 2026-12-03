@@ -39,13 +39,38 @@ if ($nsis[0].Length -lt 5000000) {
 Copy-Item -LiteralPath $nsis[0].FullName -Destination (Join-Path $dist $nsis[0].Name)
 
 # No standalone executable: it lacks the verified Xray/Wintun assets and cannot connect.
-$hashLines = @(
-    Get-ChildItem -Path $dist -File | Sort-Object Name | ForEach-Object {
-        $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        "$hash  $($_.Name)"
+$installerPath = Join-Path $dist $installerName
+$installerHash = (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash.ToLowerInvariant()
+"$installerHash  $installerName" | Set-Content -LiteralPath (Join-Path $dist "SHA256SUMS.txt") -Encoding ascii
+$sumsLength = (Get-Item -LiteralPath (Join-Path $dist "SHA256SUMS.txt")).Length
+
+# Update manifest for the in-app updater: a second, official GitHub endpoint
+# (`releases/latest/download/UPDATE.json`) that keeps updates working when the
+# JSON API is rate limited or unreachable. Absolute URLs are pinned to this
+# release, so the client still validates hosts and the SHA-256 before running.
+$tag = $env:BYMEVPN_RELEASE_TAG
+if (-not [string]::IsNullOrWhiteSpace($tag)) {
+    $base = "https://github.com/Brof14/ByMeVPN-app-windows/releases/download/$tag"
+    $manifest = [ordered]@{
+        version = $config.version
+        tag = $tag
+        notes = "ByMeVPN $($config.version) для Windows. Скачанный установщик сверяется с контрольной суммой из этого же выпуска."
+        assets = @(
+            [ordered]@{
+                name = $installerName
+                url = "$base/$installerName"
+                size = (Get-Item -LiteralPath $installerPath).Length
+            },
+            [ordered]@{
+                name = "SHA256SUMS.txt"
+                url = "$base/SHA256SUMS.txt"
+                size = $sumsLength
+            }
+        )
     }
-)
-$hashLines | Set-Content -LiteralPath (Join-Path $dist "SHA256SUMS.txt") -Encoding ascii
+    $manifest | ConvertTo-Json -Depth 5 |
+        Set-Content -LiteralPath (Join-Path $dist "UPDATE.json") -Encoding ascii
+}
 
 Write-Host "Verified installer artifacts ready:"
 Get-ChildItem -Path $dist -File | Format-Table Name, Length

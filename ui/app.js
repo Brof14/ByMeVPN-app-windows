@@ -4749,10 +4749,30 @@ const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 let pendingUpdate = null;
 let dismissedUpdateVersion = '';
 let updateCheckTimer = null;
+let updateProgressBound = false;
 
 function setUpdateStatus(message) {
   const status = document.getElementById('update-check-status');
   if (status) status.textContent = message;
+}
+
+// The native side reports each real step (download, verification, install,
+// restart). Nothing here guesses progress: if an event does not arrive, the
+// previous line simply stays until the command answers.
+function bindUpdateProgress() {
+  if (updateProgressBound) return;
+  const listen = window.__TAURI__?.event?.listen;
+  if (typeof listen !== 'function') return;
+  updateProgressBound = true;
+  const binding = listen('update-progress', event => {
+    const payload = event?.payload;
+    if (!payload) return;
+    const text = effectiveLanguage() === 'en' ? payload.en : payload.ru;
+    if (typeof text === 'string' && text) setUpdateStatus(text);
+  });
+  if (binding && typeof binding.catch === 'function') {
+    binding.catch(() => { updateProgressBound = false; });
+  }
 }
 
 function renderUpdateBanner() {
@@ -4798,15 +4818,19 @@ async function installAvailableUpdate() {
   if (!pendingUpdate || state.updateInstalling) return;
   const button = document.getElementById('btn-update-install');
   state.updateInstalling = true;
+  bindUpdateProgress();
   if (button) {
     button.disabled = true;
     button.textContent = uiText('Обновляем…', 'Updating…');
   }
-  setUpdateStatus(uiText('Скачиваем и устанавливаем обновление…', 'Downloading and installing the update…'));
+  setUpdateStatus(uiText('Скачиваем обновление…', 'Downloading the update…'));
   try {
+    // Resolves only once the installer really started, so the message below is
+    // never shown for a download or verification that failed.
     await invoke('update_install', { version: pendingUpdate.version });
-    showToast(uiText('Обновление устанавливается. Приложение перезапустится.',
-      'The update is installing. The app will restart.'));
+    setUpdateStatus(uiText('Устанавливаем…', 'Installing…'));
+    showToast(uiText('Обновление установлено. Приложение сейчас закроется — откройте его снова.',
+      'The update is installed. The app will close now — open it again.'));
   } catch (error) {
     state.updateInstalling = false;
     if (button) {

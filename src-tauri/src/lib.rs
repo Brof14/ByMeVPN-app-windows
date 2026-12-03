@@ -7,6 +7,7 @@ pub mod service;
 pub mod tun_config;
 pub mod tun_health;
 pub mod tunnel_runtime;
+pub mod updater;
 pub mod window_layout;
 
 #[cfg(windows)]

@@ -1,6 +1,6 @@
 [package]
 name = "bymevpn"
-version = "1.2.39"
+version = "1.2.40"
 description = "ByMeVPN Windows desktop client"
 authors = ["ByMeVPN"]
 edition = "2021"
@@ -23,7 +23,7 @@ url = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "net", "io-util"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"

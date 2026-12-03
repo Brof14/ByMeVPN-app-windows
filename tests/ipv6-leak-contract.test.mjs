@@ -38,8 +38,12 @@ test('database and session metrics expose the IPv6 verdict', () => {
 
 test('update downloads are restricted to GitHub HTTPS hosts', () => {
   assert.match(updater, /fn trusted_asset_url\(/);
-  assert.match(updater, /Some\("github\.com"\)/);
-  assert.match(updater, /Some\("objects\.githubusercontent\.com"\)/);
-  assert.match(updater, /if !trusted_asset_url\(installer_url\) \|\| !trusted_asset_url\(checksums_url\)/);
+  assert.match(updater, /"github\.com"/);
+  assert.match(updater, /"objects\.githubusercontent\.com"/);
+  assert.match(updater, /"release-assets\.githubusercontent\.com"/);
+  // Every redirect hop is checked, not only the URL the release record names.
+  assert.match(updater, /if !self\.trusted\(&next\) \{/);
+  assert.match(updater, /reqwest::redirect::Policy::none\(\)/);
+  assert.match(updater, /if !trusted_asset_url\(&installer_url\) \|\| !trusted_asset_url\(&checksums_url\)/);
   assert.match(updater, /if actual != expected \{/);
 });

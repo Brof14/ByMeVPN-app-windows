@@ -172,6 +172,10 @@ pub fn install(client: Option<PathBuf>) -> Result<(), String> {
         .map_err(|_| "Не удалось определить расположение службы.".to_string())?;
     let command = format!("\"{}\"", exe.display());
 
+    // Write the pinned client path before the service starts, otherwise it
+    // reads the default path on its first tick and refuses the real client.
+    write_policy(&client)?;
+
     unsafe {
         let manager = sc::OpenSCManagerW(
             std::ptr::null(),
@@ -244,7 +248,6 @@ pub fn install(client: Option<PathBuf>) -> Result<(), String> {
         sc::CloseServiceHandle(handle);
         sc::CloseServiceHandle(manager);
     }
-    write_policy(&client)?;
     crate::audit::line("service installed");
     Ok(())
 }

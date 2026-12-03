@@ -7,7 +7,10 @@ const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf
 test('Tauri bundles the entire VPN runtime at its canonical installed location', () => {
   const config = JSON.parse(read('src-tauri/tauri.conf.json'));
   assert.deepEqual(config.bundle.resources, {
-    '../vendor/runtime/windows-x64/': 'vendor/runtime/windows-x64/'
+    '../vendor/runtime/windows-x64/': 'vendor/runtime/windows-x64/',
+    // The privileged service ships next to the app and is registered by the
+    // NSIS hooks; without it the kill switch has no implementation.
+    '../service-bin/': 'service/'
   });
   assert.deepEqual(config.bundle.targets, ['nsis']);
 });

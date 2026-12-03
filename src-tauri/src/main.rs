@@ -5,6 +5,7 @@ mod egress;
 mod google_desktop;
 mod installed_apps;
 mod net_watch;
+mod protection;
 mod service;
 mod tun_config;
 mod tun_health;
@@ -182,7 +183,9 @@ fn main() {
             service::open_external_url,
             service::open_support_email,
             updater::update_check,
-            updater::update_install
+            updater::update_install,
+            protection::kill_switch_status,
+            protection::kill_switch_set
         ])
         .build(tauri::generate_context!())
         .expect("ByMeVPN failed to start")
@@ -204,6 +207,9 @@ fn main() {
                 }
             }
             if matches!(event, RunEvent::ExitRequested { .. }) {
+                // Release the kernel kill switch before the process goes away;
+                // a normal exit must not leave the machine without internet.
+                crate::protection::disarm_blocking();
                 if let Some(state) = app_handle.try_state::<service::AppState>() {
                     if let Ok(mut lock) = state.tunnel.lock() {
                         if let Some(mut active) = lock.take() {

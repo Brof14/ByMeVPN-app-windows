@@ -1007,6 +1007,11 @@ async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String>
     if let Some(active) = active {
         let _ = fs::remove_file(active.config_path);
     }
+    // A deliberate disconnect returns the machine to normal networking, so the
+    // kernel kill switch is released here and not left blocking the user. An
+    // unexpected crash cannot reach this line: the filters then stay and the
+    // service keeps failing closed.
+    crate::protection::on_tunnel_down().await;
     // Disconnect must return in well under a second: killing Xray already
     // drops the tunnel. Route/DNS cleanup (a PowerShell spawn) runs in the
     // background; the recovery flag keeps the next connect retrying it if it
@@ -2760,8 +2765,7 @@ async fn vpn_start_inner(
         // the UI keeps that distinct from a measured value).
         let ping = initial_ping.unwrap_or(0);
         let started_at = std::time::Instant::now();
-        let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
-        *lock = Some(ActiveTunnel {
+        let active = ActiveTunnel {
             child,
             #[cfg(windows)]
             _job: child_job,
@@ -2781,7 +2785,22 @@ async fn vpn_start_inner(
             probe_port,
             probe_password,
             last_tunnel_proof: proof,
-        });
+        };
+        // The guard lives only for this statement, so no non-Send value is
+        // alive across the await below and the command future stays `Send`.
+        *state.tunnel.lock().map_err(|e| e.to_string())? = Some(active);
+
+        // The tunnel is verified and owns the default route. Hand the endpoint
+        // to the privileged service so the kernel kill switch can keep exactly
+        // this address reachable while dropping everything else.
+        let kill_switch_enabled =
+            load_settings(&app)["killSwitch"] == serde_json::Value::Bool(true);
+        crate::protection::on_tunnel_up(
+            host.to_string(),
+            endpoint_port,
+            kill_switch_enabled,
+        )
+        .await;
 
         Ok(TunnelMetrics {
             connected: true,

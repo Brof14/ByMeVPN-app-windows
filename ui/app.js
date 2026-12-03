@@ -101,6 +101,7 @@ const state = {
     killSwitch: false,
     language: 'system'
   },
+  killSwitchStatus: null,
   currentTab: 'tab-home',
   serverSearchQuery: '',
   activeAccountId: null,
@@ -178,7 +179,7 @@ const I18N = {
     trial_all_locations: "Полный доступ ко всем локациям для новых пользователей",
     trial_no_cancel: "Все серверы сразу • Без оплаты и карты",
     background_unavailable_tip: "Открыть ByMeVPN можно из области уведомлений Windows",
-    killswitch_unavailable_tip: "Полная аварийная защита пока не реализована",
+    killswitch_unavailable_tip: "Аварийная защита работает в приложении ByMeVPN для Windows",
     renewal_intro: "Отключение автопродления не отменяет уже оплаченную подписку. Подключить его можно через Telegram-бота.",
     renewal_billing_unavailable: "Дата следующего списания, сумма и привязанная карта не предоставляются текущим API приложения. Мы не показываем неподтверждённые данные.",
     renewal_status_prefix: "Статус:",
@@ -497,7 +498,14 @@ const I18N = {
     adblock_basic: 'Базовая',
     adblock_recommended: 'Рекомендуется',
     killswitch_title: 'Аварийная защита',
-    killswitch_desc: 'Полная аварийная блокировка пока не реализована.',
+    killswitch_desc: 'Проверяем состояние…',
+    killswitch_off: 'Выключена. Обычный интернет работает как всегда.',
+    killswitch_arming: 'Готовим защиту…',
+    killswitch_active: 'Включена: обход VPN заблокирован.',
+    killswitch_recovering: 'Восстанавливаем защиту…',
+    killswitch_failed: 'Не удалось включить защиту.',
+    killswitch_recovery: 'Нужно восстановить защиту.',
+    killswitch_unavailable: 'Служба защиты недоступна. Переустановите ByMeVPN.',
     support_info_title: 'Поддержка и информация',
     support_info_desc: 'Мы всегда рядом',
     tile_telegram: 'Поддержка в Telegram',
@@ -578,7 +586,7 @@ const I18N = {
     trial_all_locations: "Access all available locations for new users",
     trial_no_cancel: "All servers • No payment or card",
     background_unavailable_tip: "Open ByMeVPN from the Windows notification area",
-    killswitch_unavailable_tip: "A full kill switch is not implemented yet",
+    killswitch_unavailable_tip: "The kill switch runs in the ByMeVPN Windows app",
     renewal_intro: "Turning off auto-renewal does not cancel paid access. To enable it, use the Telegram bot.",
     renewal_billing_unavailable: "The current app API does not supply the next charge date, amount, or linked card. Unverified billing details are not displayed.",
     renewal_status_prefix: "Status:",
@@ -897,7 +905,14 @@ const I18N = {
     adblock_basic: 'Basic',
     adblock_recommended: 'Recommended',
     killswitch_title: 'Kill Switch',
-    killswitch_desc: 'Full kill switch protection is not available yet.',
+    killswitch_desc: 'Checking the current state…',
+    killswitch_off: 'Off. Normal internet works as usual.',
+    killswitch_arming: 'Preparing protection…',
+    killswitch_active: 'On: bypassing the VPN is blocked.',
+    killswitch_recovering: 'Restoring protection…',
+    killswitch_failed: 'Protection could not be enabled.',
+    killswitch_recovery: 'Protection needs repair.',
+    killswitch_unavailable: 'The protection service is unavailable. Reinstall ByMeVPN.',
     support_info_title: 'Help & Legal',
     support_info_desc: 'Always by your side',
     tile_telegram: 'Telegram Support',
@@ -1892,6 +1907,13 @@ function setupEventListeners() {
   document.getElementById('btn-update-install')?.addEventListener('click', () => void installAvailableUpdate());
   document.getElementById('btn-update-later')?.addEventListener('click', dismissUpdateBanner);
   document.getElementById('set-bypass')?.addEventListener('change', (e) => handleSettingChange('bypassRu', e.target.checked));
+  document.getElementById('set-killswitch')?.addEventListener('change', (e) => {
+    void setKillSwitchEnabled(e.target.checked === true);
+  });
+  void refreshKillSwitchStatus();
+  setInterval(() => {
+    if (!document.hidden) void refreshKillSwitchStatus();
+  }, 6000);
   document.getElementById('set-dns-mode')?.addEventListener('change', e => handleSettingChange('dnsMode', e.target.value));
 
   // Language buttons
@@ -4672,6 +4694,77 @@ async function reconnectForSplitTunnel() {
   if (!state.vpnConnected || state.connectionBusy) return;
   await toggleVpn();
   if (!state.vpnConnected) await toggleVpn();
+}
+
+// The kernel kill switch lives in the privileged service. This client only
+// reads and toggles it, and it never claims protection the service has not
+// verified.
+function killSwitchDescription(status) {
+  const value = status && status.kill_switch ? status.kill_switch.state : '';
+  switch (value) {
+    case 'disabled':
+      return uiText(I18N.ru.killswitch_off, I18N.en.killswitch_off);
+    case 'arming':
+      return uiText(I18N.ru.killswitch_arming, I18N.en.killswitch_arming);
+    case 'active':
+      return uiText(I18N.ru.killswitch_active, I18N.en.killswitch_active);
+    case 'recovering':
+      return uiText(I18N.ru.killswitch_recovering, I18N.en.killswitch_recovering);
+    case 'failed':
+      return uiText(I18N.ru.killswitch_failed, I18N.en.killswitch_failed);
+    case 'recovery_required':
+      return uiText(I18N.ru.killswitch_recovery, I18N.en.killswitch_recovery);
+    default:
+      return uiText('Проверяем состояние…', 'Checking the current state…');
+  }
+}
+
+function applyKillSwitchStatus(status) {
+  const input = document.getElementById('set-killswitch');
+  const label = document.getElementById('killswitch-status');
+  state.killSwitchStatus = status;
+  if (input) {
+    input.checked = !!(status && status.kill_switch && status.kill_switch.requested);
+    input.disabled = false;
+  }
+  if (label) label.textContent = killSwitchDescription(status);
+}
+
+async function refreshKillSwitchStatus() {
+  const input = document.getElementById('set-killswitch');
+  const label = document.getElementById('killswitch-status');
+  try {
+    const status = await invoke('kill_switch_status');
+    applyKillSwitchStatus(status);
+  } catch (_) {
+    state.killSwitchStatus = null;
+    if (input) {
+      input.checked = false;
+      input.disabled = true;
+    }
+    if (label) label.textContent = uiText(I18N.ru.killswitch_unavailable, I18N.en.killswitch_unavailable);
+  }
+}
+
+async function setKillSwitchEnabled(enabled) {
+  const input = document.getElementById('set-killswitch');
+  if (input) input.disabled = true;
+  try {
+    const status = await invoke('kill_switch_set', { enabled });
+    applyKillSwitchStatus(status);
+    state.settings.killSwitch = enabled;
+    try {
+      await invoke('save_setting', { key: 'killSwitch', value: enabled });
+    } catch (_) {
+      // The kernel state is what matters; the preference is retried next time.
+    }
+  } catch (error) {
+    showToast(typeof error === 'string' ? error
+      : uiText('Не удалось изменить защиту.', 'Could not change protection.'), true);
+    await refreshKillSwitchStatus();
+  } finally {
+    if (input) input.disabled = false;
+  }
 }
 
 // Settings Persistence

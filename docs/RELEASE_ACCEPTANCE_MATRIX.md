@@ -17,6 +17,22 @@ certificate infrastructure outside this repository.
 | Tauri NSIS build | CI `package-windows` job |
 | Install → runtime hash check → uninstall | `scripts/smoke-nsis.ps1` |
 | `SHA256SUMS.txt` matches the installer | `scripts/package-installers.ps1` |
+| `UPDATE.json` is UTF-8, BOM-free, valid JSON, notes contain no `?`, version/URL/size/SHA-256 match the installer | `scripts/verify-update-manifest.ps1` (CI `package-windows`, release) |
+
+## 1a. Privileged service and kill switch (AUTO)
+
+| Check | Evidence |
+| --- | --- |
+| Protocol framing, limits, replay guard, argument validation, state machine, filter plan | `cargo test --manifest-path service/Cargo.toml` (CI job `service`) |
+| Real WFP engine: transaction, sublayer, filter install, enumeration match, loopback target blocked for IPv4 and IPv6, reachable again after removal, foreign filter count unchanged, `own=0` after removal | `ByMeVPNService.exe --wfp-selftest` |
+| Service install/start, authenticated pipe, endpoint set, arm → `active` with verified filters, disarm → `disabled` | `--install`, `--status`, `--ipc-selftest` |
+| A different executable is refused | copied binary outside the pinned path, then `--status` must fail |
+| Uninstall removes registration and our filters | `--uninstall`, `--filters` (`own=0`) |
+
+These run on a hosted Windows runner, so they prove mechanism, not the full
+block-all profile. Rows 1–17 of
+[WINDOWS_SERVICE_AND_KILL_SWITCH.md](WINDOWS_SERVICE_AND_KILL_SWITCH.md) §6 are
+the hardware acceptance script and are **not yet executed**.
 
 ## 2. Network correctness (HW)
 
@@ -53,7 +69,9 @@ certificate infrastructure outside this repository.
 
 ## 5. Current automated coverage
 
-- Frontend source/behaviour contracts: 169+ tests (grows with each fix).
+- Frontend source/behaviour contracts: 172 tests.
+- Service crate: protocol, state machine, filter plan and path-pinning tests
+  plus the WFP/IPC integration job described above.
 - Rust unit tests: configuration generation, routing classification, update
   parsing, process supervision, log sanitization.
 - Bundled Xray accepts synthetic configurations via `xray run -test`

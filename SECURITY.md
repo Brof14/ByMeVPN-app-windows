@@ -32,20 +32,45 @@ subscription URLs or account passwords in a report.
   IPv6 may bypass the VPN and does not mark the session verified.
 - Update downloads are accepted only from GitHub HTTPS hosts and must match
   the SHA-256 published in the same release.
+- A separate privileged Windows service (`ByMeVPNService.exe`, LocalSystem,
+  auto-start) owns the kernel kill switch. The desktop client can only reach
+  it through a local named pipe with a restrictive DACL, peer image-path
+  pinning, SID checks, a strict frame limit, a session bound to a fresh nonce,
+  a monotonic sequence number and a typed command set. There is no command that
+  takes a path, an executable or a shell line.
+- The kill switch is a real WFP policy under ByMeVPN-owned provider and
+  sublayer GUIDs: persistent filters that survive a service crash, installed in
+  one transaction, enumerated back and compared with the plan before the app may
+  say protection is active. IPv4 and IPv6 are covered separately and DNS to a
+  resolver outside the tunnel is blocked explicitly.
+
+## Verified protection, not claimed protection
+
+The client shows a kill-switch state taken from the service, never from a local
+setting. `Active` is reachable only after the filter set was read back from the
+kernel and matched the plan; `failed` and `recovery_required` keep blocking
+while telling the user that protection is not confirmed. When the service is
+not installed or refuses the client, the app says the protection service is
+unavailable instead of implying protection exists. See
+[docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md](docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md).
 
 ## What the client does not yet guarantee
 
-- **No kernel-level Kill Switch.** Protection during a sudden tunnel loss is
-  application-owned route/DNS cleanup. Xray installs its own `misconfigtun`
-  leak block, but ByMeVPN does not yet own a verified WFP policy that fails
-  closed.
+- **The kernel kill switch is implemented but has no physical acceptance run
+  yet.** Its filters are applied and verified by the privileged service, and a
+  CI job exercises the real engine with a scoped policy. The complete
+  block-all profile, sleep/resume, handover and reboot behaviour are scripted
+  in the acceptance checklist and still have to be executed on hardware. The
+  switch blocks egress; it deliberately does not block inbound connections.
 - **No Authenticode signature.** Published installers are unsigned, so
   SmartScreen may warn and publisher identity is not cryptographically proven.
   SHA-256 from the same release is the only integrity check available.
-- **Administrator privileges are required at launch.** A least-privilege UI
-  with a signed privileged VPN service and authenticated IPC is not
-  implemented. Do not remove the manifest requirement alone: route setup
-  depends on it.
+- **Administrator privileges are still required at launch.** The privileged
+  service and its authenticated IPC exist and own the kill switch, but tunnel
+  creation (Wintun adapter, Xray process, route/DNS handoff) still runs in the
+  client. Removing `requireAdministrator` before that path moves into the
+  service would break connecting, so it stays elevated in 1.2.41. Do not remove
+  the manifest requirement alone.
 - **DNS leak freedom is not proven.** The TUN config requests DNS leak
   blocking and the app checks that a public name resolves while connected, but
   a resolved name is not proof of the resolver that answered.

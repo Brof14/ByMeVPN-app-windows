@@ -186,7 +186,10 @@ test('a dropped server switches to another country automatically without a recov
   assert.equal(app.eval('state.vpnPhase'), 'connected');
   assert.equal(app.eval('state.connectionError'), null);
   assert.equal(app.eval('state.recoverySkippedServer'), null);
-  assert.doesNotMatch(source, /Восстанавливаем/);
+  // Аварийная защита может честно сообщать «Восстанавливаем защиту…»: это
+  // состояние ядра, а не выдуманное состояние VPN. Запрет касается только
+  // ложного восстановления соединения.
+  assert.doesNotMatch(source, /Восстанавливаем (соединение|подключение|VPN)/);
 });
 
 test('auto reconnect does not show a false recovery state before any connection', async () => {
@@ -307,10 +310,14 @@ test('Android primary settings contains the everyday connection toggles and lang
   assert.doesNotMatch(advanced, /id="set-dns-mode"/);
   assert.doesNotMatch(advanced, /id="tile-support-telegram"/);
   assert.match(primary, /id="tile-support-telegram"/);
-  // Неактивные переключатели убраны из расширенных настроек.
-  for (const id of ['set-killswitch', 'adblock-group']) {
-    assert.doesNotMatch(advanced, new RegExp('id="' + id + '"'));
-  }
+  // Аварийная защита теперь настоящая: её выполняет отдельная служба, поэтому
+  // переключатель стоит рядом с остальными настройками Windows. Он обязан быть
+  // связан с командами службы, а не только менять надпись.
+  assert.match(advanced, /id="set-killswitch"/);
+  assert.match(source, /invoke\('kill_switch_status'\)/);
+  assert.match(source, /invoke\('kill_switch_set', \{ enabled \}\)/);
+  // Декоративной группы блокировки рекламы по-прежнему нет.
+  assert.doesNotMatch(advanced, /id="adblock-group"/);
   assert.match(primary, /id="btn-language-dialog"/);
   assert.doesNotMatch(primary, /class="lang-segmented-control"/);
   assert.match(html, /id="modal-language"/);

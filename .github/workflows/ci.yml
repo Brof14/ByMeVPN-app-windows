@@ -84,6 +84,64 @@ jobs:
           $env:BYMEVPN_NO_ADMIN_MANIFEST = "1"
           cargo test --release --manifest-path src-tauri/Cargo.toml
 
+  service:
+    name: Windows service, IPC and WFP integration
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: service
+      - name: Check Rust formatting
+        run: cargo fmt --all --manifest-path service/Cargo.toml -- --check
+      - name: Unit tests for protocol, state machine and filter plan
+        run: cargo test --release --manifest-path service/Cargo.toml
+      - name: Build the privileged service
+        run: cargo build --release --manifest-path service/Cargo.toml
+      - name: WFP engine enforcement test (loopback, IPv4 and IPv6)
+        shell: pwsh
+        run: ./service/target/release/ByMeVPNService.exe --wfp-selftest
+      - name: Install, start and exercise the service over its pipe
+        shell: pwsh
+        run: |
+          $svc = (Resolve-Path ./service/target/release/ByMeVPNService.exe).Path
+          & $svc --install --client $svc
+          if ($LASTEXITCODE -ne 0) { throw 'service install failed' }
+          Start-Sleep -Seconds 3
+          & $svc --status
+          if ($LASTEXITCODE -ne 0) { throw 'status over the pipe failed' }
+          & $svc --ipc-selftest
+          if ($LASTEXITCODE -ne 0) { throw 'the piped kill switch test failed' }
+      - name: A different executable must be refused
+        shell: pwsh
+        run: |
+          $svc = (Resolve-Path ./service/target/release/ByMeVPNService.exe).Path
+          $copy = Join-Path $env:RUNNER_TEMP 'ByMeVPNService-copy.exe'
+          Copy-Item -LiteralPath $svc -Destination $copy -Force
+          & $copy --status
+          if ($LASTEXITCODE -eq 0) {
+            throw 'a client the service was not installed with was allowed to send commands'
+          }
+          Write-Host 'The untrusted client was refused.'
+          # The refusal is the expected outcome, so the step itself succeeds.
+          exit 0
+      - name: Uninstall and verify that nothing is left behind
+        if: always()
+        shell: pwsh
+        run: |
+          $svc = (Resolve-Path ./service/target/release/ByMeVPNService.exe).Path
+          & $svc --uninstall
+          Start-Sleep -Seconds 2
+          & sc.exe query ByMeVPNService
+          if ($LASTEXITCODE -eq 0) { throw 'the service is still registered after uninstall' }
+          $filters = & $svc --filters
+          $filters
+          if ($LASTEXITCODE -ne 0) { throw 'could not read the filter set' }
+          if ($filters -notmatch 'own=0') { throw 'our WFP filters survived uninstall' }
+
   package-windows:
     name: Build the Windows .exe installer
     needs: [frontend, test]
@@ -104,6 +162,9 @@ jobs:
       - name: Verify VPN runtime assets
         shell: powershell
         run: powershell -ExecutionPolicy Bypass -File scripts/setup-runtime.ps1
+      - name: Build the protection service for the bundle
+        shell: pwsh
+        run: ./scripts/build-service.ps1
       - name: Build Tauri NSIS installer
         shell: pwsh
         run: npx --yes @tauri-apps/cli@2 build

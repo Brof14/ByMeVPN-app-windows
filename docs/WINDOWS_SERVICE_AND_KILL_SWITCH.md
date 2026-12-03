@@ -7,7 +7,7 @@ the desktop client reaches it, and which checks have run.
 
 | Component | Runs as | Responsibility |
 | --- | --- | --- |
-| Desktop client (`ByMeVPN.exe`) | The signed-in user (still elevated in 1.2.41, see §7) | Account, subscription, UI, Xray launch and tunnel orchestration. |
+| Desktop client (`ByMeVPN.exe`) | The signed-in user (still elevated in 1.2.42, see §7) | Account, subscription, UI, Xray launch and tunnel orchestration. |
 | `ByMeVPNService.exe` | `LocalSystem`, auto-start | Kernel kill switch, endpoint allowlist, network recovery for the ByMeVPN adapter. |
 
 The service listens on one local named pipe. It never opens a TCP port, never
@@ -90,7 +90,7 @@ On service start, the remembered endpoint and the user's choice are read from
 that endpoint and verified, or removed when protection was not requested — the
 service never assumes an unknown filter set is protection.
 
-Not implemented by design in 1.2.41: inbound blocking. The kill switch stops
+Not implemented by design in 1.2.42: inbound blocking. The kill switch stops
 egress leaks (the VPN threat model); blocking inbound on the physical adapter
 is a firewall feature and would risk breaking legitimate replies.
 
@@ -157,7 +157,7 @@ state, observed state, verdict and an artifact (screenshot, `Get-NetRoute`,
 Per scenario also check TCP, UDP, DNS over UDP/53 and DNS over TCP/53, and the
 observed public IP.
 
-## 7. Known limitations (1.2.41)
+## 7. Known limitations (1.2.42)
 
 * The desktop client still requests `requireAdministrator`. The service and its
   kill switch are implemented, but tunnel creation (Wintun adapter, Xray

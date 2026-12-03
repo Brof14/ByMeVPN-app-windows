@@ -24,8 +24,16 @@ if ($text.Contains('?')) {
 if ($text.Contains([char]0xFFFD)) {
     throw 'UPDATE.json contains replacement characters; it is not valid UTF-8.'
 }
-
+# UTF-8 bytes decoded as ANSI and re-encoded turn Russian into Latin-1 pairs
+# like "Ð´Ð»Ñ". A "?" check alone does not catch that.
+if ($text -match '[\u00C2-\u00F4][\u0080-\u00BF]') {
+    throw 'UPDATE.json notes look like UTF-8 bytes decoded as a single-byte encoding (mojibake).'
+}
 $manifest = $text | ConvertFrom-Json
+if ([string]::IsNullOrWhiteSpace($manifest.notes)) { throw 'UPDATE.json has no notes text.' }
+if ($manifest.notes -notmatch '[\u0400-\u04FF]') {
+    throw 'UPDATE.json notes contain no Cyrillic text; the Russian copy was lost.'
+}
 if ([string]::IsNullOrWhiteSpace($manifest.version)) { throw 'UPDATE.json has no version.' }
 if ($manifest.version -notmatch '^\d+\.\d+\.\d+$') { throw "Unexpected version '$($manifest.version)'." }
 

@@ -126,6 +126,8 @@ jobs:
             throw 'a client the service was not installed with was allowed to send commands'
           }
           Write-Host 'The untrusted client was refused.'
+          # The refusal is the expected outcome, so the step itself succeeds.
+          exit 0
       - name: Uninstall and verify that nothing is left behind
         if: always()
         shell: pwsh

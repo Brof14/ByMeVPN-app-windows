@@ -39,7 +39,7 @@ test('an unproven traffic check keeps a running tunnel instead of failing the co
   assert.match(start, /if routes\.definitely_missing\(\) \{/);
   assert.match(start, /stop_failed_tun\(&mut child, &config_path\)\.await/);
   assert.ok(
-    start.indexOf('if routes.definitely_missing() {') < start.indexOf('*lock = Some(ActiveTunnel {'),
+    start.indexOf('if routes.definitely_missing() {') < start.indexOf('let active = ActiveTunnel {'),
   );
   // The Wintun adapter appears asynchronously, so the route verdict is polled
   // until Windows has applied it instead of being read once after launch.

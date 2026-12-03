@@ -118,7 +118,7 @@ Executed in this repository's CI (`.github/workflows/ci.yml`, job `service`):
 | Check | What it proves |
 | --- | --- |
 | `cargo test` on the service crate | Protocol framing and limits, replay guard, argument validation, state-machine transitions, filter-plan content and key stability, path comparison. |
-| `ByMeVPNService.exe --wfp-selftest` | Real WFP engine: transaction open, sublayer creation, filter installation, enumeration match, a scoped target (203.0.113.7) actually refuses a connection while 1.1.1.1 still connects, removal leaves `own=0` and the foreign filter count unchanged. |
+| `ByMeVPNService.exe --wfp-selftest` | Real WFP engine: transaction open, sublayer creation, filter installation, enumeration match, a loopback listener is reachable, then the same connection is refused while our filter is installed, then reachable again after removal, for IPv4 and IPv6 separately, removal leaves `own=0` and the foreign filter count unchanged. |
 | `--install`, `--status`, `--ipc-selftest` | Service registration, start, authenticated pipe, endpoint set, arm → `active` with verified filters, disarm → `disabled`. |
 | Untrusted client from another path | The service refuses a process whose image is not the pinned client. |
 | `--uninstall`, `--filters` | Service removed, own filters gone. |

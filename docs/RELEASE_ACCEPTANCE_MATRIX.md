@@ -24,7 +24,7 @@ certificate infrastructure outside this repository.
 | Check | Evidence |
 | --- | --- |
 | Protocol framing, limits, replay guard, argument validation, state machine, filter plan | `cargo test --manifest-path service/Cargo.toml` (CI job `service`) |
-| Real WFP engine: transaction, sublayer, filter install, enumeration match, scoped target blocked, foreign filter count unchanged, `own=0` after removal | `ByMeVPNService.exe --wfp-selftest` |
+| Real WFP engine: transaction, sublayer, filter install, enumeration match, loopback target blocked for IPv4 and IPv6, reachable again after removal, foreign filter count unchanged, `own=0` after removal | `ByMeVPNService.exe --wfp-selftest` |
 | Service install/start, authenticated pipe, endpoint set, arm → `active` with verified filters, disarm → `disabled` | `--install`, `--status`, `--ipc-selftest` |
 | A different executable is refused | copied binary outside the pinned path, then `--status` must fail |
 | Uninstall removes registration and our filters | `--uninstall`, `--filters` (`own=0`) |

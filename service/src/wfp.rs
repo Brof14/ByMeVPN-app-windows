@@ -554,8 +554,12 @@ fn address_value(address: IpAddr, kind: RuleKind) -> Value {
             } else {
                 u32::MAX
             };
+            // `FWP_V4_ADDR_AND_MASK` is documented as host order, so the
+            // address must be the numeric value (127.0.0.1 -> 0x7F000001),
+            // not the raw network-order bytes. Getting this wrong silently
+            // matches a different address and the filter never blocks.
             Value::V4(wfp::FWP_V4_ADDR_AND_MASK {
-                addr: u32::from_ne_bytes(v4.octets()),
+                addr: u32::from_be_bytes(v4.octets()),
                 mask,
             })
         }
@@ -648,6 +652,23 @@ pub fn free_security_descriptor(descriptor: *mut core::ffi::c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn address_conditions_use_host_order() {
+        let value = address_value(IpAddr::from([192, 168, 1, 10]), RuleKind::BlockAll);
+        match value {
+            Value::V4(mask) => assert_eq!(mask.addr, 0xC0A8_010A),
+            _ => panic!("IPv4 address must use the v4 operand"),
+        }
+        let loopback = address_value(IpAddr::from([127, 0, 0, 1]), RuleKind::PermitLoopback);
+        match loopback {
+            Value::V4(mask) => {
+                assert_eq!(mask.addr, 0x7F00_0001);
+                assert_eq!(mask.mask, 0xFF00_0000);
+            }
+            _ => panic!("IPv4 address must use the v4 operand"),
+        }
+    }
 
     #[test]
     fn guids_round_trip_through_bytes() {

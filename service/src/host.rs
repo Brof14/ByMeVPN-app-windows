@@ -360,11 +360,13 @@ pub fn purge_filters() {
 
 /// WFP integration self test.
 ///
-/// Installs a real filter through the real engine and transaction path, but
-/// scoped to the documentation address range, so the host's own connectivity
-/// is never at risk. It then checks that the filter actually refuses a
-/// connection, that our keys are enumerated back, and that removal leaves no
-/// filter of ours and no change to anybody else's filter count.
+/// Proves enforcement on sockets this process owns: a loopback listener is
+/// reachable, then a real filter installed through the real engine and
+/// transaction path denies the same connection, then removal restores it. A
+/// loopback target keeps the host's own connectivity untouched, and the
+/// allow -> deny -> allow sequence separates "our filter works" from "the
+/// target simply was not reachable". IPv4 and IPv6 are each checked on their
+/// own family so a fix for one cannot hide a hole in the other.
 pub fn wfp_selftest() -> Result<Vec<String>, String> {
     let mut report = Vec::new();
     let engine = Engine::open().map_err(|error| format!("engine: {error:?}"))?;
@@ -374,42 +376,16 @@ pub fn wfp_selftest() -> Result<Vec<String>, String> {
         .saturating_sub(engine.count_own().unwrap_or(0));
     report.push(format!("foreign_filters_before={foreign_before}"));
 
-    let rule = Rule {
-        id: "selftest-scoped-block".to_string(),
-        kind: RuleKind::BlockAll,
-        family: Family::V4,
-        weight: WEIGHT_BLOCK_ALL,
-        address: Some(
-            TEST_NET
-                .parse::<IpAddr>()
-                .map_err(|_| "test address".to_string())?,
-        ),
-    };
-    let plan = vec![rule];
-    let policy = Policy::default();
-    engine
-        .install(&policy, &plan)
-        .map_err(|error| format!("install: {error:?}"))?;
-    let evidence = engine
-        .verify(&plan)
-        .map_err(|error| format!("verify: {error:?}"))?;
-    report.push(format!(
-        "installed={} expected={} verified={}",
-        evidence.installed, evidence.expected, evidence.verified
-    ));
-    if !evidence.verified {
-        let _ = engine.remove_all_own();
-        return Err("verify mismatch".to_string());
+    let mut failure = None;
+    if let Err(error) = loopback_check(&engine, Family::V4, &mut report) {
+        failure = Some(error);
+    }
+    if failure.is_none() {
+        if let Err(error) = loopback_check(&engine, Family::V6, &mut report) {
+            failure = Some(error);
+        }
     }
 
-    let blocked = probe(TEST_NET);
-    report.push(format!("scoped_target={blocked}"));
-    let reachable = probe("1.1.1.1");
-    report.push(format!("control_target={reachable}"));
-
-    engine
-        .remove_all_own()
-        .map_err(|error| format!("remove: {error:?}"))?;
     let left = engine.count_own().unwrap_or(u32::MAX);
     let foreign_after = engine
         .count_all()
@@ -418,28 +394,106 @@ pub fn wfp_selftest() -> Result<Vec<String>, String> {
     report.push(format!("own_after_remove={left}"));
     report.push(format!("foreign_filters_after={foreign_after}"));
 
-    if left != 0 {
-        return Err("filters left behind".to_string());
+    let verdict = match failure {
+        Some(error) => Err(error),
+        None if left != 0 => Err("filters left behind".to_string()),
+        None if foreign_before != foreign_after => Err("foreign filter count changed".to_string()),
+        None => Ok(report.clone()),
+    };
+    if verdict.is_err() {
+        eprintln!("wfp-selftest report:");
+        for line in &report {
+            eprintln!("  {line}");
+        }
     }
-    if foreign_before != foreign_after {
-        return Err("foreign filter count changed".to_string());
-    }
-    if blocked != "denied" {
-        return Err(format!("scoped target not blocked ({blocked})"));
-    }
-    Ok(report)
+    verdict
 }
 
-fn probe(host: &str) -> String {
-    let address: SocketAddr = match format!("{host}:443").parse() {
-        Ok(address) => address,
-        Err(_) => return "bad-address".to_string(),
+/// Runs one allow -> deny -> allow cycle for a single address family.
+fn loopback_check(engine: &Engine, family: Family, report: &mut Vec<String>) -> Result<(), String> {
+    let label = family.as_str();
+    let bind = match family {
+        Family::V4 => "127.0.0.1:0",
+        Family::V6 => "[::1]:0",
     };
+    let address = match family {
+        Family::V4 => IpAddr::from([127, 0, 0, 1]),
+        Family::V6 => IpAddr::from([0u16, 0, 0, 0, 0, 0, 0, 1]),
+    };
+    let listener = match std::net::TcpListener::bind(bind) {
+        Ok(listener) => listener,
+        Err(error) => {
+            // A runner without IPv6 cannot exercise the v6 path; say so instead
+            // of pretending it passed.
+            report.push(format!("{label}_listener=unavailable ({error})"));
+            return Ok(());
+        }
+    };
+    let port = listener
+        .local_addr()
+        .map_err(|error| format!("{label}_listener: {error}"))?
+        .port();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            drop(stream);
+        }
+    });
+    let target = SocketAddr::new(address, port);
+
+    let before = probe_addr(target);
+    report.push(format!("{label}_before={before}"));
+
+    let plan = vec![Rule {
+        id: format!("selftest-{label}-loopback-block"),
+        kind: RuleKind::BlockAll,
+        family,
+        weight: WEIGHT_BLOCK_ALL,
+        address: Some(address),
+    }];
+    let policy = Policy::default();
+    engine
+        .install(&policy, &plan)
+        .map_err(|error| format!("{label}_install: {error:?}"))?;
+    let evidence = engine
+        .verify(&plan)
+        .map_err(|error| format!("{label}_verify: {error:?}"))?;
+    report.push(format!(
+        "{label}_installed={} expected={} verified={}",
+        evidence.installed, evidence.expected, evidence.verified
+    ));
+    if !evidence.verified {
+        let _ = engine.remove_all_own();
+        return Err(format!("{label} verify mismatch"));
+    }
+
+    let blocked = probe_addr(target);
+    report.push(format!("{label}_blocked={blocked}"));
+
+    engine
+        .remove_all_own()
+        .map_err(|error| format!("{label}_remove: {error:?}"))?;
+    let after = probe_addr(target);
+    report.push(format!("{label}_after={after}"));
+
+    if before != "connected" {
+        return Err(format!("{label} baseline not connected ({before})"));
+    }
+    if blocked != "denied" {
+        return Err(format!("{label} not blocked ({blocked})"));
+    }
+    if after == "denied" {
+        return Err(format!("{label} block survived removal"));
+    }
+    Ok(())
+}
+
+fn probe_addr(address: SocketAddr) -> String {
     match TcpStream::connect_timeout(&address, Duration::from_millis(1500)) {
         Ok(_) => "connected".to_string(),
         Err(error) => match error.kind() {
             std::io::ErrorKind::PermissionDenied => "denied".to_string(),
             std::io::ErrorKind::TimedOut => "timeout".to_string(),
+            std::io::ErrorKind::ConnectionRefused => "refused".to_string(),
             _ => format!("{:?}", error.kind()).to_lowercase(),
         },
     }

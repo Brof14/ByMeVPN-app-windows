@@ -101,7 +101,7 @@ jobs:
         run: cargo test --release --manifest-path service/Cargo.toml
       - name: Build the privileged service
         run: cargo build --release --manifest-path service/Cargo.toml
-      - name: WFP engine integration test (scoped to TEST-NET-3)
+      - name: WFP engine enforcement test (loopback, IPv4 and IPv6)
         shell: pwsh
         run: ./service/target/release/ByMeVPNService.exe --wfp-selftest
       - name: Install, start and exercise the service over its pipe

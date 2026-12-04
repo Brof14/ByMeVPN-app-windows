@@ -393,9 +393,7 @@ fn mask_after(line: &str, key: &str) -> String {
         let start = search_from + offset + key.len();
         let bytes = haystack.as_bytes();
         let mut index = start;
-        while index < bytes.len()
-            && matches!(bytes[index], b'"' | b'\'' | b' ' | b':' | b'=')
-        {
+        while index < bytes.len() && matches!(bytes[index], b'"' | b'\'' | b' ' | b':' | b'=') {
             index += 1;
         }
         let value_start = index;

@@ -87,8 +87,10 @@ jobs:
         run: |
           $exe = './target/release/ByMeVPN.exe'
           if (-not (Test-Path $exe)) { $exe = './src-tauri/target/release/ByMeVPN.exe' }
-          $manifest = & mt.exe -inputresource:"$exe`;#1" -out:$env:RUNNER_TEMP\app.manifest
-          $text = Get-Content "$env:RUNNER_TEMP\app.manifest" -Raw
+          if (-not (Test-Path $exe)) { throw 'the desktop executable was not built' }
+          # The requested execution level lives in the embedded manifest as
+          # plain text, so the built binary can be inspected without mt.exe.
+          $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
           if ($text -match 'requireAdministrator') { throw 'the desktop app still requests elevation' }
           if ($text -notmatch 'asInvoker') { throw 'the desktop app must run as a standard user' }
           Write-Host 'The desktop app starts without elevation.'

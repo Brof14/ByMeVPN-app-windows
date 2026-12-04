@@ -5,7 +5,6 @@
 //! of protocol is answered, and each command is validated before it reaches
 //! privileged code.
 
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread;
@@ -15,18 +14,24 @@ use sha2::{Digest, Sha256};
 
 use super::peer::{authenticate, AuthError};
 use super::pipe::{PipeError, PipeListener, PipeStream, MAX_INSTANCES};
+use crate::errors::{Code, Problem};
+use crate::logging;
 use crate::protocol::{
     valid_nonce, Frame, ProtocolError, ReplayGuard, MAX_REQUESTS_PER_CONNECTION, PROTOCOL_VERSION,
     SESSION_CHARS,
 };
-use crate::runtime::Runtime;
+use crate::runtime::RuntimeHost;
 
 /// Runs until `stop` is set. Intended to own one thread.
+///
+/// The trusted client is re-read for every connection instead of being frozen
+/// at service start. The installer updates `service-policy.json` when it
+/// installs a new client; a service that kept the old hash in memory rejected
+/// the freshly updated app until the machine was rebooted.
 pub fn serve(
     stop: Arc<AtomicBool>,
-    runtime: Arc<Runtime>,
-    client_image: PathBuf,
-    client_hash: String,
+    host: Arc<RuntimeHost>,
+    policy: Arc<crate::host::ClientPolicy>,
 ) {
     let mut listener = PipeListener::new();
     let mut workers = 0u32;
@@ -38,12 +43,11 @@ pub fn serve(
         }
         match listener.accept() {
             Ok(Some(stream)) => {
-                let runtime = Arc::clone(&runtime);
-                let image = client_image.clone();
-                let hash = client_hash.clone();
+                let host = Arc::clone(&host);
+                let policy = Arc::clone(&policy);
                 workers += 1;
                 thread::spawn(move || {
-                    handle_connection(stream, &runtime, &image, &hash);
+                    handle_connection(stream, &host, &policy);
                 });
             }
             Ok(None) => continue,
@@ -55,13 +59,9 @@ pub fn serve(
     }
 }
 
-fn handle_connection(
-    stream: PipeStream,
-    runtime: &Runtime,
-    client_image: &PathBuf,
-    client_hash: &str,
-) {
-    match authenticate(stream.raw(), client_image, client_hash) {
+fn handle_connection(stream: PipeStream, host: &RuntimeHost, policy: &crate::host::ClientPolicy) {
+    let (client_image, client_hash) = policy.current();
+    match authenticate(stream.raw(), &client_image, &client_hash) {
         Ok(peer) => {
             crate::audit::line(&format!(
                 "connection from pid {} user {}",
@@ -70,15 +70,22 @@ fn handle_connection(
         }
         Err(error) => {
             crate::audit::line(&format!("rejected connection: {error}"));
+            logging::record_code(
+                "ipc",
+                logging::Level::Warn,
+                "connection-rejected",
+                "SERVICE_REJECTED_CLIENT",
+                &format!("{error}"),
+            );
             return;
         }
     }
-    if let Err(error) = serve_connection(&stream, runtime) {
+    if let Err(error) = serve_connection(&stream, host) {
         crate::audit::line(&format!("connection closed: {error}"));
     }
 }
 
-fn serve_connection(stream: &PipeStream, runtime: &Runtime) -> Result<(), PipeError> {
+fn serve_connection(stream: &PipeStream, host: &RuntimeHost) -> Result<(), PipeError> {
     let nonce = match stream.read_frame()? {
         Frame::ClientHello { nonce, .. } if valid_nonce(&nonce) => nonce,
         _ => return Err(PipeError::Protocol(ProtocolError::BadSession)),
@@ -111,38 +118,64 @@ fn serve_connection(stream: &PipeStream, runtime: &Runtime) -> Result<(), PipeEr
             crate::audit::line("rejected replayed command");
             return Err(PipeError::Protocol(ProtocolError::Replay));
         }
+        // One correlation id per command, echoed to the client and written on
+        // every record the command produces. A user's report and a log line
+        // now refer to the same thing.
+        let correlation = format!("{}-{seq}", &session[..SESSION_CHARS.min(8)]);
+        logging::set_correlation(&correlation);
         if let Err(error) = command.validate() {
             crate::audit::line(&format!("rejected {}: {error}", command.name()));
+            let problem =
+                Problem::with_message(Code::ClientCheckFailed, "Некорректные параметры запроса.");
             stream.write_frame(&Frame::Response {
                 protocol: PROTOCOL_VERSION,
                 seq,
                 ok: false,
-                error: Some("Некорректные параметры запроса.".to_string()),
+                error: Some(problem.message.clone()),
+                problem: Some(problem),
                 status: None,
             })?;
             continue;
         }
         let name = command.name();
-        let outcome = runtime.handle(command);
+        let started = std::time::Instant::now();
+        logging::record("ipc", logging::Level::Info, "command", name);
+        let outcome = host.handle(command);
+        let elapsed = started.elapsed().as_millis();
         match outcome {
             Ok(status) => {
                 crate::audit::line(&format!("{name}: ok"));
+                logging::record(
+                    "ipc",
+                    logging::Level::Info,
+                    "command-ok",
+                    &format!("{name} {elapsed}ms"),
+                );
                 stream.write_frame(&Frame::Response {
                     protocol: PROTOCOL_VERSION,
                     seq,
                     ok: true,
                     error: None,
+                    problem: None,
                     status,
                 })?;
             }
-            Err(message) => {
-                crate::audit::line(&format!("{name}: refused"));
-                let status = Some(runtime.status());
+            Err(problem) => {
+                crate::audit::line(&format!("{name}: refused {}", problem.code));
+                logging::record_code(
+                    "ipc",
+                    logging::Level::Warn,
+                    "command-failed",
+                    &problem.code,
+                    &format!("{name} {elapsed}ms"),
+                );
+                let status = Some(host.status());
                 stream.write_frame(&Frame::Response {
                     protocol: PROTOCOL_VERSION,
                     seq,
                     ok: false,
-                    error: Some(message),
+                    error: Some(problem.message.clone()),
+                    problem: Some(problem),
                     status,
                 })?;
             }

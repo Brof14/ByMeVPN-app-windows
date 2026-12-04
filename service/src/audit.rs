@@ -22,12 +22,18 @@ pub fn data_dir() -> PathBuf {
 }
 
 /// Points the log at the service data directory.
+///
+/// The audit trail and the structured log are two views of the same events;
+/// both are initialised together so a command is never recorded in one and
+/// missing from the other.
 pub fn init() {
     let dir = data_dir();
     let _ = fs::create_dir_all(&dir);
     if let Ok(mut slot) = LOG.lock() {
         *slot = Some(dir.join("service.log"));
     }
+    crate::logging::init(crate::logging::log_dir());
+    crate::logging::record("service", crate::logging::Level::Info, "log-opened", "");
 }
 
 /// Appends one line. Never fails the caller: logging must not break the

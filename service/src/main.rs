@@ -60,6 +60,44 @@ fn run(arguments: &[String]) -> i32 {
         Some("--wfp-selftest") => report(bymevpn_service::host::wfp_selftest()),
         Some("--tunnel-selftest") => report(bymevpn_service::host::tunnel_selftest()),
         Some("--ipc-selftest") => report(bymevpn_service::host::ipc_selftest()),
+        Some("--repair") => {
+            let client = value_after(arguments, "--client");
+            let engine = value_after(arguments, "--engine");
+            match bymevpn_service::host::repair(client, engine) {
+                Ok(line) => {
+                    println!("{line}");
+                    0
+                }
+                Err(message) => {
+                    eprintln!("{message}");
+                    1
+                }
+            }
+        }
+        // Machine-readable installation state, used by the updater and by
+        // support to answer "is this installation complete?" without guessing.
+        Some("--state") => {
+            let state = serde_json::json!({
+                "version": bymevpn_service::VERSION,
+                "protocol": bymevpn_service::protocol::PROTOCOL_VERSION,
+                "installed": bymevpn_service::host::service_installed(),
+                "running": bymevpn_service::host::service_state_running(),
+                "engine_ready": bymevpn_service::tunnel::install::engine_ready(),
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&state).unwrap_or_default()
+            );
+            0
+        }
+        Some("--logs") => {
+            let view = bymevpn_service::logging::tail(64 * 1024);
+            print!("{}", view.text);
+            if view.truncated {
+                eprintln!("(журнал сокращён)");
+            }
+            0
+        }
         Some("--status") => match bymevpn_service::host::ipc_status() {
             Ok(status) => {
                 println!(

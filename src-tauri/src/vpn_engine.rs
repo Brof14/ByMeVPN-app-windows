@@ -23,7 +23,7 @@ mod platform {
     /// a pipe name, a service state or a Windows code.
     pub fn error_text(error: ClientError) -> String {
         match error {
-            ClientError::Refused(message) => message,
+            ClientError::Failed(problem) => problem.to_string(),
             ClientError::BadHandshake => "Служба VPN не приняла запрос.".to_string(),
             ClientError::Pipe(_) => service_unavailable(),
         }

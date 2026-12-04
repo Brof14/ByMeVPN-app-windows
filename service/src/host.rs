@@ -10,9 +10,9 @@ use std::ffi::OsString;
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use windows_service::service::{
@@ -25,8 +25,9 @@ use windows_sys::Win32::System::Services as sc;
 
 use crate::ipc::client::ServiceClient;
 use crate::killswitch::plan::{Family, Policy, Rule, RuleKind, WEIGHT_BLOCK_ALL};
+use crate::logging;
 use crate::protocol::{Command, StatusReport};
-use crate::runtime::Runtime;
+use crate::runtime::RuntimeHost;
 use crate::wfp::Engine;
 
 /// File next to the service state that pins the installed client executable.
@@ -71,6 +72,48 @@ fn default_client_path() -> PathBuf {
 
 fn policy_path() -> PathBuf {
     crate::audit::data_dir().join(POLICY_FILE)
+}
+
+/// The trusted client, re-read whenever the file changes.
+///
+/// The installer rewrites this file on every update, because the client image
+/// itself changed. A service that read it once at startup kept rejecting the
+/// new client until the machine restarted; caching by modification time makes
+/// an update take effect on the next connection.
+pub struct ClientPolicy {
+    path: PathBuf,
+    cached: Mutex<Option<(SystemTime, u64, PathBuf, String)>>,
+}
+
+impl ClientPolicy {
+    /// Creates a policy reader for the service data directory.
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            path: policy_path(),
+            cached: Mutex::new(None),
+        })
+    }
+
+    /// The recorded client path and hash, reloaded when the file changed.
+    pub fn current(&self) -> (PathBuf, String) {
+        let stamp = std::fs::metadata(&self.path)
+            .ok()
+            .and_then(|meta| meta.modified().ok().map(|time| (time, meta.len())));
+        if let (Some((modified, len)), Ok(cache)) = (stamp, self.cached.lock()) {
+            if let Some((cached_at, cached_len, image, hash)) = cache.as_ref() {
+                if *cached_at == modified && *cached_len == len {
+                    return (image.clone(), hash.clone());
+                }
+            }
+        }
+        let policy = read_policy();
+        let result = (policy.client_path(), policy.client_hash());
+        if let (Some((modified, len)), Ok(mut cache)) = (stamp, self.cached.lock()) {
+            *cache = Some((modified, len, result.0.clone(), result.1.clone()));
+            logging::record("service", logging::Level::Info, "policy-loaded", "");
+        }
+        result
+    }
 }
 
 fn read_policy() -> ServicePolicy {
@@ -125,33 +168,34 @@ fn run_service() -> windows_service::Result<()> {
         })?;
     status_handle.set_service_status(status(ServiceState::Running))?;
 
-    let runtime = match Runtime::start() {
-        Ok(runtime) => Arc::new(runtime),
-        Err(message) => {
-            crate::audit::line(&format!("runtime start failed: {message}"));
-            status_handle.set_service_status(status(ServiceState::Stopped))?;
-            return Ok(());
-        }
-    };
+    // The privileged runtime can legitimately fail to build at boot (the
+    // Filtering Platform depends on BFE and on the filter engine). Exiting here
+    // was what turned "WFP is not ready yet" into "the service is not
+    // installed": the pipe disappeared and the app asked the user to reinstall.
+    // The host keeps the service alive, answers status with the real reason and
+    // retries in the background.
+    let host = RuntimeHost::new();
+    if let Err(problem) = host.runtime() {
+        crate::audit::line(&format!("runtime start failed: {}", problem.code));
+    }
+    let policy = ClientPolicy::new();
 
-    let policy = read_policy();
-    let client_image = policy.client_path();
-    let client_hash = policy.client_hash();
     let ipc_stop = Arc::clone(&stop);
-    let ipc_runtime = Arc::clone(&runtime);
+    let ipc_host = Arc::clone(&host);
+    let ipc_policy = Arc::clone(&policy);
     let ipc = thread::spawn(move || {
-        crate::ipc::server::serve(ipc_stop, ipc_runtime, client_image, client_hash);
+        crate::ipc::server::serve(ipc_stop, ipc_host, ipc_policy);
     });
 
     let watchdog_stop = Arc::clone(&stop);
-    let watchdog_runtime = Arc::clone(&runtime);
+    let watchdog_host = Arc::clone(&host);
     let watchdog = thread::spawn(move || {
         while !watchdog_stop.load(Ordering::SeqCst) {
             thread::sleep(Duration::from_secs(3));
             if watchdog_stop.load(Ordering::SeqCst) {
                 break;
             }
-            watchdog_runtime.reconcile();
+            watchdog_host.reconcile();
         }
     });
 
@@ -165,7 +209,7 @@ fn run_service() -> windows_service::Result<()> {
     // A stopped service has no tunnel, so it stops the core and releases the
     // filters instead of leaving the machine in a protected-but-disconnected
     // state. Wintun adapters are removed with the process.
-    runtime.shutdown();
+    host.shutdown();
     crate::audit::line("service stopped");
     status_handle.set_service_status(status(ServiceState::Stopped))?;
     Ok(())
@@ -195,10 +239,26 @@ pub fn install(client: Option<PathBuf>, engine: Option<PathBuf>) -> Result<(), S
         .map_err(|_| "Не удалось определить расположение службы.".to_string())?;
     let command = format!("\"{}\"", exe.display());
 
-    // Publish the verified engine first: if it fails, the service is never
-    // registered and the user keeps a working client without a broken tunnel.
+    // Stop the running instance before its binary and engine are replaced. An
+    // installer that overwrites them under a live service leaves the old image
+    // running, which is how an update used to end with a client the service no
+    // longer trusted.
+    stop_running_service();
+
+    // Publish the verified engine. A failure here is recorded and the service
+    // is still registered: an installed service that reports "components are
+    // missing" is diagnosable and repairable, while a missing service only
+    // produces "reinstall the app".
     if let Some(directory) = engine {
-        crate::tunnel::install::install_engine(&directory)?;
+        if let Err(message) = crate::tunnel::install::install_engine(&directory) {
+            logging::record_code(
+                "service",
+                logging::Level::Error,
+                "engine-publish-failed",
+                "ENGINE_BINARY_MISSING",
+                &message,
+            );
+        }
     }
 
     // Write the pinned client path and hash before the service starts,
@@ -267,12 +327,30 @@ pub fn install(client: Option<PathBuf>, engine: Option<PathBuf>) -> Result<(), S
         }
         set_description(handle);
         set_recovery(handle);
-        let started = sc::StartServiceW(handle, 0, std::ptr::null());
+        sc::CloseServiceHandle(handle);
+        // The desktop client runs as a standard user and must be able to start
+        // its own protection after a reboot, a crash or an update, without an
+        // elevation prompt. Starting this service grants no new rights: it only
+        // runs the fixed, signed-by-hash engine the service itself verified.
+        grant_start_to_users();
+        let handle = sc::OpenServiceW(manager, name.as_ptr(), sc::SERVICE_START);
+        let started = if handle.is_null() {
+            0
+        } else {
+            sc::StartServiceW(handle, 0, std::ptr::null())
+        };
         if started == 0 {
             let error = windows_sys::Win32::Foundation::GetLastError();
             // 1056 = ERROR_SERVICE_ALREADY_RUNNING
             if error != 1056 {
                 crate::audit::line(&format!("service start failed: {error}"));
+                logging::record_code(
+                    "service",
+                    logging::Level::Error,
+                    "service-start-failed",
+                    "SERVICE_START_REFUSED",
+                    &format!("win32 {error}"),
+                );
             }
         }
         sc::CloseServiceHandle(handle);
@@ -334,6 +412,143 @@ pub fn uninstall() -> Result<(), String> {
     crate::tunnel::install::remove_engine();
     crate::audit::line("service uninstalled");
     Ok(())
+}
+
+/// Service DACL: the Windows defaults plus `SERVICE_START` for interactive
+/// users, so the unelevated client can start protection after a reboot or an
+/// update. Stop, configuration and delete remain administrators-only.
+const SERVICE_SDDL: &str = "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)(A;;RP;;;IU)S:(AU;FA;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;WD)";
+
+fn sc_exe() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join("System32")
+        .join("sc.exe")
+}
+
+/// Stops the service and waits for it to really stop.
+///
+/// Best effort by design: this runs during install and update, where the
+/// service may not exist yet or may already be stopped.
+fn stop_running_service() {
+    let _ = std::process::Command::new(sc_exe())
+        .args(["stop", crate::SERVICE_NAME])
+        .output();
+    for _ in 0..40 {
+        if !service_state_running() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    logging::record(
+        "service",
+        logging::Level::Warn,
+        "service-stop-timeout",
+        "служба не остановилась вовремя",
+    );
+}
+
+/// True when the service exists and reports `RUNNING`.
+pub fn service_state_running() -> bool {
+    unsafe {
+        let manager =
+            sc::OpenSCManagerW(std::ptr::null(), std::ptr::null(), sc::SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return false;
+        }
+        let mut status: sc::SERVICE_STATUS = std::mem::zeroed();
+        let handle = sc::OpenServiceW(
+            manager,
+            wide(crate::SERVICE_NAME).as_ptr(),
+            sc::SERVICE_QUERY_STATUS,
+        );
+        let running = !handle.is_null()
+            && sc::QueryServiceStatus(handle, &mut status) != 0
+            && status.dwCurrentState == sc::SERVICE_RUNNING;
+        if !handle.is_null() {
+            sc::CloseServiceHandle(handle);
+        }
+        sc::CloseServiceHandle(manager);
+        running
+    }
+}
+
+/// Grants interactive users the right to start this service.
+fn grant_start_to_users() {
+    let output = std::process::Command::new(sc_exe())
+        .args(["sdset", crate::SERVICE_NAME, SERVICE_SDDL])
+        .output();
+    match output {
+        Ok(output) if output.status.success() => {
+            logging::record("service", logging::Level::Info, "service-sddl-set", "");
+        }
+        Ok(output) => logging::record(
+            "service",
+            logging::Level::Warn,
+            "service-sddl-failed",
+            &format!("exit {:?}", output.status.code()),
+        ),
+        Err(error) => logging::record(
+            "service",
+            logging::Level::Warn,
+            "service-sddl-failed",
+            &format!("{:?}", error.kind()),
+        ),
+    }
+}
+
+/// Repair entry point: re-publish the engine, re-record the client, restart
+/// the service and prove it answers.
+///
+/// This is what the installer, the updater and a "repair" action all call, so
+/// there is one way back to a working installation instead of three that drift
+/// apart.
+pub fn repair(client: Option<PathBuf>, engine: Option<PathBuf>) -> Result<String, String> {
+    install(client, engine)?;
+    // Verification deliberately uses the Service Control Manager and the
+    // published engine instead of the pipe: the repair binary is not the
+    // desktop client, so the service would (correctly) refuse it as a caller.
+    // The client proves IPC itself the moment the app starts.
+    for _ in 0..40 {
+        if service_state_running() && crate::tunnel::install::engine_ready() {
+            logging::record(
+                "service",
+                logging::Level::Info,
+                "repair-verified",
+                &format!("version={}", crate::VERSION),
+            );
+            return Ok(format!("service {} running, engine ready", crate::VERSION));
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    let running = service_state_running();
+    let engine_ready = crate::tunnel::install::engine_ready();
+    Err(format!(
+        "служба не готова после установки: running={running} engine={engine_ready}"
+    ))
+}
+
+/// True when the service registration exists at all.
+pub fn service_installed() -> bool {
+    unsafe {
+        let manager =
+            sc::OpenSCManagerW(std::ptr::null(), std::ptr::null(), sc::SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return false;
+        }
+        let handle = sc::OpenServiceW(
+            manager,
+            wide(crate::SERVICE_NAME).as_ptr(),
+            sc::SERVICE_QUERY_STATUS,
+        );
+        let exists = !handle.is_null();
+        if exists {
+            sc::CloseServiceHandle(handle);
+        }
+        sc::CloseServiceHandle(manager);
+        exists
+    }
 }
 
 unsafe fn set_description(handle: *mut core::ffi::c_void) {
@@ -422,7 +637,7 @@ pub fn tunnel_selftest() -> Result<Vec<String>, String> {
         std::path::Path::new(r"C:\Windows\System32\ping.exe"),
         &["-n", "30", "127.0.0.1"],
         &std::env::temp_dir(),
-        &log,
+        Some(&log),
     )?;
     let started = child.running();
     child.stop(Duration::from_secs(5));

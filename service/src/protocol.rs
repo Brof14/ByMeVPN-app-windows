@@ -18,10 +18,11 @@ use crate::endpoint;
 
 /// Bumped whenever the meaning of a command changes. The service refuses any
 /// other version instead of guessing.
-pub const PROTOCOL_VERSION: u32 = 2;
-/// Largest accepted frame. Status replies are the biggest thing either side
-/// sends and stay well below this.
-pub const MAX_FRAME_BYTES: usize = 16 * 1024;
+pub const PROTOCOL_VERSION: u32 = 3;
+/// Largest accepted frame. A log tail reply is the biggest thing either side
+/// sends; it is bounded to [`crate::logging::MAX_TAIL_BYTES`] and this leaves
+/// room for the envelope around it.
+pub const MAX_FRAME_BYTES: usize = 96 * 1024;
 /// A single connection may issue this many commands before the service closes
 /// it, so a client cannot hold a worker forever by streaming requests.
 pub const MAX_REQUESTS_PER_CONNECTION: u64 = 512;
@@ -57,6 +58,10 @@ pub enum Frame {
         ok: bool,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+        /// Why the command failed, in a form the client can act on without
+        /// matching Russian prose.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        problem: Option<crate::errors::Problem>,
         #[serde(skip_serializing_if = "Option::is_none")]
         status: Option<StatusReport>,
     },
@@ -78,6 +83,10 @@ pub enum Command {
     /// and reasons. Never a token, a host name, an address or a filesystem
     /// location.
     Diagnostics,
+    /// A bounded, redacted tail of the service's own log. The client never
+    /// opens a file: this is the only way a standard user reads a log that
+    /// lives in a SYSTEM-owned directory.
+    Logs { max_bytes: u32 },
     /// Arm or disarm the kernel kill switch.
     KillSwitchSet { enabled: bool },
     /// Re-apply the plan and re-verify it; used after a tunnel change.
@@ -161,6 +170,7 @@ impl Command {
             Command::EndpointClear => "endpoint-clear",
             Command::NetworkRecover => "network-recover",
             Command::Diagnostics => "diagnostics",
+            Command::Logs { .. } => "logs",
             Command::TunnelProbe { .. } => "tunnel-probe",
             Command::TunnelStart { .. } => "tunnel-start",
             Command::TunnelStop => "tunnel-stop",
@@ -170,7 +180,10 @@ impl Command {
 
     /// True when the command only reads state.
     pub fn read_only(&self) -> bool {
-        matches!(self, Command::Ping | Command::Status | Command::Diagnostics)
+        matches!(
+            self,
+            Command::Ping | Command::Status | Command::Diagnostics | Command::Logs { .. }
+        )
     }
 }
 
@@ -283,6 +296,10 @@ impl ReplayGuard {
 pub struct StatusReport {
     pub service_version: String,
     pub protocol: u32,
+    /// True when the published engine binaries match their pins. The client
+    /// shows "components need repair" instead of a failed connection.
+    #[serde(default)]
+    pub engine_ready: bool,
     pub kill_switch: KillSwitchView,
     /// Adapter and endpoint facts the kill switch depends on.
     pub network: TunnelView,
@@ -293,6 +310,14 @@ pub struct StatusReport {
     pub probe: Option<ProbeReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub diagnostics: Option<String>,
+    /// The service's own log tail, only present for a `Logs` request.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub logs: Option<crate::logging::LogView>,
+    /// Structured reason for the last failure, so the client never has to
+    /// guess from a sentence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<crate::errors::Problem>,
+    /// Kept for older builds of the client that only read a sentence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
 }
@@ -306,6 +331,12 @@ pub struct ProbeReport {
     pub running: bool,
     /// Short Russian explanation.
     pub detail: String,
+    /// Exit code of the core when it died before becoming usable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// The precise reason the probe failed, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<crate::errors::Problem>,
 }
 
 /// The VPN engine state, as the service measured it.
@@ -332,6 +363,9 @@ pub struct TunnelReport {
     pub uptime_seconds: u64,
     pub restarts: u32,
     pub kill_switch: bool,
+    /// Structured reason for the last engine failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<crate::errors::Problem>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
 }
@@ -356,6 +390,7 @@ impl TunnelReport {
             uptime_seconds: 0,
             restarts: 0,
             kill_switch: false,
+            problem: Some(crate::errors::Problem::new(crate::errors::Code::Internal)),
             last_error: Some("Состояние VPN недоступно.".to_string()),
         }
     }

@@ -16,7 +16,9 @@
 
 pub mod audit;
 pub mod endpoint;
+pub mod errors;
 pub mod killswitch;
+pub mod logging;
 pub mod pathmatch;
 pub mod protocol;
 pub mod tunnel;

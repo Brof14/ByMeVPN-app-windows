@@ -90,24 +90,49 @@ pub struct ManagedChild {
 
 impl ManagedChild {
     /// Starts `exe` hidden, with its output appended to `log`.
-    pub fn spawn(exe: &Path, args: &[&str], cwd: &Path, log: &File) -> Result<Self, String> {
-        let stdout = log
-            .try_clone()
-            .map_err(|_| "Не удалось подготовить журнал VPN.".to_string())?;
-        let stderr = log
-            .try_clone()
-            .map_err(|_| "Не удалось подготовить журнал VPN.".to_string())?;
+    ///
+    /// `log` is optional on purpose: a tunnel must not depend on being able to
+    /// write a log file. When the handle is missing or cannot be duplicated,
+    /// the core runs with its output discarded and the caller reports that in
+    /// the service log instead of failing the connection.
+    pub fn spawn(
+        exe: &Path,
+        args: &[&str],
+        cwd: &Path,
+        log: Option<&File>,
+    ) -> Result<Self, String> {
+        let (stdout, stderr) = match log {
+            Some(log) => match (log.try_clone(), log.try_clone()) {
+                (Ok(out), Ok(err)) => (Stdio::from(out), Stdio::from(err)),
+                _ => {
+                    crate::logging::record(
+                        "engine",
+                        crate::logging::Level::Warn,
+                        "engine-log-handle-failed",
+                        "вывод ядра отброшен",
+                    );
+                    (Stdio::null(), Stdio::null())
+                }
+            },
+            None => (Stdio::null(), Stdio::null()),
+        };
         let mut child = Command::new(exe)
             .args(args)
             .current_dir(cwd)
             .env("XRAY_LOCATION_ASSET", cwd)
             .stdin(Stdio::null())
-            .stdout(Stdio::from(stdout))
-            .stderr(Stdio::from(stderr))
+            .stdout(stdout)
+            .stderr(stderr)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|error| {
-                crate::audit::line(&format!("core spawn failed: {:?}", error.kind()));
+                crate::logging::record_code(
+                    "engine",
+                    crate::logging::Level::Error,
+                    "core-spawn-failed",
+                    "ENGINE_START_FAILED",
+                    &format!("{:?}", error.kind()),
+                );
                 "Не удалось запустить VPN.".to_string()
             })?;
         let id = child.id();
@@ -195,7 +220,7 @@ mod tests {
             Path::new(r"C:\Windows\System32\ping.exe"),
             &["-n", "30", "127.0.0.1"],
             &cwd,
-            &log,
+            Some(&log),
         )
         .expect("the supervised child must start");
         assert!(child.running());
@@ -213,7 +238,7 @@ mod tests {
             Path::new(r"C:\Windows\System32\cmd.exe"),
             &["/c", "exit 3"],
             &cwd,
-            &log,
+            Some(&log),
         )
         .expect("the supervised child must start");
         for _ in 0..100 {

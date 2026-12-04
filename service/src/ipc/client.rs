@@ -7,6 +7,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use sha2::{Digest, Sha256};
 
 use super::pipe::{connect_client, PipeError, PipeStream};
+use crate::errors::{Code, Problem};
+use crate::logging::LogView;
 use crate::protocol::{valid_nonce, Command, Frame, StatusReport, PROTOCOL_VERSION, SESSION_CHARS};
 
 /// A connected, handshaken service client.
@@ -19,15 +21,40 @@ pub struct ServiceClient {
 #[derive(Debug)]
 pub enum ClientError {
     Pipe(PipeError),
-    Refused(String),
+    /// The service answered with a structured failure.
+    Failed(Problem),
     BadHandshake,
+}
+
+impl ClientError {
+    /// The structured failure, if this error has one.
+    pub fn problem(&self) -> Option<&Problem> {
+        match self {
+            ClientError::Failed(problem) => Some(problem),
+            _ => None,
+        }
+    }
+
+    /// The transport failure as a problem, so every caller has one shape.
+    pub fn into_problem(self) -> Problem {
+        match self {
+            ClientError::Failed(problem) => problem,
+            ClientError::BadHandshake => Problem::new(Code::IpcProtocolMismatch),
+            ClientError::Pipe(error) => match error {
+                PipeError::Timeout | PipeError::Closed => Problem::new(Code::IpcTimeout),
+                PipeError::Io(code) if code == 2 => Problem::new(Code::IpcUnavailable),
+                PipeError::Io(_) => Problem::new(Code::IpcUnavailable),
+                PipeError::Protocol(_) => Problem::new(Code::IpcProtocolMismatch),
+            },
+        }
+    }
 }
 
 impl std::fmt::Display for ClientError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ClientError::Pipe(error) => write!(f, "{error}"),
-            ClientError::Refused(reason) => write!(f, "{reason}"),
+            ClientError::Failed(problem) => write!(f, "{problem}"),
             ClientError::BadHandshake => write!(f, "service handshake failed"),
         }
     }
@@ -83,6 +110,7 @@ impl ServiceClient {
                 seq: echoed,
                 ok,
                 error,
+                problem,
                 status,
                 ..
             } => {
@@ -90,9 +118,13 @@ impl ServiceClient {
                     return Err(ClientError::BadHandshake);
                 }
                 if !ok {
-                    return Err(ClientError::Refused(
-                        error.unwrap_or_else(|| "Операция отклонена.".to_string()),
-                    ));
+                    let problem = problem.unwrap_or_else(|| {
+                        Problem::with_message(
+                            Code::Internal,
+                            error.unwrap_or_else(|| "Операция отклонена.".to_string()),
+                        )
+                    });
+                    return Err(ClientError::Failed(problem));
                 }
                 Ok(status)
             }
@@ -103,6 +135,13 @@ impl ServiceClient {
     /// Reads the real service state.
     pub fn status(&mut self) -> Result<StatusReport, ClientError> {
         self.call(Command::Status)?.ok_or(ClientError::BadHandshake)
+    }
+
+    /// Reads a bounded, redacted tail of the service's own log.
+    pub fn logs(&mut self, max_bytes: u32) -> Result<LogView, ClientError> {
+        self.call(Command::Logs { max_bytes })?
+            .and_then(|status| status.logs)
+            .ok_or(ClientError::BadHandshake)
     }
 }
 

@@ -12,8 +12,7 @@ use tauri::command;
 #[command]
 pub async fn service_status() -> Result<Value, String> {
     let status = crate::vpn_engine::status().await?;
-    serde_json::to_value(&status)
-        .map_err(|_| "Служба VPN вернула неожиданный ответ.".to_string())
+    serde_json::to_value(&status).map_err(|_| "Служба VPN вернула неожиданный ответ.".to_string())
 }
 
 /// Reads the redacted technical report for the diagnostics screen.
@@ -37,8 +36,7 @@ pub async fn kill_switch_set(enabled: bool) -> Result<Value, String> {
     .await
     .map_err(|_| crate::vpn_engine::service_unavailable())??;
     let status = status.ok_or_else(|| "Служба VPN не подтвердила команду.".to_string())?;
-    serde_json::to_value(&status)
-        .map_err(|_| "Служба VPN вернула неожиданный ответ.".to_string())
+    serde_json::to_value(&status).map_err(|_| "Служба VPN вернула неожиданный ответ.".to_string())
 }
 
 /// Asks the service to remove ByMeVPN routes and reset adapter DNS.

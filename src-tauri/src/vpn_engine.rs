@@ -36,20 +36,22 @@ mod platform {
     }
 
     pub async fn probe(spec: TunnelSpec) -> Result<ProbeReport, String> {
-        let status =
-            tauri::async_runtime::spawn_blocking(move || call(Command::TunnelProbe { tunnel: spec }))
-                .await
-                .map_err(|_| service_unavailable())??;
+        let status = tauri::async_runtime::spawn_blocking(move || {
+            call(Command::TunnelProbe { tunnel: spec })
+        })
+        .await
+        .map_err(|_| service_unavailable())??;
         status
             .and_then(|status| status.probe)
             .ok_or_else(|| "Служба VPN не подтвердила проверку сервера.".to_string())
     }
 
     pub async fn start(spec: TunnelSpec) -> Result<StatusReport, String> {
-        let status =
-            tauri::async_runtime::spawn_blocking(move || call(Command::TunnelStart { tunnel: spec }))
-                .await
-                .map_err(|_| service_unavailable())??;
+        let status = tauri::async_runtime::spawn_blocking(move || {
+            call(Command::TunnelStart { tunnel: spec })
+        })
+        .await
+        .map_err(|_| service_unavailable())??;
         status.ok_or_else(|| "Служба VPN не подтвердила подключение.".to_string())
     }
 

@@ -28,10 +28,7 @@ fn main() {
             // A previous process may have been killed with a tunnel running.
             // The service, not this process, is what can repair routes and DNS,
             // and it does so without any elevated rights in the app.
-            if matches!(
-                crate::protection::network_recover_blocking(),
-                Err(_)
-            ) {
+            if matches!(crate::protection::network_recover_blocking(), Err(_)) {
                 if let Ok(mut required) = app
                     .state::<service::AppState>()
                     .network_recovery_required

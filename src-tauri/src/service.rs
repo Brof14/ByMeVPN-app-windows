@@ -2257,8 +2257,7 @@ async fn vpn_start_inner(
     // creates an adapter and never changes a route: it sends this session and
     // receives a state. Every failure after creating a server session still
     // revokes it, so a broken attempt never leaves a device slot taken.
-    let kill_switch_enabled =
-        load_settings(&app)["killSwitch"] == serde_json::Value::Bool(true);
+    let kill_switch_enabled = load_settings(&app)["killSwitch"] == serde_json::Value::Bool(true);
     let connection_result: Result<TunnelMetrics, String> = async {
         let session = session_val.get("session").unwrap_or(&session_val);
         let host = session
@@ -2538,7 +2537,10 @@ pub async fn vpn_status(
         // reserved for the user-facing diagnostics.
         // The service measured the adapter, its default routes and the IPv6
         // path; the app never computes that state a second time.
-        let service_vpn = crate::vpn_engine::status().await.ok().map(|status| status.vpn);
+        let service_vpn = crate::vpn_engine::status()
+            .await
+            .ok()
+            .map(|status| status.vpn);
         let path_ready = service_vpn
             .as_ref()
             .map(|vpn| vpn.connected && vpn.routes_v4)
@@ -2763,10 +2765,7 @@ pub async fn vpn_health_report(
             tunnel.last_tunnel_proof = proof;
             tunnel.last_egress_probe = std::time::Instant::now();
             tunnel.egress_verified = verified;
-            tunnel.ipv6_protected = vpn
-                .as_ref()
-                .map(|vpn| vpn.ipv6_protected)
-                .unwrap_or(false);
+            tunnel.ipv6_protected = vpn.as_ref().map(|vpn| vpn.ipv6_protected).unwrap_or(false);
             tunnel.server_ip = if verified {
                 proof
                     .verified_ip()

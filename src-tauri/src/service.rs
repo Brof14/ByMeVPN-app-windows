@@ -2304,7 +2304,7 @@ async fn vpn_start_inner(
             endpoint_host: host.to_string(),
             endpoint_port,
             bypass_ru,
-            ad_block: ad_block.clone(),
+            ad_block: ad_block.to_string(),
             dns_mode: dns_mode.to_string(),
             split_apps: split_apps.clone(),
             session: session.clone(),

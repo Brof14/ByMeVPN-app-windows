@@ -157,14 +157,13 @@ state, observed state, verdict and an artifact (screenshot, `Get-NetRoute`,
 Per scenario also check TCP, UDP, DNS over UDP/53 and DNS over TCP/53, and the
 observed public IP.
 
-## 7. Known limitations (1.2.42)
+## 7. Known limitations (1.2.43)
 
-* The desktop client still requests `requireAdministrator`. The service and its
-  kill switch are implemented, but tunnel creation (Wintun adapter, Xray
-  process, route and DNS handoff) is still performed by the client, so removing
-  elevation now would break connecting. Moving that path into the service is the
-  remaining architectural step; the manifest intentionally stays elevated until
-  it is done and tested.
+* Elevation is gone from the app: the manifest is `asInvoker` and the service
+  owns the core process, the TUN adapter, routes, DNS and the kill switch. What
+  is still unproven is behaviour on physical hardware; see §6 and
+  `docs/RELEASE_ACCEPTANCE_MATRIX.md` for the run that has to happen before a
+  leak-free claim is made.
 * No Authenticode certificate is available in this repository, so the client,
   service and installer are unsigned. `scripts/sign-binaries.ps1` and the gated
   workflow step are ready for a real certificate; nothing is claimed as signed.

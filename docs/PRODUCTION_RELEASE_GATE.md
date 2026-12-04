@@ -11,7 +11,7 @@
 - [ ] Handle simultaneous users, service restart/crash, Windows Update, uninstall and failure rollback. A UI crash must not leave an unprotected routing state; a service crash must fail closed or unmistakably report disconnection.
 - [ ] Install and uninstall service/driver without permanent admin privileges for the UI. An occasional UAC during trusted installation or service repair is acceptable; repeated UAC at application launch is not.
 
-The current app still requires Administrator on launch. **Do not flip the app manifest to asInvoker alone**: Wintun routing would then fail or silently degrade. A separately authenticated privileged broker must be implemented and tested first.
+The app now runs as a standard user: the manifest is `asInvoker` and the privileged broker exists (`ByMeVPNService.exe`, typed pipe protocol, pinned client image). The ticked items above are therefore satisfied at source level; the remaining evidence is a hardware acceptance run, because the routing, DNS and leak behaviour still has to be measured on a real Windows 10/11 machine.
 
 ## Network correctness gate (P0)
 

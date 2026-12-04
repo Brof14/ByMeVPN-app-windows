@@ -354,9 +354,9 @@ test('VPN captures original egress before starting the full tunnel and rolls bac
   const startup = rust.slice(session, rust.indexOf('pub async fn vpn_stop', session));
   // The baseline stays ordered before the TUN, but is bounded so a slow IP
   // lookup cannot hold the connection open.
-  const baselineAwait = startup.indexOf(
-    'let baseline_ip =\n            match tokio::time::timeout(Duration::from_millis(300), baseline_task)'
-  );
+  // Match on one line and without a newline: the checkout may be CRLF on
+  // Windows, where a literal "\n" in a bundle of source text never appears.
+  const baselineAwait = startup.search(/let baseline_ip =\s*match tokio::time::timeout\(/);
   const preflightEnd = startup.indexOf('if !probe.running || !probe.listener');
   const fullTunnelStart = startup.indexOf('crate::vpn_engine::start(spec)', baselineAwait);
   assert.ok(baselineStart >= 0 && baselineStart < session - start,

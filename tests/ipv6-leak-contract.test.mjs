@@ -18,7 +18,7 @@ test('a physical IPv6 path without a TUN route is never reported as protected', 
   assert.match(netcheck, /default_route_luid\(AF_INET6 as u16\)/);
   assert.match(netcheck, /physical_ipv6_present/);
   // An absent adapter is never treated as protection.
-  assert.match(netcheck, /let Some\(tunnel\) = adapter\.luid else \{\n        return physical_ipv6_present\(None\);/);
+  assert.match(netcheck, /let Some\(tunnel\) = adapter\.luid else \{\s+return physical_ipv6_present\(None\);/);
   // The engine carries the verdict into the status the UI reads.
   assert.match(engine, /ipv6_protected: !report\.ipv6_leak/);
   assert.match(engine, /report\.ipv6_leak = evidence\.ipv6_leak/);

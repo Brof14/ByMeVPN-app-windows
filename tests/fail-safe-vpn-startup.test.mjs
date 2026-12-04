@@ -66,7 +66,7 @@ test('a refused start rolls routes and DNS back before it reports failure', () =
   const start = engine.indexOf('pub fn start(');
   assert.match(
     engine.slice(start, start + 4000),
-    /Err\(error\) => \{\n\s+self\.abort_start\(\);/,
+    /Err\(error\) => \{\s+self\.abort_start\(\);/,
   );
 });
 

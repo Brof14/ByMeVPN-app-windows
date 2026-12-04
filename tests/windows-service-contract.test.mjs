@@ -27,6 +27,18 @@ const clientService = read('src-tauri/src/service.rs');
 const desktop = read('src-tauri/src/vpn_engine.rs');
 const app = read('ui/app.js');
 
+test('the watchdog never re-locks the engine it already holds', () => {
+  const engine = read('service/src/tunnel/engine.rs');
+  // `health_tick` holds the operation lock while it repairs; a nested `stop()`
+  // would deadlock a std Mutex and freeze the service, so the repair path uses
+  // the lock-free body instead.
+  assert.match(engine, /fn stop_owned\(/);
+  assert.match(engine, /pub fn stop\(&self\) -> Result<\(\), String> \{[\s\S]{0,400}self\.stop_owned\(\)/);
+  const restart = engine.split('fn restart(')[1].split('fn shutdown(')[0];
+  assert.doesNotMatch(restart, /self\.stop\(\)/);
+  assert.match(restart, /self\.stop_owned\(\)/);
+});
+
 test('the service command set is closed: no path, program or shell argument', () => {
   const enumBody = protocol.split('pub enum Command {')[1].split('\n}')[0];
   assert.match(enumBody, /KillSwitchSet \{ enabled: bool \}/);

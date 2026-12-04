@@ -416,6 +416,13 @@ impl Tunnel {
             .op
             .lock()
             .map_err(|_| "Служба VPN занята. Повторите попытку.".to_string())?;
+        self.stop_owned()
+    }
+
+    /// The stop path itself. It must never take `op`: the watchdog calls it
+    /// while it already holds the operation lock, and `std::sync::Mutex` is not
+    /// reentrant, so taking it twice would deadlock the service.
+    fn stop_owned(&self) -> Result<(), String> {
         let phase = self.report.lock().map(|r| r.phase).unwrap_or(Phase::Idle);
         if phase == Phase::Idle {
             return Ok(());
@@ -566,7 +573,8 @@ impl Tunnel {
         };
         if failures > MAX_RESTARTS || attempts >= MAX_RESTARTS {
             crate::audit::line("tunnel: restart budget exhausted");
-            let _ = self.stop();
+            // Called with `op` already held by the watchdog.
+            let _ = self.stop_owned();
             self.update(|report| {
                 report.phase = Phase::Failed;
                 report.detail = "VPN остановился и не восстановился.".to_string();
@@ -624,6 +632,42 @@ impl Tunnel {
     pub fn shutdown(&self) {
         let _ = self.stop();
         self.release_core();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_phase_has_a_plain_russian_sentence() {
+        for phase in [
+            Phase::Idle,
+            Phase::Probing,
+            Phase::Starting,
+            Phase::Verifying,
+            Phase::Connected,
+            Phase::Repairing,
+            Phase::Stopping,
+            Phase::Failed,
+        ] {
+            let detail = phase.detail();
+            assert!(detail.ends_with('.'), "{detail}");
+            // No identifiers or paths leak into a user-facing line.
+            assert!(!detail.contains("0x"), "{detail}");
+            assert!(!detail.contains('_'), "{detail}");
+            assert!(!detail.contains('/'), "{detail}");
+        }
+    }
+
+    #[test]
+    fn a_default_report_never_claims_connection_or_protection() {
+        let report = Report::default();
+        assert_eq!(report.phase, Phase::Idle);
+        assert!(report.child.is_none());
+        assert!(!report.routes_v4);
+        assert!(!report.routes_v6);
+        assert!(report.endpoint.is_none());
     }
 }
 

@@ -3181,11 +3181,14 @@ mod tests {
     }
 
     #[test]
-    fn packaged_runtime_layout_resolves_new_and_legacy_tauri_paths() {
-        let root = std::path::Path::new("ByMeVPN-installation");
-        let candidates = bundled_runtime_candidates(root);
-        assert_eq!(candidates[0], root.join("vendor/runtime/windows-x64"));
-        assert_eq!(candidates[1], root.join("_up_/vendor/runtime/windows-x64"));
+    fn a_missing_service_is_explained_without_internal_details() {
+        // The app has no privileged fallback, so this sentence is what a user
+        // sees when the service is absent or broken.
+        let text = crate::vpn_engine::service_unavailable();
+        assert!(text.contains("Переустановите приложение"));
+        for leak in [".exe", "pipe", "\\", "0x", "service"] {
+            assert!(!text.contains(leak), "{text}");
+        }
     }
 
     #[test]

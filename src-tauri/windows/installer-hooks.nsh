@@ -25,7 +25,7 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   ${If} ${FileExists} "$INSTDIR\service\ByMeVPNService.exe"
-    nsExec::ExecToLog '"$INSTDIR\service\ByMeVPNService.exe" --install --client "$INSTDIR\ByMeVPN.exe"'
+    nsExec::ExecToLog '"$INSTDIR\service\ByMeVPNService.exe" --install --client "$INSTDIR\ByMeVPN.exe" --engine "$INSTDIR\vendor\runtime\windows-x64"'
     Pop $0
     ${If} $0 != 0
       DetailPrint "ByMeVPN: служба защиты не установилась (код $0)."

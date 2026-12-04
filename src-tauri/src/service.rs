@@ -1,10 +1,6 @@
 use crate::api_transport::{send_to_bases, API_BASES};
-use crate::egress::{preflight_xray_server, verify_tunnel_path, TunnelProof};
-use crate::tun_config::{
-    add_attestation_http_inbound, build_tun_config_split, preflight_attestation_config,
-    supports_windows_session,
-};
-use crate::tunnel_runtime::verify_runtime;
+use crate::egress::{verify_tunnel_path, TunnelProof};
+use bymevpn_service::tunnel::config::supports_windows_session;
 use keyring::Entry;
 use reqwest::{Client, Method, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -23,9 +19,6 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 use url::Url;
 use uuid::Uuid;
-
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 
 const KEYRING_SERVICE: &str = "ByMeVPN";
 const ACCESS_KEY: &str = "access_token";
@@ -46,38 +39,10 @@ static SETTINGS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(())
 // reqwest::Client is internally pooled and inexpensive to clone. Avoid a new
 // TLS/DNS connection pool and new X-HWID file reads for every API request.
 static API_CLIENT: OnceLock<Client> = OnceLock::new();
-// A successful preflight proves the selected server config end to end. Keeping
-// that proof for a few minutes lets a reconnect skip a whole extra Xray process
-// and a second HTTPS round trip while staying bounded to one server config.
-static PREFLIGHT_CACHE: OnceLock<Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
-const PREFLIGHT_CACHE_TTL: Duration = Duration::from_secs(1200);
-
-fn preflight_cache_hit(key: &str) -> bool {
-    let now = std::time::Instant::now();
-    PREFLIGHT_CACHE
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .map(|mut entries| {
-            entries.retain(|_, seen| now.saturating_duration_since(*seen) < PREFLIGHT_CACHE_TTL);
-            entries.contains_key(key)
-        })
-        .unwrap_or(false)
-}
-
-fn remember_preflight(key: String) {
-    if let Ok(mut entries) = PREFLIGHT_CACHE
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-    {
-        entries.insert(key, std::time::Instant::now());
-    }
-}
-
 pub struct ActiveTunnel {
-    pub child: std::process::Child,
-    #[cfg(windows)]
-    pub _job: crate::windows_job::ChildJob,
-    pub config_path: PathBuf,
+    /// Endpoint the service keeps reachable while protection is armed.
+    pub host: String,
+    pub endpoint_port: u16,
     pub started_at: std::time::Instant,
     pub _node_code: String,
     pub server_name: String,
@@ -99,16 +64,6 @@ pub struct ActiveTunnel {
     pub last_tunnel_proof: TunnelProof,
 }
 
-/// Removes the temporary, credential-containing preflight configuration on
-/// every path, including a cancelled future or failed endpoint check.
-struct TemporaryConfig(PathBuf);
-
-impl Drop for TemporaryConfig {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
 pub fn cleanup_stale_server_ping_configs(app_dir: &std::path::Path) {
     let Ok(entries) = fs::read_dir(app_dir) else {
         return;
@@ -125,19 +80,6 @@ pub fn cleanup_stale_server_ping_configs(app_dir: &std::path::Path) {
             let _ = fs::remove_file(path);
         }
     }
-}
-
-async fn stop_failed_tun(
-    child: &mut std::process::Child,
-    config_path: &std::path::Path,
-) -> Result<(), String> {
-    // Terminating Xray closes its dynamic WFP session. An abrupt termination
-    // may not run the Go cleanup that removes routes and TUN DNS settings,
-    // so remove stale routes on the ByMeVPN adapter, never Wi-Fi/Ethernet.
-    let _ = child.kill();
-    let _ = child.wait();
-    let _ = fs::remove_file(config_path);
-    crate::tun_health::cleanup_bymevpn_routes_after_exit().await
 }
 
 const CONNECTION_CANCELLED: &str = "Подключение отменено.";
@@ -158,28 +100,6 @@ fn cancellation_requested() -> Result<(), String> {
 async fn wait_for_connect_cancel() {
     while !connect_cancelled() {
         tokio::time::sleep(Duration::from_millis(80)).await;
-    }
-}
-
-/// Cancellable listener wait: an aborted attempt must not sit through the
-/// whole listener timeout before the UI can return to its idle state.
-async fn wait_for_probe_listener(port: u16, timeout: Duration) -> bool {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        if connect_cancelled() {
-            return false;
-        }
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
-            return false;
-        }
-        let slice = remaining.min(Duration::from_millis(60));
-        if crate::egress::wait_for_attestation_listener(port, slice).await {
-            return true;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return false;
-        }
     }
 }
 
@@ -983,56 +903,30 @@ async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String>
         .map_err(|e| e.to_string())?
         .manually_stopped();
 
-    let active = {
-        let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
-        if let Some(active) = lock.as_mut() {
-            let already_exited = active
-                .child
-                .try_wait()
-                .map_err(|e| format!("Не удалось проверить VPN перед отключением: {e}"))?
-                .is_some();
-            if !already_exited {
-                active
-                    .child
-                    .kill()
-                    .map_err(|e| format!("Не удалось остановить VPN: {e}"))?;
-                active
-                    .child
-                    .wait()
-                    .map_err(|e| format!("Не удалось дождаться остановки VPN: {e}"))?;
-            }
-        }
-        lock.take()
-    };
-    if let Some(active) = active {
-        let _ = fs::remove_file(active.config_path);
+    let tracked = state
+        .tunnel
+        .lock()
+        .map(|mut lock| lock.take().is_some())
+        .unwrap_or(false);
+    if !tracked {
+        // Nothing the app knows about, but the service may still be running a
+        // tunnel after an app crash. Stopping an idle engine is a no-op.
+        let _ = crate::vpn_engine::stop().await;
+        return Ok(());
     }
-    // A deliberate disconnect returns the machine to normal networking, so the
-    // kernel kill switch is released here and not left blocking the user. An
-    // unexpected crash cannot reach this line: the filters then stay and the
-    // service keeps failing closed.
-    crate::protection::on_tunnel_down().await;
-    // Disconnect must return in well under a second: killing Xray already
-    // drops the tunnel. Route/DNS cleanup (a PowerShell spawn) runs in the
-    // background; the recovery flag keeps the next connect retrying it if it
-    // fails, so the network is never left half-configured.
-    let recovery_required = Arc::clone(&state.network_recovery_required);
-    if let Ok(mut required) = recovery_required.lock() {
-        *required = true;
-    }
-    tauri::async_runtime::spawn(async move {
-        // A successful cleanup clears the flag. Leaving it set made the next
-        // connect repeat the same PowerShell pass over routes that were already
-        // gone, which is time the user spends waiting for the spinner.
-        if crate::tun_health::cleanup_bymevpn_routes_after_exit()
-            .await
-            .is_ok()
-        {
-            if let Ok(mut required) = recovery_required.lock() {
-                *required = false;
-            }
+    // The service stops the core, restores routes and DNS and only then
+    // releases the kill switch, in that order. A failure keeps the recovery
+    // flag set so the next connect retries the restore instead of leaving the
+    // machine half-configured.
+    if let Err(error) = crate::vpn_engine::stop().await {
+        if let Ok(mut required) = state.network_recovery_required.lock() {
+            *required = true;
         }
-    });
+        return Err(error);
+    }
+    if let Ok(mut required) = state.network_recovery_required.lock() {
+        *required = false;
+    }
     Ok(())
 }
 
@@ -2035,56 +1929,6 @@ pub async fn check_payment(app: AppHandle, invoice_id: String) -> Result<Value, 
     Ok(result)
 }
 
-// The packaged path must match bundle.resources in tauri.conf.json.
-// Old installers used an array with "../"; Tauri rewrites it to "_up_".
-fn bundled_runtime_candidates(resource_root: &std::path::Path) -> [PathBuf; 2] {
-    [
-        resource_root.join("vendor/runtime/windows-x64"),
-        resource_root.join("_up_/vendor/runtime/windows-x64"),
-    ]
-}
-
-fn find_verified_runtime(candidates: impl IntoIterator<Item = PathBuf>) -> Result<PathBuf, String> {
-    let mut damaged_or_incomplete = false;
-    for directory in candidates {
-        if !directory.join("xray.exe").is_file() && !directory.join("wintun.dll").is_file() {
-            continue;
-        }
-        if verify_runtime(&directory).is_ok() {
-            return Ok(directory);
-        }
-        damaged_or_incomplete = true;
-    }
-    if damaged_or_incomplete {
-        Err("Компоненты VPN повреждены или неполные. Переустановите ByMeVPN из полного установщика (.exe).".into())
-    } else {
-        Err("Не найдены компоненты Xray и Wintun. Установите ByMeVPN через полный установщик .exe, а не запускайте отдельный файл bymevpn.exe.".into())
-    }
-}
-
-pub fn get_runtime_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let mut candidates = Vec::new();
-    // Prefer the installer's resource directory. Never search an arbitrary
-    // working directory ahead of bundled, hash-verified executables.
-    if let Ok(resources) = app.path().resource_dir() {
-        candidates.extend(bundled_runtime_candidates(&resources));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            candidates.extend(bundled_runtime_candidates(parent));
-            // Preserve support for the fully extracted portable ZIP.
-            candidates.push(parent.join("runtime/windows-x64"));
-        }
-    }
-    // Developer cargo run from the repository root.
-    if cfg!(debug_assertions) {
-        candidates.push(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor/runtime/windows-x64"),
-        );
-    }
-    find_verified_runtime(candidates)
-}
-
 fn default_settings() -> Value {
     json!({
         "autoStart": false,
@@ -2338,8 +2182,6 @@ async fn vpn_start_inner(
         return Err("Для подключения требуется активная подписка ByMeVPN. Активируйте пробный доступ или выберите тариф.".into());
     }
 
-    let runtime_dir = get_runtime_dir(&app)?;
-
     let settings = load_settings(&app);
     let bypass_ru = settings
         .get("bypassRu")
@@ -2411,23 +2253,26 @@ async fn vpn_start_inner(
     // Every failure after creating a server session must revoke the session.
     // This prevents exhausted device slots after invalid configs, missing
     // components or unexpected Xray startup failures.
+    // The privileged service owns the engine. The app never spawns Xray, never
+    // creates an adapter and never changes a route: it sends this session and
+    // receives a state. Every failure after creating a server session still
+    // revokes it, so a broken attempt never leaves a device slot taken.
+    let kill_switch_enabled =
+        load_settings(&app)["killSwitch"] == serde_json::Value::Bool(true);
     let connection_result: Result<TunnelMetrics, String> = async {
         let session = session_val.get("session").unwrap_or(&session_val);
         let host = session
             .get("server")
             .and_then(Value::as_str)
             .ok_or("Сервер не вернул адрес VPN.")?;
-        // The endpoint port is only used to time one TCP handshake for the
-        // displayed latency; the tunnel itself is configured from `session`.
+        // Used only to time one TCP handshake and to allowlist the endpoint.
         let endpoint_port = session
             .get("port")
             .and_then(Value::as_u64)
             .filter(|port| (1..=65535).contains(port))
             .unwrap_or(443) as u16;
-        // Detect a routing loop before installing TUN routes: the endpoint
-        // must remain reachable through the physical gateway. The check shells
-        // out to Windows networking and starts now, so it runs beside the
-        // preflight instead of adding its own second to every connection.
+        // Detect a routing loop before the service installs TUN routes: the
+        // endpoint must remain reachable through the physical gateway.
         let routing_loop_task = {
             let endpoint = host.to_string();
             tauri::async_runtime::spawn(async move {
@@ -2445,166 +2290,60 @@ async fn vpn_start_inner(
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        // Server inbound and public egress IP often differ (NAT, relays, reverse proxies).
-        let mut xray_config =
-            build_tun_config_split(session, bypass_ru, ad_block, dns_mode, &split_apps)?;
+
         // The port is bound only on localhost, and its secret is unique for
-        // each connection. No listener is exposed on a physical/LAN adapter.
+        // each connection. No listener is exposed on a physical adapter.
         let reservation = std::net::TcpListener::bind(("127.0.0.1", 0))
             .map_err(|_| "Не удалось подготовить локальную проверку VPN.")?;
         let probe_port = reservation
             .local_addr()
             .map_err(|_| "Не удалось определить локальный порт проверки VPN.")?
             .port();
-        let probe_password = Uuid::new_v4().simple().to_string();
-        add_attestation_http_inbound(
-            &mut xray_config,
-            probe_port,
-            "bymevpn",
-            &probe_password,
-        )?;
-        // Xray owns this port after startup. There remains a small bind race;
-        // it is detected via a failed native verification, never green status.
         drop(reservation);
+        let probe_password = Uuid::new_v4().simple().to_string();
+        let spec = bymevpn_service::protocol::TunnelSpec {
+            endpoint_host: host.to_string(),
+            endpoint_port,
+            bypass_ru,
+            ad_block: ad_block.clone(),
+            dns_mode: dns_mode.to_string(),
+            split_apps: split_apps.clone(),
+            session: session.clone(),
+            probe_port,
+            probe_password: probe_password.clone(),
+            kill_switch: kill_switch_enabled,
+        };
 
-        let app_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-        fs::create_dir_all(&app_dir).map_err(|e| e.to_string())?;
-        let config_path = app_dir.join("active_tunnel.json");
-        fs::write(
-            &config_path,
-            serde_json::to_vec_pretty(&xray_config).map_err(|e| e.to_string())?,
-        )
-        .map_err(|e| e.to_string())?;
-
-        #[cfg(windows)]
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        #[cfg(not(windows))]
-        const CREATE_NO_WINDOW: u32 = 0;
-
-        // Report the network round trip to the server endpoint, here and not
-        // after the TUN exists. Once Xray owns the default route its own stack
-        // answers the handshake locally, so the same measurement read as a
-        // meaningless "1 ms" for every server. Taken before any route change it
-        // is the real distance, and it runs beside the preflight below.
+        // Report the network round trip to the server endpoint here, before
+        // the TUN exists: afterwards Xray's own stack answers locally.
         let latency_host = host.to_string();
         let latency_task = tauri::async_runtime::spawn(async move {
             measure_tcp_rtt(&latency_host, endpoint_port, Duration::from_millis(900)).await
         });
 
-        // The preflight below parses and runs this exact configuration, so a
-        // separate `xray run -test` launch only added a cold process start to
-        // every connection without catching anything the preflight misses.
         cancellation_requested()?;
-
-        // Preflight the REAL selected VPN outbound while Windows networking
-        // is untouched. A broken VLESS/Reality/Hysteria server must never be
-        // allowed to install a default route that blackholes all PC traffic.
-        let preflight_config = preflight_attestation_config(&xray_config)?;
-        let preflight_path = app_dir.join(format!("preflight-{}.json", Uuid::new_v4()));
-        fs::write(
-            &preflight_path,
-            serde_json::to_vec(&preflight_config).map_err(|e| e.to_string())?,
-        )
-        .map_err(|_| "Не удалось создать локальный тест сервера VPN.")?;
-        let _temporary_config = TemporaryConfig(preflight_path.clone());
-
-        // A successful preflight for this exact endpoint and protocol is still
-        // valid, so a reconnect skips another Xray process start and another
-        // HTTPS round trip. Any different config is always checked again.
-        let preflight_key = server_ping_cache_key(&chosen_node, session);
-        let log_diagnosis = |path: &std::path::Path| {
-            crate::tun_health::xray_failure_diagnosis(path)
-                .map(|cause| format!(" Причина: {cause}."))
-                .unwrap_or_default()
+        // TUN-free proof: the service runs the real selected outbound with no
+        // adapter, no route and no DNS change on the machine, so a broken
+        // server can never blackhole the PC.
+        let probe = tokio::select! {
+            result = crate::vpn_engine::probe(spec.clone()) => result?,
+            _ = wait_for_connect_cancel() => return Err(CONNECTION_CANCELLED.into()),
         };
-        if preflight_cache_hit(&preflight_key) {
-            remember_preflight(preflight_key);
-            cancellation_requested()?;
-        } else {
-            let startup_log = app_dir.join("xray_startup.log");
-
-            // Preserve preflight failures for local diagnostics, overwriting the
-            // log only when the real TUN stage starts. Never upload raw Xray logs.
-            let preflight_log = fs::OpenOptions::new()
-                .create(true)
-                .write(true)
-                .truncate(true)
-                .open(&startup_log)
-                .map_err(|_| "Не удалось открыть журнал проверки VPN.")?;
-            let preflight_stdout = preflight_log
-                .try_clone()
-                .map_err(|_| "Не удалось подготовить журнал проверки VPN.")?;
-            let mut preflight_child = std::process::Command::new(runtime_dir.join("xray.exe"))
-                .current_dir(&runtime_dir)
-                .env("XRAY_LOCATION_ASSET", &runtime_dir)
-                .args(["run", "-config"])
-                .arg(&preflight_path)
-                .stdout(std::process::Stdio::from(preflight_stdout))
-                .stderr(std::process::Stdio::from(preflight_log))
-                .creation_flags(CREATE_NO_WINDOW)
-                .spawn()
-                .map_err(|_| "Не удалось запустить проверку VPN-сервера.")?;
-            #[cfg(windows)]
-            let preflight_job = match crate::windows_job::ChildJob::attach(&preflight_child) {
-                Ok(job) => job,
-                Err(error) => {
-                    let _ = preflight_child.kill();
-                    let _ = preflight_child.wait();
-                    return Err(error);
-                }
-            };
-            let preflight_process_running = matches!(preflight_child.try_wait(), Ok(None));
-            let preflight_listener_ready = preflight_process_running
-                && wait_for_probe_listener(probe_port, Duration::from_millis(600)).await;
-            let preflight_server_reachable = preflight_listener_ready
-                && tokio::select! {
-                    reachable = preflight_xray_server(probe_port, &probe_password) => reachable,
-                    _ = wait_for_connect_cancel() => false,
-                };
-            // Shut down the process with NO TUN before enabling the system route.
-            let _ = preflight_child.kill();
-            let _ = preflight_child.wait();
-            #[cfg(windows)]
-            drop(preflight_job);
-            // Windows networking is still untouched here, so a cancelled attempt can
-            // return without any rollback beyond the session revoke below.
-            cancellation_requested()?;
-            if !preflight_process_running {
-                return Err(format!(
-                    "Xray завершился во время локальной проверки сервера.{} Маршруты Windows не менялись. Журнал: {}. Попробуйте другой сервер.",
-                    log_diagnosis(&startup_log),
-                    startup_log.display()
-                ));
-            }
-            if !preflight_listener_ready {
-                return Err(format!(
-                    "Xray не открыл локальный порт проверки за 4 секунды.{} Маршруты Windows не менялись. Журнал: {}. Попробуйте другой сервер.",
-                    log_diagnosis(&startup_log),
-                    startup_log.display()
-                ));
-            }
-            if !preflight_server_reachable {
-                return Err(format!(
-                    "Выбранный сервер не передал проверочный HTTPS-запрос через свой протокол.{} Маршруты Windows не менялись. Журнал: {}. Попробуйте другой сервер или проверьте его параметры.",
-                    log_diagnosis(&startup_log),
-                    startup_log.display()
-                ));
-            }
-            remember_preflight(preflight_key);
+        if !probe.running || !probe.listener {
+            return Err(format!(
+                "{}. Маршруты Windows не менялись. Попробуйте другой сервер.",
+                probe.detail
+            ));
         }
 
-        // A missing external baseline is not a tunnel failure by itself, but
-        // it must remain explicitly unverified. Join before TUN route changes
-        // so this request can never accidentally measure the VPN egress.
-        // A slow baseline lookup must never hold the tunnel hostage; without it
-        // the connection stays explicitly unverified until the next probe.
-        let baseline_ip = match tokio::time::timeout(Duration::from_millis(300), baseline_task)
-            .await
-        {
-            Ok(Ok(Ok(ip))) => Some(ip),
-            _ => None,
-        };
-
+        // A missing external baseline is not a tunnel failure by itself, but it
+        // must remain explicitly unverified. Join before the TUN exists so this
+        // request can never accidentally measure the VPN egress.
+        let baseline_ip =
+            match tokio::time::timeout(Duration::from_millis(300), baseline_task).await {
+                Ok(Ok(Ok(ip))) => Some(ip),
+                _ => None,
+            };
         let routing_loop = tokio::select! {
             _ = wait_for_connect_cancel() => return Err(CONNECTION_CANCELLED.into()),
             detected = routing_loop_task => detected.unwrap_or(false),
@@ -2616,161 +2355,70 @@ async fn vpn_start_inner(
             );
         }
 
-        // Preserve bounded, local diagnostics for failures that happen only
-        // after the preflight succeeds (Wintun, routes, WFP, DNS).
-        // This log is private to the current Windows profile and is reset on
-        // each connection attempt. Never transmit it automatically.
-        let log_path = app_dir.join("xray_startup.log");
-        let xray_log = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&log_path)
-            .map_err(|e| format!("Не удалось открыть локальный журнал Xray: {e}"))?;
-        let xray_stdout = xray_log
-            .try_clone()
-            .map_err(|e| format!("Не удалось подготовить журнал Xray: {e}"))?;
         cancellation_requested()?;
-        let mut child = match std::process::Command::new(runtime_dir.join("xray.exe"))
-            .current_dir(&runtime_dir)
-            .env("XRAY_LOCATION_ASSET", &runtime_dir)
-            .args(["run", "-config"])
-            .arg(&config_path)
-            .stdout(std::process::Stdio::from(xray_stdout))
-            .stderr(std::process::Stdio::from(xray_log))
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(e) => {
-                let _ = fs::remove_file(&config_path);
-                return Err(format!("Не удалось запустить Xray: {e}"));
-            }
-        };
-
-        // Own Xray with an OS-level job so a force-killed WebView process cannot
-        // leave an orphaned VPN process behind. Failure is fatal, not best-effort.
-        #[cfg(windows)]
-        let child_job = match crate::windows_job::ChildJob::attach(&child) {
-            Ok(job) => job,
-            Err(error) => {
-                stop_failed_tun(&mut child, &config_path).await?;
-                return Err(error);
-            }
-        };
-
-        // The TUN handoff is one bounded, best-effort window. Wintun creates
-        // the adapter a moment after Xray starts, and the first HTTPS request
-        // over a fresh route can be slow on a weak link, so an inconclusive
-        // check never rolls a running tunnel back. The connection stays and is
-        // reported as unverified until the background health probe upgrades
-        // it; only definite breakage is a failure.
-        let handoff_deadline = tokio::time::Instant::now() + Duration::from_millis(2200);
-        // Route inspection shells out to Windows networking, so it runs beside
-        // the HTTPS proof instead of after it.
-        let routes_task = tauri::async_runtime::spawn(crate::tun_health::inspect());
-        // The handshake was measured before the TUN was installed (see
-        // `latency_task` above); here it is only collected.
-        let mut proof = TunnelProof::ProbeUnavailable;
-        let listener_ready = tokio::select! {
+        // The service arms the kill switch first, starts the core, then proves
+        // the adapter and its default routes before reporting success.
+        let status = tokio::select! {
+            result = crate::vpn_engine::start(spec) => result?,
             _ = wait_for_connect_cancel() => {
-                stop_failed_tun(&mut child, &config_path).await?;
+                crate::vpn_engine::stop().await.ok();
                 return Err(CONNECTION_CANCELLED.into());
             }
-            ready = crate::egress::wait_for_attestation_listener(
-                probe_port,
-                Duration::from_millis(400),
-            ) => ready,
         };
-        if listener_ready {
-            // One real HTTPS round trip through both paths. A working server
-            // answers in a few hundred milliseconds; anything slower is left
-            // to the health probe instead of delaying the connect button.
-            proof = tokio::select! {
-                _ = wait_for_connect_cancel() => TunnelProof::ProbeUnavailable,
-                result = tokio::time::timeout(
-                    Duration::from_millis(1200),
-                    verify_tunnel_path(baseline_ip, probe_port, &probe_password),
-                ) => result.unwrap_or(TunnelProof::ProbeUnavailable),
-            };
-            if !proof.traffic_confirmed() {
-                let left =
-                    handoff_deadline.saturating_duration_since(tokio::time::Instant::now());
-                if left > Duration::from_millis(350) {
-                    proof = tokio::time::timeout(
-                        left,
-                        verify_tunnel_path(baseline_ip, probe_port, &probe_password),
-                    )
-                    .await
-                    .unwrap_or(proof);
-                }
-            }
+        let vpn = status.vpn;
+        if !vpn.connected {
+            crate::vpn_engine::stop().await.ok();
+            return Err(vpn
+                .last_error
+                .unwrap_or_else(|| "VPN не запустился.".to_string()));
         }
-        if connect_cancelled() {
-            stop_failed_tun(&mut child, &config_path).await?;
-            return Err(CONNECTION_CANCELLED.into());
-        }
-        // The adapter and its routes appear asynchronously. Judge the tunnel on
-        // the settled state instead of its first moment: "adapter missing" a
-        // moment after launch is a warm-up, not a broken VPN.
-        let mut routes = routes_task.await.unwrap_or_default();
-        while routes.definitely_missing()
-            && tokio::time::Instant::now() < handoff_deadline
-            && !connect_cancelled()
+
+        // One real HTTPS round trip through the selected outbound AND through
+        // Windows' own TUN route. A working server answers in a few hundred
+        // milliseconds; an inconclusive check never fails a running tunnel.
+        let proof = if crate::egress::wait_for_attestation_listener(
+            probe_port,
+            Duration::from_millis(600),
+        )
+        .await
         {
-            tokio::time::sleep(Duration::from_millis(120)).await;
-            routes = crate::tun_health::inspect().await;
-        }
-        let initial_ping =
-            match tokio::time::timeout(Duration::from_millis(250), latency_task).await {
-                Ok(Ok(ping)) => ping,
-                _ => None,
-            };
-        if !matches!(child.try_wait(), Ok(None)) {
-            stop_failed_tun(&mut child, &config_path).await?;
-            return Err(
-                "VPN остановился сразу после запуска. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
-                    .into(),
-            );
-        }
-        // A confirmed bypass is not a false alarm: the proof reached the exit
-        // through the physical adapter, so this tunnel would leak traffic.
+            tokio::time::timeout(
+                Duration::from_millis(1500),
+                verify_tunnel_path(baseline_ip, probe_port, &probe_password),
+            )
+            .await
+            .unwrap_or(TunnelProof::ProbeUnavailable)
+        } else {
+            TunnelProof::ProbeUnavailable
+        };
         if proof == TunnelProof::RoutingBypass {
-            stop_failed_tun(&mut child, &config_path).await?;
+            crate::vpn_engine::stop().await.ok();
             return Err(
                 "Трафик прошёл мимо VPN. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
                     .into(),
             );
         }
-        if routes.definitely_missing() {
-            stop_failed_tun(&mut child, &config_path).await?;
-            return Err(
-                "Windows не применила маршруты VPN. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
-                    .into(),
-            );
-        }
         let verified_ip = proof.verified_ip();
-        // A physical IPv6 address without a TUN ::/0 route would let IPv6
-        // traffic leave outside the tunnel, so such a session is never
-        // reported as verified protection.
-        let ipv6_protected = !routes.ipv6_unprotected();
+        // The service measured the adapter and its routes; a physical IPv6
+        // path without a tunnel default route is never reported as protected.
+        let ipv6_protected = vpn.ipv6_protected;
 
         let auth_guard = REFRESH_LOCK.lock().await;
-        if let Err(error) = require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst)) {
+        if let Err(error) = require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))
+        {
             drop(auth_guard);
-            stop_failed_tun(&mut child, &config_path).await?;
+            crate::vpn_engine::stop().await.ok();
             return Err(error);
         }
-        // Network round trip to the endpoint (0 when the handshake timed out;
-        // the UI keeps that distinct from a measured value).
-        let ping = initial_ping.unwrap_or(0);
-        let started_at = std::time::Instant::now();
+        let ping = match tokio::time::timeout(Duration::from_millis(250), latency_task).await {
+            Ok(Ok(ping)) => ping,
+            _ => None,
+        }
+        .unwrap_or(0);
         let active = ActiveTunnel {
-            child,
-            #[cfg(windows)]
-            _job: child_job,
-            config_path,
-            started_at,
+            host: host.to_string(),
+            endpoint_port,
+            started_at: std::time::Instant::now(),
             _node_code: chosen_node,
             server_name: server_name.clone(),
             country: country.clone(),
@@ -2786,21 +2434,7 @@ async fn vpn_start_inner(
             probe_password,
             last_tunnel_proof: proof,
         };
-        // The guard lives only for this statement, so no non-Send value is
-        // alive across the await below and the command future stays `Send`.
         *state.tunnel.lock().map_err(|e| e.to_string())? = Some(active);
-
-        // The tunnel is verified and owns the default route. Hand the endpoint
-        // to the privileged service so the kernel kill switch can keep exactly
-        // this address reachable while dropping everything else.
-        let kill_switch_enabled =
-            load_settings(&app)["killSwitch"] == serde_json::Value::Bool(true);
-        crate::protection::on_tunnel_up(
-            host.to_string(),
-            endpoint_port,
-            kill_switch_enabled,
-        )
-        .await;
 
         Ok(TunnelMetrics {
             connected: true,
@@ -2818,9 +2452,6 @@ async fn vpn_start_inner(
     }
     .await;
     if connection_result.is_err() {
-        if let Ok(dir) = app.path().app_data_dir() {
-            let _ = fs::remove_file(dir.join("active_tunnel.json"));
-        }
         let _ = request_in_session(
             &app,
             Method::DELETE,
@@ -2905,17 +2536,17 @@ pub async fn vpn_status(
         // cannot restart a tunnel that demonstrably carries traffic. Only a
         // definite Windows routing problem counts here; the strict evidence is
         // reserved for the user-facing diagnostics.
-        let routes = if result.traffic_confirmed() {
-            Some(crate::tun_health::inspect().await)
-        } else {
-            None
-        };
-        let path_ready = routes
+        // The service measured the adapter, its default routes and the IPv6
+        // path; the app never computes that state a second time.
+        let service_vpn = crate::vpn_engine::status().await.ok().map(|status| status.vpn);
+        let path_ready = service_vpn
             .as_ref()
-            .is_some_and(|routes| !routes.definitely_missing());
-        let ipv6_protected = routes
+            .map(|vpn| vpn.connected && vpn.routes_v4)
+            .unwrap_or(false);
+        let ipv6_protected = service_vpn
             .as_ref()
-            .is_some_and(|routes| !routes.ipv6_unprotected());
+            .map(|vpn| vpn.ipv6_protected)
+            .unwrap_or(true);
         let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
         if let Some(active) = lock.as_mut() {
             if active.started_at == started_at {
@@ -2940,30 +2571,26 @@ pub async fn vpn_status(
                 if restart {
                     // A single missed external probe is transient noise. A
                     // confirmed bypass remains fail-closed; repeated transfer
-                    // failures restart through the watchdog's auto-reconnect.
-                    let _ = active.child.kill();
-                    let _ = active.child.wait();
-                    if let Some(active) = lock.take() {
-                        let _ = fs::remove_file(active.config_path);
+                    // failures stop the engine and let the auto-reconnect
+                    // watchdog start a fresh attempt.
+                    crate::vpn_engine::stop_blocking();
+                    if lock.take().is_some() {
                         revoke_session = true;
                     }
                 }
             }
         }
     }
+    // Liveness is the service's answer, never a process handle in the app.
+    let engine_running = crate::vpn_engine::status()
+        .await
+        .map(|status| status.vpn.connected)
+        .unwrap_or(false);
     let active_info = {
         let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
-        let exited = match lock.as_mut() {
-            Some(active) => active
-                .child
-                .try_wait()
-                .map(|status| status.is_some())
-                .unwrap_or(true),
-            None => false,
-        };
+        let exited = lock.is_some() && !engine_running;
         if exited {
-            if let Some(active) = lock.take() {
-                let _ = fs::remove_file(active.config_path);
+            if lock.take().is_some() {
                 revoke_session = true;
             }
         }
@@ -2995,9 +2622,7 @@ pub async fn vpn_status(
         if let Ok(_gate) = state.connection_gate.try_lock() {
             // Never leave the UI falsely connected if Windows refuses our
             // route cleanup: report a disconnected process and a repair state.
-            recovery_failed = crate::tun_health::cleanup_bymevpn_routes_after_exit()
-                .await
-                .is_err();
+            recovery_failed = crate::vpn_engine::stop().await.is_err();
             if let Ok(mut required) = state.network_recovery_required.lock() {
                 *required = recovery_failed;
             }
@@ -3091,11 +2716,11 @@ pub async fn auto_reconnect_if_due(app: AppHandle) {
     }
 }
 
-/// Read-only local checks for a user-initiated diagnostics dialog. Never
-/// return a subscription URL, a key, an IP address, or the raw Xray log.
+/// Read-only checks for the diagnostics dialog. Never returns a subscription
+/// URL, a key, an IP address, a user identity or a raw core log.
 #[tauri::command]
 pub async fn vpn_health_report(
-    app: AppHandle,
+    _app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
     let (process_tracked, baseline_ip, tunnel_started_at, probe_auth) = {
@@ -3111,39 +2736,37 @@ pub async fn vpn_health_report(
         }
     };
     let baseline_known = baseline_ip.is_some();
-    let routes = crate::tun_health::inspect().await;
-    // A log keyword is not a DNS probe. Check the OS resolver explicitly,
-    // and do not run an unrelated network test when the tunnel is stopped.
+    // The service owns every measurement the user sees: adapter, default
+    // routes, IPv6 protection and the reason a tunnel stopped.
+    let report = crate::vpn_engine::status().await;
+    let vpn = report.as_ref().ok().map(|status| status.vpn.clone());
+    let diagnostics = crate::vpn_engine::diagnostics().await.ok();
     let dns_resolution = if process_tracked {
         crate::tun_health::dns_resolution_check().await
     } else {
         None
     };
-    // The manual diagnostic cannot claim a tunnel from a changing WAN IP:
-    // it must reach the configured Xray outbound via a credentialed loopback
-    // proxy, then observe the same exit through Windows' ordinary TUN route.
     let (egress_probe, ip_verified, runtime_healthy) = if let Some((port, password)) = probe_auth {
         let _probe_guard = state.status_probe_gate.lock().await;
         let proof = verify_tunnel_path(baseline_ip, port, &password).await;
-        let route_dns_ok = crate::tun_health::health_proves_connection(
-            &routes,
-            dns_resolution,
-            true,
-            proof.traffic_confirmed(),
-        );
+        let route_ok = vpn
+            .as_ref()
+            .map(|vpn| vpn.connected && vpn.routes_v4)
+            .unwrap_or(false);
         let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
         let mut verified = false;
         if let Some(tunnel) = lock
             .as_mut()
             .filter(|active| Some(active.started_at) == tunnel_started_at)
         {
-            verified = route_dns_ok
-                && proof.verified_ip().is_some()
-                && matches!(tunnel.child.try_wait(), Ok(None));
+            verified = route_ok && proof.verified_ip().is_some();
             tunnel.last_tunnel_proof = proof;
             tunnel.last_egress_probe = std::time::Instant::now();
             tunnel.egress_verified = verified;
-            tunnel.ipv6_protected = !routes.ipv6_unprotected();
+            tunnel.ipv6_protected = vpn
+                .as_ref()
+                .map(|vpn| vpn.ipv6_protected)
+                .unwrap_or(false);
             tunnel.server_ip = if verified {
                 proof
                     .verified_ip()
@@ -3157,37 +2780,38 @@ pub async fn vpn_health_report(
     } else {
         ("not_running", false, false)
     };
-    let hint = if process_tracked {
-        app.path()
-            .app_data_dir()
-            .ok()
-            .map(|path| crate::tun_health::startup_log_hint(&path.join("xray_startup.log")))
-            .unwrap_or("unknown")
-    } else {
-        "unknown"
-    };
     let network_recovery_required = state
         .network_recovery_required
         .lock()
         .map(|required| *required)
         .unwrap_or(true);
-    let ipv6_protected = !routes.ipv6_unprotected();
+    let service_reachable = report.is_ok();
     Ok(json!({
         "process_tracked": process_tracked,
         "ip_verified": ip_verified,
         "baseline_known": baseline_known,
-        "adapter": routes.adapter,
-        "ipv4_default": routes.ipv4_default,
-        "ipv6_default": routes.ipv6_default,
-        "physical_ipv6": routes.physical_ipv6,
-        "ipv6_leak": routes.ipv6_leak,
-        "ipv6_protected": ipv6_protected,
-        "effective_ipv4": routes.effective_ipv4,
+        "service_reachable": service_reachable,
+        "service_version": report.as_ref().ok().map(|status| status.service_version.clone()),
+        "vpn_state": vpn.as_ref().map(|vpn| vpn.state.clone()),
+        "kill_switch_state": report.as_ref().ok().map(|status| status.kill_switch.state.clone()),
+        "adapter": if vpn.as_ref().map(|vpn| vpn.adapter_present).unwrap_or(false) {
+            "up"
+        } else {
+            "missing"
+        },
+        "ipv4_default": vpn.as_ref().map(|vpn| vpn.routes_v4).unwrap_or(false),
+        "ipv6_default": vpn.as_ref().map(|vpn| vpn.routes_v6).unwrap_or(false),
+        "physical_ipv6": vpn.as_ref().map(|vpn| !vpn.ipv6_protected).unwrap_or(false),
+        "ipv6_leak": vpn.as_ref().map(|vpn| !vpn.ipv6_protected).unwrap_or(false),
+        "ipv6_protected": vpn.as_ref().map(|vpn| vpn.ipv6_protected).unwrap_or(false),
+        "dns_servers": vpn.as_ref().map(|vpn| vpn.dns_servers).unwrap_or(0),
+        "effective_ipv4": vpn.as_ref().map(|vpn| vpn.routes_v4).unwrap_or(false),
         "dns_resolution": dns_resolution,
         "egress_probe": egress_probe,
         "runtime_healthy": runtime_healthy,
         "network_recovery_required": network_recovery_required,
-        "xray_hint": hint
+        "xray_hint": "unknown",
+        "report": diagnostics.unwrap_or_default()
     }))
 }
 
@@ -3381,20 +3005,6 @@ mod tests {
     fn protected_retry_rejects_a_changed_account_session() {
         assert!(require_same_session(7, 7).is_ok());
         assert!(require_same_session(7, 8).is_err());
-    }
-
-    #[test]
-    fn preflight_cache_is_scoped_to_the_endpoint_config() {
-        let config = json!({"protocol":"vless","server":"vpn.example","port":443});
-        let key = server_ping_cache_key("node-a", &config);
-        let other = server_ping_cache_key(
-            "node-a",
-            &json!({"protocol":"vless","server":"vpn2.example","port":443}),
-        );
-        assert_ne!(key, other);
-        remember_preflight(key.clone());
-        assert!(preflight_cache_hit(&key));
-        assert!(!preflight_cache_hit(&other));
     }
 
     #[test]

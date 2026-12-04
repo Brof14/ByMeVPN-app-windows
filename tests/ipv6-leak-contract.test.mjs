@@ -8,24 +8,24 @@ const service = read('src-tauri/src/service.rs');
 const ui = read('ui/app.js');
 const updater = read('src-tauri/src/updater.rs');
 
+const netcheck = read('service/src/tunnel/netcheck.rs');
+const engine = read('service/src/tunnel/engine.rs');
+
 test('a physical IPv6 path without a TUN route is never reported as protected', () => {
-  // The Windows inspector must distinguish a real IPv6 path from a
-  // link-local-only adapter, and must combine it with the TUN route.
-  assert.match(health, /physical_ipv6/);
-  assert.match(health, /ipv6_leak/);
-  assert.match(health, /PrefixOrigin -eq 'RouterAdvertisement'/);
-  assert.match(health, /PrefixOrigin -eq 'Dhcp'/);
-  assert.match(health, /pub fn ipv6_unprotected\(&self\) -> bool/);
-  // An unknown physical state is not proof either.
-  assert.match(health, /self\.physical_ipv6 != Some\(false\)/);
-  // Diagnostics must require IPv6 protection too.
-  assert.match(health, /&& !routes\.ipv6_unprotected\(\)/);
-  // The connect path and status poll carry the verdict into the UI.
-  assert.match(service, /let ipv6_protected = !routes\.ipv6_unprotected\(\)/);
+  // The service asks Windows which interface owns the IPv6 default route and
+  // whether a physical adapter has IPv6 at all.
+  assert.match(netcheck, /pub fn ipv6_leak\(adapter: &AdapterState\) -> bool/);
+  assert.match(netcheck, /default_route_luid\(AF_INET6 as u16\)/);
+  assert.match(netcheck, /physical_ipv6_present/);
+  // An absent adapter is never treated as protection.
+  assert.match(netcheck, /let Some\(tunnel\) = adapter\.luid else \{\n        return physical_ipv6_present\(None\);/);
+  // The engine carries the verdict into the status the UI reads.
+  assert.match(engine, /ipv6_protected: !report\.ipv6_leak/);
+  assert.match(engine, /report\.ipv6_leak = evidence\.ipv6_leak/);
+  // The connect path reports what the service measured.
+  assert.match(service, /let ipv6_protected = vpn\.ipv6_protected/);
   assert.match(service, /verified: verified_ip\.is_some\(\) && ipv6_protected/);
-  assert.match(service, /active\.ipv6_protected = ipv6_protected/);
-  assert.match(service, /let ipv6_protected = !routes\.ipv6_unprotected\(\)/);
-  assert.match(service, /"ipv6_protected": ipv6_protected/);
+  assert.match(service, /tunnel\.ipv6_protected = vpn/);
   // The window explains the state instead of leaving a silent gap.
   assert.match(ui, /IPv6 может идти мимо VPN/);
   assert.match(ui, /нет IPv6 — утечки нет/);

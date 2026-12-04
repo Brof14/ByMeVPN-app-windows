@@ -690,6 +690,101 @@ pub fn supports_windows_session(session: &Value) -> bool {
     build_tun_config_ext(session, false, "none", "cloudflare").is_ok()
 }
 
+/// Friendly name of the TUN adapter. The service verifies that the interface it
+/// finds in Windows carries exactly this name, so a config that renames the
+/// adapter is refused before the core is started.
+pub const ADAPTER_NAME: &str = "ByMeVPN";
+/// IPv4 and IPv6 gateways the TUN inbound owns. Fixed, not client supplied.
+pub const TUN_GATEWAYS: [&str; 2] = ["172.31.255.1/30", "fd30:31:255::1/64"];
+/// MTU bounds accepted for the tunnel adapter.
+pub const MTU_MIN: u64 = 1280;
+pub const MTU_MAX: u64 = 1500;
+
+/// Fixed invariants every generated document must satisfy.
+///
+/// The builder already produces these values, so a violation can only mean the
+/// document was assembled by something other than this crate. Checking them
+/// anyway is what makes the guarantee independent of the caller.
+pub fn enforce_invariants(config: &Value) -> Result<(), String> {
+    let broken = || "Не удалось безопасно подготовить VPN-соединение.".to_string();
+    let object = config.as_object().ok_or_else(broken)?;
+    for key in object.keys() {
+        if !matches!(
+            key.as_str(),
+            "log" | "dns" | "inbounds" | "outbounds" | "routing"
+        ) {
+            return Err(broken());
+        }
+    }
+    if config["log"].as_object().is_none() || config["log"]["access"].is_string() {
+        return Err(broken());
+    }
+    if !matches!(
+        config["log"]["loglevel"].as_str(),
+        Some("warning" | "error" | "none")
+    ) {
+        return Err(broken());
+    }
+
+    let inbounds = config["inbounds"].as_array().ok_or_else(broken)?;
+    let tun_inbounds: Vec<&Value> = inbounds
+        .iter()
+        .filter(|inbound| inbound["protocol"] == "tun")
+        .collect();
+    if tun_inbounds.len() != 1 {
+        return Err(broken());
+    }
+    for inbound in inbounds {
+        if inbound["protocol"] != "tun" && inbound["listen"] != "127.0.0.1" {
+            return Err(broken());
+        }
+    }
+    let tun = tun_inbounds[0];
+    let settings = &tun["settings"];
+    if settings["name"] != ADAPTER_NAME {
+        return Err(broken());
+    }
+    match settings["mtu"].as_u64() {
+        Some(mtu) if (MTU_MIN..=MTU_MAX).contains(&mtu) => {}
+        _ => return Err(broken()),
+    }
+    let gateway = settings["gateway"].as_array().ok_or_else(broken)?;
+    if gateway.len() != TUN_GATEWAYS.len()
+        || !TUN_GATEWAYS
+            .iter()
+            .all(|expected| gateway.iter().any(|value| value == expected))
+    {
+        return Err(broken());
+    }
+    let table = settings["autoSystemRoutingTable"]
+        .as_array()
+        .ok_or_else(broken)?;
+    for required in ["0.0.0.0/0", "::/0"] {
+        if !table.iter().any(|value| value == required) {
+            return Err(broken());
+        }
+    }
+    if settings["autoSystemWfpBlockLeak"].as_array().is_none() {
+        return Err(broken());
+    }
+
+    let outbounds = config["outbounds"].as_array().ok_or_else(broken)?;
+    for tag in ["proxy", "direct", "block", "dns-out"] {
+        if !outbounds.iter().any(|outbound| outbound["tag"] == tag) {
+            return Err(broken());
+        }
+    }
+    if config["routing"]["rules"].as_array().is_none() {
+        return Err(broken());
+    }
+    Ok(())
+}
+
+/// Invariants of the tunnel document before the local test listener is added.
+pub fn enforce_tun_invariants(config: &Value) -> Result<(), String> {
+    enforce_invariants(config)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -855,6 +950,7 @@ mod tests {
         assert!(supports_windows_session(&config));
     }
 
+    #[cfg(windows)]
     #[test]
     fn xray_accepts_android_vless_mlkem_encryption_config() {
         let xray = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1131,6 +1227,7 @@ mod tests {
         assert_eq!(config["inbounds"][0]["protocol"], "tun");
     }
 
+    #[cfg(windows)]
     #[test]
     fn preflight_only_config_is_accepted_by_bundled_windows_xray() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1159,6 +1256,7 @@ mod tests {
         assert!(preflight_attestation_config(&base).is_err());
     }
 
+    #[cfg(windows)]
     #[test]
     fn xray_accepts_attested_tun_config_with_local_http_proxy() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1181,6 +1279,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn xray_accepts_generated_synthetic_configuration() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1224,6 +1323,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn xray_accepts_android_xhttp_tls_and_hysteria2_profiles() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1319,6 +1419,7 @@ mod tests {
         assert!(!supports_windows_session(&invalid));
     }
 
+    #[cfg(windows)]
     #[test]
     fn xray_accepts_android_grpc_and_ws_transport_configs() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

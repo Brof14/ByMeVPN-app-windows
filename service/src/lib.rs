@@ -4,27 +4,33 @@
 //! administrator rights. Everything that genuinely needs elevation lives here
 //! and is reachable only through typed messages on a local named pipe:
 //!
-//! * the Windows Filtering Platform kill switch ([`killswitch`]),
+//! * the Windows Filtering Platform kill switch ([`killswitch`], [`protector`]),
 //! * the endpoint allowlist the switch depends on,
-//! * network recovery for the ByMeVPN adapter (`netcfg`, Windows only),
-//! * the pipe transport and caller authentication (`ipc`, Windows only).
+//! * the VPN engine: TUN lifecycle, core supervision, routes and DNS, retries
+//!   ([`tunnel`]),
+//! * the pipe transport and caller authentication ([`ipc`], Windows only).
 //!
 //! Modules that hold decisions ([`protocol`], [`killswitch::plan`],
-//! [`killswitch::state`], [`endpoint`]) are platform neutral so they can be
-//! unit tested on any host.
+//! [`killswitch::state`], [`endpoint`], [`tunnel::config`], [`tunnel::spec`])
+//! are platform neutral so they can be unit tested on any host.
 
 pub mod audit;
 pub mod endpoint;
 pub mod killswitch;
 pub mod pathmatch;
 pub mod protocol;
+pub mod tunnel;
 
+#[cfg(windows)]
+pub mod acl;
 #[cfg(windows)]
 pub mod host;
 #[cfg(windows)]
 pub mod ipc;
 #[cfg(windows)]
 pub mod netcfg;
+#[cfg(windows)]
+pub mod protector;
 #[cfg(windows)]
 pub mod runtime;
 #[cfg(windows)]

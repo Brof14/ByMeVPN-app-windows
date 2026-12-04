@@ -50,7 +50,6 @@ jobs:
       - name: Run Unit Tests
         shell: powershell
         run: |
-          $env:BYMEVPN_NO_ADMIN_MANIFEST = "1"
           cargo test --release --manifest-path src-tauri/Cargo.toml
 
       # The real thing: newest published release -> metadata -> SHA256SUMS.txt

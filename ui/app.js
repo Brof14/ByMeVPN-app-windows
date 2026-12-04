@@ -339,6 +339,21 @@ const I18N = {
     vpn_health_title: "Проверка подключения",
     vpn_health_desc: "Проверка выполняется локально. Пароли и ключи не отображаются.",
     vpn_health_refresh: "Проверить повторно",
+    service_title: "Служба VPN",
+    service_checking: "Проверяем состояние…",
+    service_unavailable: "Служба VPN недоступна. Переустановите приложение.",
+    service_ready: "готова к подключению",
+    service_connected: "соединение установлено",
+    service_failed: "соединение не работает",
+    service_ipv4_inside: "IPv4 через VPN",
+    service_ipv4_outside: "IPv4 не защищён",
+    service_ipv6_inside: "IPv6 защищён",
+    service_ipv6_outside: "IPv6 без защиты",
+    service_dns_inside: "DNS через VPN",
+    service_dns_outside: "DNS не подтверждён",
+    diagnostics_copy: "Скопировать отчёт",
+    diagnostics_copied: "Отчёт скопирован. В нём нет ключей и личных данных.",
+    diagnostics_copy_failed: "Не удалось скопировать отчёт.",
     home_location_title: "МЕСТОПОЛОЖЕНИЕ",
     home_server_connected: "Подключено",
     no_plan_title_line2: "Одно касание.",
@@ -746,6 +761,21 @@ const I18N = {
     vpn_health_title: "Connection diagnostics",
     vpn_health_desc: "Local checks only. Passwords and keys are not displayed.",
     vpn_health_refresh: "Check again",
+    service_title: "VPN service",
+    service_checking: "Checking the current state…",
+    service_unavailable: "The VPN service is unavailable. Reinstall the app.",
+    service_ready: "ready to connect",
+    service_connected: "connected",
+    service_failed: "connection failed",
+    service_ipv4_inside: "IPv4 through the VPN",
+    service_ipv4_outside: "IPv4 unprotected",
+    service_ipv6_inside: "IPv6 protected",
+    service_ipv6_outside: "IPv6 unprotected",
+    service_dns_inside: "DNS through the VPN",
+    service_dns_outside: "DNS unconfirmed",
+    diagnostics_copy: "Copy report",
+    diagnostics_copied: "Report copied. It contains no keys or personal data.",
+    diagnostics_copy_failed: "The report could not be copied.",
     home_location_title: "LOCATION",
     home_server_connected: "Connected",
     no_plan_title_line2: "One tap away.",
@@ -1881,6 +1911,16 @@ function setupEventListeners() {
     openModal('modal-vpn-health');
     void refreshVpnHealth();
   });
+  document.getElementById('btn-diagnostics-copy')?.addEventListener('click', async () => {
+    const result = document.getElementById('diagnostics-copy-result');
+    try {
+      const report = await invoke('diagnostics_report');
+      await navigator.clipboard.writeText(report);
+      if (result) result.textContent = uiText(I18N.ru.diagnostics_copied, I18N.en.diagnostics_copied);
+    } catch (_) {
+      if (result) result.textContent = uiText(I18N.ru.diagnostics_copy_failed, I18N.en.diagnostics_copy_failed);
+    }
+  });
   document.getElementById('btn-vpn-health-refresh')?.addEventListener('click', () => {
     void refreshVpnHealth();
   });
@@ -1911,8 +1951,12 @@ function setupEventListeners() {
     void setKillSwitchEnabled(e.target.checked === true);
   });
   void refreshKillSwitchStatus();
+  void refreshServiceStatus();
   setInterval(() => {
-    if (!document.hidden) void refreshKillSwitchStatus();
+    if (!document.hidden) {
+      void refreshKillSwitchStatus();
+      void refreshServiceStatus();
+    }
   }, 6000);
   document.getElementById('set-dns-mode')?.addEventListener('change', e => handleSettingChange('dnsMode', e.target.value));
 
@@ -2434,7 +2478,7 @@ async function refreshVpnHealth() {
       report?.effective_ipv4 === true && report?.dns_resolution === true && ipv6Ok;
     const lines = [
       uiText('Процесс Xray: ', 'Xray process: ') +
-        checked(report?.process_tracked, uiText('запущен приложением', 'managed by app'), uiText('не запущен', 'not running')),
+        checked(report?.process_tracked, uiText('управляется службой VPN', 'supervised by the VPN service'), uiText('не запущен', 'not running')),
       uiText('Адаптер TUN: ', 'TUN adapter: ') + adapter,
       uiText('Маршрут IPv4: ', 'IPv4 route: ') +
         checked(report?.ipv4_default, uiText('установлен', 'installed'), uiText('отсутствует', 'missing')),
@@ -4728,6 +4772,42 @@ function applyKillSwitchStatus(status) {
     input.disabled = false;
   }
   if (label) label.textContent = killSwitchDescription(status);
+}
+
+// The service is the only source of VPN, routing and protection state. This
+// client displays what the service measured and never derives it itself.
+function serviceStatusText(status) {
+  const vpn = status && status.vpn ? status.vpn : null;
+  if (!vpn) return uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
+  const connection = vpn.connected
+    ? uiText(I18N.ru.service_connected, I18N.en.service_connected)
+    : vpn.state === 'failed'
+      ? uiText(I18N.ru.service_failed, I18N.en.service_failed)
+      : uiText(I18N.ru.service_ready, I18N.en.service_ready);
+  const parts = [
+    `VPN: ${connection}`,
+    vpn.routes_v4
+      ? uiText(I18N.ru.service_ipv4_inside, I18N.en.service_ipv4_inside)
+      : uiText(I18N.ru.service_ipv4_outside, I18N.en.service_ipv4_outside),
+    vpn.ipv6_protected
+      ? uiText(I18N.ru.service_ipv6_inside, I18N.en.service_ipv6_inside)
+      : uiText(I18N.ru.service_ipv6_outside, I18N.en.service_ipv6_outside),
+    vpn.dns_servers > 0
+      ? uiText(I18N.ru.service_dns_inside, I18N.en.service_dns_inside)
+      : uiText(I18N.ru.service_dns_outside, I18N.en.service_dns_outside)
+  ];
+  return parts.join(' · ');
+}
+
+async function refreshServiceStatus() {
+  const label = document.getElementById('service-status');
+  if (!label) return;
+  try {
+    const status = await invoke('service_status');
+    label.textContent = serviceStatusText(status);
+  } catch (_) {
+    label.textContent = uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
+  }
 }
 
 async function refreshKillSwitchStatus() {

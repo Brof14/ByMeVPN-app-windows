@@ -22,7 +22,12 @@ use crate::protocol::{
 use crate::runtime::Runtime;
 
 /// Runs until `stop` is set. Intended to own one thread.
-pub fn serve(stop: Arc<AtomicBool>, runtime: Arc<Runtime>, client_image: PathBuf) {
+pub fn serve(
+    stop: Arc<AtomicBool>,
+    runtime: Arc<Runtime>,
+    client_image: PathBuf,
+    client_hash: String,
+) {
     let mut listener = PipeListener::new();
     let mut workers = 0u32;
     while !stop.load(Ordering::Relaxed) {
@@ -35,9 +40,10 @@ pub fn serve(stop: Arc<AtomicBool>, runtime: Arc<Runtime>, client_image: PathBuf
             Ok(Some(stream)) => {
                 let runtime = Arc::clone(&runtime);
                 let image = client_image.clone();
+                let hash = client_hash.clone();
                 workers += 1;
                 thread::spawn(move || {
-                    handle_connection(stream, &runtime, &image);
+                    handle_connection(stream, &runtime, &image, &hash);
                 });
             }
             Ok(None) => continue,
@@ -49,8 +55,13 @@ pub fn serve(stop: Arc<AtomicBool>, runtime: Arc<Runtime>, client_image: PathBuf
     }
 }
 
-fn handle_connection(stream: PipeStream, runtime: &Runtime, client_image: &PathBuf) {
-    match authenticate(stream.raw(), client_image) {
+fn handle_connection(
+    stream: PipeStream,
+    runtime: &Runtime,
+    client_image: &PathBuf,
+    client_hash: &str,
+) {
+    match authenticate(stream.raw(), client_image, client_hash) {
         Ok(peer) => {
             crate::audit::line(&format!(
                 "connection from pid {} user {}",
@@ -164,6 +175,7 @@ pub fn auth_message(error: &AuthError) -> &'static str {
     match error {
         AuthError::Anonymous => "Запрос отклонён.",
         AuthError::NotTheClient => "Служба защиты не доверяет этому приложению.",
+        AuthError::ChangedClient => "Приложение изменено. Служба защиты отклонила запрос.",
         _ => "Не удалось подтвердить права приложения.",
     }
 }
@@ -194,6 +206,7 @@ mod tests {
             AuthError::NotTheClient,
             AuthError::Pipe(5),
             AuthError::Process(6),
+            AuthError::ChangedClient,
         ] {
             let message = auth_message(&error);
             assert!(!message.is_empty());

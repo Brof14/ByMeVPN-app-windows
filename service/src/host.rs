@@ -42,6 +42,11 @@ const DELETE_ACCESS: u32 = 0x0001_0000;
 struct ServicePolicy {
     /// Full path of the only client executable allowed to talk to the pipe.
     client_image: Option<String>,
+    /// SHA-256 of that executable as the installer measured it. A standard
+    /// user can write to their own profile, so the path alone is not an
+    /// identity; without a recorded hash nothing is trusted.
+    #[serde(default)]
+    client_sha256: Option<String>,
 }
 
 impl ServicePolicy {
@@ -50,6 +55,10 @@ impl ServicePolicy {
             .as_ref()
             .map(PathBuf::from)
             .unwrap_or_else(default_client_path)
+    }
+
+    fn client_hash(&self) -> String {
+        self.client_sha256.clone().unwrap_or_default()
     }
 }
 
@@ -74,8 +83,11 @@ fn read_policy() -> ServicePolicy {
 /// Records which client the service may trust. Called only by the elevated
 /// installer.
 pub fn write_policy(client: &Path) -> Result<(), String> {
+    let hash = crate::tunnel::integrity::hash_file(client)
+        .map_err(|_| "Не удалось проверить приложение при установке.".to_string())?;
     let policy = ServicePolicy {
         client_image: Some(client.to_string_lossy().to_string()),
+        client_sha256: Some(hash),
     };
     let path = policy_path();
     if let Some(parent) = path.parent() {
@@ -122,11 +134,13 @@ fn run_service() -> windows_service::Result<()> {
         }
     };
 
-    let client_image = read_policy().client_path();
+    let policy = read_policy();
+    let client_image = policy.client_path();
+    let client_hash = policy.client_hash();
     let ipc_stop = Arc::clone(&stop);
     let ipc_runtime = Arc::clone(&runtime);
     let ipc = thread::spawn(move || {
-        crate::ipc::server::serve(ipc_stop, ipc_runtime, client_image);
+        crate::ipc::server::serve(ipc_stop, ipc_runtime, client_image, client_hash);
     });
 
     let watchdog_stop = Arc::clone(&stop);
@@ -148,6 +162,10 @@ fn run_service() -> windows_service::Result<()> {
     // The pipe thread wakes on its accept timeout; the watchdog on its tick.
     let _ = ipc.join();
     let _ = watchdog.join();
+    // A stopped service has no tunnel, so it stops the core and releases the
+    // filters instead of leaving the machine in a protected-but-disconnected
+    // state. Wintun adapters are removed with the process.
+    runtime.shutdown();
     crate::audit::line("service stopped");
     status_handle.set_service_status(status(ServiceState::Stopped))?;
     Ok(())
@@ -166,14 +184,26 @@ fn status(state: ServiceState) -> ServiceStatus {
 }
 
 /// Registers or updates the service and starts it.
-pub fn install(client: Option<PathBuf>) -> Result<(), String> {
+///
+/// `engine` is the directory the installer copied the verified VPN core into;
+/// the service republishes it under its own protected directory. An installer
+/// that omits it leaves the service installed but without an engine, which the
+/// status report says honestly instead of pretending to be ready.
+pub fn install(client: Option<PathBuf>, engine: Option<PathBuf>) -> Result<(), String> {
     let client = client.unwrap_or_else(default_client_path);
     let exe = std::env::current_exe()
         .map_err(|_| "Не удалось определить расположение службы.".to_string())?;
     let command = format!("\"{}\"", exe.display());
 
-    // Write the pinned client path before the service starts, otherwise it
-    // reads the default path on its first tick and refuses the real client.
+    // Publish the verified engine first: if it fails, the service is never
+    // registered and the user keeps a working client without a broken tunnel.
+    if let Some(directory) = engine {
+        crate::tunnel::install::install_engine(&directory)?;
+    }
+
+    // Write the pinned client path and hash before the service starts,
+    // otherwise it reads the default path on its first tick and refuses the
+    // real client.
     write_policy(&client)?;
 
     unsafe {
@@ -301,7 +331,7 @@ pub fn uninstall() -> Result<(), String> {
         }
     }
     let _ = std::fs::remove_file(policy_path());
-    let _ = std::fs::remove_file(crate::audit::data_dir().join("service-state.json"));
+    crate::tunnel::install::remove_engine();
     crate::audit::line("service uninstalled");
     Ok(())
 }
@@ -345,6 +375,115 @@ unsafe fn set_recovery(handle: *mut core::ffi::c_void) {
         sc::SERVICE_CONFIG_FAILURE_ACTIONS,
         &mut failure as *mut _ as *mut core::ffi::c_void,
     );
+}
+
+/// VPN engine self test, for CI and for a support "проверить компоненты" run.
+///
+/// Proves the three things that can silently rot: the service directory holds
+/// binaries with the pinned hashes, a tampered copy is refused, and a child
+/// process is really terminated by the supervision path. The configuration
+/// builder is exercised too, so a release cannot ship an engine that refuses
+/// every real session.
+pub fn tunnel_selftest() -> Result<Vec<String>, String> {
+    let mut report = Vec::new();
+    let directory = crate::tunnel::install::engine_dir();
+    let ready = crate::tunnel::install::engine_ready();
+    report.push(format!("engine_ready={ready}"));
+    if !ready {
+        return Err("engine binaries are missing or do not match the pinned hashes".to_string());
+    }
+
+    // A tampered copy must never verify, even when every name is correct.
+    let tampered = std::env::temp_dir().join(format!("bymevpn-tamper-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tampered);
+    std::fs::create_dir_all(&tampered).map_err(|error| format!("tamper dir: {error}"))?;
+    for name in crate::tunnel::integrity::engine_files() {
+        std::fs::copy(directory.join(name), tampered.join(name))
+            .map_err(|error| format!("tamper copy: {error}"))?;
+    }
+    let mut bytes = std::fs::read(tampered.join(crate::tunnel::pins::XRAY_FILE))
+        .map_err(|error| format!("tamper read: {error}"))?;
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    std::fs::write(tampered.join(crate::tunnel::pins::XRAY_FILE), bytes)
+        .map_err(|error| format!("tamper write: {error}"))?;
+    let refused = crate::tunnel::integrity::verify_engine_dir(&tampered).is_err();
+    report.push(format!("tampered_engine_refused={refused}"));
+    let _ = std::fs::remove_dir_all(&tampered);
+    if !refused {
+        return Err("a modified core was accepted".to_string());
+    }
+
+    // Process supervision: the core must not survive the service.
+    let log_path =
+        std::env::temp_dir().join(format!("bymevpn-selftest-{}.log", std::process::id()));
+    let log = std::fs::File::create(&log_path).map_err(|error| format!("log: {error}"))?;
+    let mut child = crate::tunnel::process::ManagedChild::spawn(
+        std::path::Path::new(r"C:\Windows\System32\ping.exe"),
+        &["-n", "30", "127.0.0.1"],
+        &std::env::temp_dir(),
+        &log,
+    )?;
+    let started = child.running();
+    child.stop(Duration::from_secs(5));
+    let stopped = !child.running();
+    report.push(format!("child_started={started} child_stopped={stopped}"));
+    let _ = std::fs::remove_file(&log_path);
+    if !started || !stopped {
+        return Err("process supervision did not stop the child".to_string());
+    }
+
+    // The builder must accept a realistic session and produce both documents.
+    let spec = selftest_spec();
+    let prepared =
+        crate::tunnel::spec::prepare(&spec).map_err(|error| format!("config builder: {error}"))?;
+    let inbounds = prepared
+        .config
+        .get("inbounds")
+        .and_then(|value| value.as_array())
+        .map(|value| value.len())
+        .unwrap_or(0);
+    let preflight_inbounds = prepared
+        .preflight
+        .get("inbounds")
+        .and_then(|value| value.as_array())
+        .map(|value| value.len())
+        .unwrap_or(0);
+    report.push(format!(
+        "config_inbounds={inbounds} preflight_inbounds={preflight_inbounds}"
+    ));
+    if inbounds != 2 || preflight_inbounds != 1 {
+        return Err("config builder produced an unexpected document".to_string());
+    }
+
+    Ok(report)
+}
+
+/// Deterministic session used by the self test. Not a real endpoint: the self
+/// test never opens a connection, it only builds documents.
+fn selftest_spec() -> crate::protocol::TunnelSpec {
+    crate::protocol::TunnelSpec {
+        endpoint_host: TEST_NET.to_string(),
+        endpoint_port: 443,
+        bypass_ru: true,
+        ad_block: "none".to_string(),
+        dns_mode: "cloudflare".to_string(),
+        split_apps: Vec::new(),
+        session: serde_json::json!({
+            "protocol": "vless",
+            "server": TEST_NET,
+            "port": 443,
+            "uuid": "11111111-1111-4111-8111-111111111111",
+            "security": "reality",
+            "network": "tcp",
+            "server_name": "example.com",
+            "public_key": "SBX7n2hbtMbjO9M7C7C0W2G05gqMCJUQ9mS9nDqO3Sk",
+            "short_id": "ab12"
+        }),
+        probe_port: 40_001,
+        probe_password: "0123456789abcdef0123456789abcdef".to_string(),
+        kill_switch: false,
+    }
 }
 
 /// Deletes every WFP object this provider owns, and nothing else.
@@ -520,7 +659,7 @@ pub fn ipc_selftest() -> Result<Vec<String>, String> {
     if let Some(status) = &endpoint {
         report.push(format!(
             "endpoint_addresses={}",
-            status.tunnel.endpoint_addresses
+            status.network.endpoint_addresses
         ));
     }
 

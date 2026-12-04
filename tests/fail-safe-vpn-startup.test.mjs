@@ -1,62 +1,73 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import { readFileSync } from 'node:fs';
 
-const get = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const service = get('src-tauri/src/service.rs');
-const tunConfig = get('src-tauri/src/tun_config.rs');
-const tunHealth = get('src-tauri/src/tun_health.rs');
-const egress = get('src-tauri/src/egress.rs');
+const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+const service = read('src-tauri/src/service.rs');
+const engine = read('service/src/tunnel/engine.rs');
+const spec = read('service/src/tunnel/spec.rs');
+const config = read('service/src/tunnel/config.rs');
+const egress = read('src-tauri/src/egress.rs');
+const netcheck = read('service/src/tunnel/netcheck.rs');
 
-test('selected VPN endpoint must respond before Xray takes over Windows TUN', () => {
-  const start = service.slice(service.indexOf('pub async fn vpn_start('), service.indexOf('pub async fn vpn_stop('));
-  const preflight = start.indexOf('preflight_xray_server(');
-  const tunLaunch = start.indexOf('.arg(&config_path)', preflight);
-  assert.ok(preflight > 0 && tunLaunch > preflight, 'preflight must finish before full tunnel starts');
-  assert.match(start, /preflight_attestation_config\(&xray_config\)/);
-  assert.match(start, /if !preflight_server_reachable \{/);
-  // The listener wait is a startup guard, not a second connect budget.
-  assert.match(start, /wait_for_probe_listener\(probe_port, Duration::from_millis\(600\)\)/);
-  assert.match(start, /xray_failure_diagnosis/);
-  assert.match(start, /preflight_child\.kill\(\)/);
-  assert.match(start, /preflight_child\.wait\(\)/);
-  assert.match(tunConfig, /fn preflight_attestation_config\(/);
-  assert.match(tunConfig, /"inbounds": \[probe\]/);
-  assert.match(tunConfig, /"outboundTag": "proxy"/);
+const connectPath = () =>
+  service.slice(
+    service.indexOf('pub async fn vpn_start('),
+    service.indexOf('pub async fn vpn_stop('),
+  );
+
+test('the selected server is proven without a TUN before the tunnel is built', () => {
+  const start = connectPath();
+  const probe = start.indexOf('crate::vpn_engine::probe(spec.clone())');
+  const tunnel = start.indexOf('crate::vpn_engine::start(spec)');
+  assert.ok(probe > 0 && tunnel > probe, 'the TUN-free proof must run first');
+  assert.match(start, /if !probe\.running \|\| !probe\.listener \{/);
+  // The service builds a document with no TUN inbound for that proof.
+  assert.match(spec, /config::preflight_attestation_config\(&built\)/);
+  assert.match(config, /pub fn preflight_attestation_config\(/);
+  assert.match(config, /"inbounds": \[probe\]/);
+  assert.match(config, /"outboundTag": "proxy"/);
+  // A failed proof runs no privileged operation at all.
+  assert.match(start, /Маршруты Windows не менялись/);
+});
+
+test('the service starts the core only after the kill switch is armed', () => {
+  const start = engine.indexOf('pub fn start(');
+  const body = engine.slice(start, engine.indexOf('fn launch(', start));
+  assert.match(body, /if spec\.kill_switch \{/);
+  assert.match(body, /self\.protector\.set_endpoint\(Some\(prepared\.endpoint\.clone\(\)\)\)/);
+  const arm = body.indexOf('self.protector.arm()');
+  assert.ok(arm > 0, 'the switch is armed inside the start path');
+  assert.match(body, /self\.reset_after_failure\(\)/, 'a refused arm must abort the start');
 });
 
 test('an unproven traffic check keeps a running tunnel instead of failing the connect', () => {
-  const start = service.slice(service.indexOf('pub async fn vpn_start('), service.indexOf('pub async fn vpn_stop('));
-  assert.match(start, /if !proof\.traffic_confirmed\(\) \{/);
+  const start = connectPath();
   // A slow first HTTPS request over a fresh Wintun adapter is a warm-up, not a
-  // dead server. Unconfirmed traffic leaves the session unverified and running;
-  // the background health probe upgrades it.
+  // dead server: an inconclusive proof leaves the session running.
   assert.doesNotMatch(start, /Не удалось подтвердить подключение/);
   assert.doesNotMatch(start, /Сервер отвечает слишком медленно/);
   // Only definite breakage rolls the tunnel back.
-  assert.match(start, /if !matches!\(child\.try_wait\(\), Ok\(None\)\) \{/);
   assert.match(start, /if proof == TunnelProof::RoutingBypass \{/);
-  assert.match(start, /if routes\.definitely_missing\(\) \{/);
-  assert.match(start, /stop_failed_tun\(&mut child, &config_path\)\.await/);
-  assert.ok(
-    start.indexOf('if routes.definitely_missing() {') < start.indexOf('let active = ActiveTunnel {'),
-  );
-  // The Wintun adapter appears asynchronously, so the route verdict is polled
-  // until Windows has applied it instead of being read once after launch.
-  assert.match(start, /while routes\.definitely_missing\(\)/);
-  assert.match(
-    start,
-    /let handoff_deadline = tokio::time::Instant::now\(\) \+ Duration::from_millis\(2200\)/,
-  );
+  assert.match(start, /crate::vpn_engine::stop\(\)\.await\.ok\(\);/);
   assert.match(start, /let verified_ip = proof\.verified_ip\(\)/);
+  assert.match(start, /egress_verified: verified_ip\.is_some\(\)/);
   // Nothing on the connect path may hold the button for four seconds or more.
   assert.doesNotMatch(start, /Duration::from_secs\((?:[4-9]|\d{2,})\)/);
   assert.match(egress, /TrafficObservedUnverified/);
   assert.match(egress, /BaselineUnavailable/);
-  assert.match(start, /egress_verified: verified_ip\.is_some\(\)/);
-  assert.match(service, /cleanup_bymevpn_routes_after_exit/);
-  assert.match(tunHealth, /Remove-NetRoute/);
-  assert.doesNotMatch(tunHealth, /Remove-NetRoute\s+-InterfaceIndex\s+\$env/);
+});
+
+test('a refused start rolls routes and DNS back before it reports failure', () => {
+  const body = engine.slice(engine.indexOf('fn abort_start('), engine.indexOf('fn reset_after_failure('));
+  assert.match(body, /self\.release_core\(\)/);
+  assert.match(body, /netcheck::cleanup_adapter\(\)/);
+  assert.match(body, /Phase::Failed/);
+  const start = engine.indexOf('pub fn start(');
+  assert.match(
+    engine.slice(start, start + 4000),
+    /Err\(error\) => \{\n\s+self\.abort_start\(\);/,
+  );
 });
 
 test('missing transport proof is a failure, never a fabricated green status', () => {
@@ -67,7 +78,20 @@ test('missing transport proof is a failure, never a fabricated green status', ()
   assert.match(egress, /preflight_attempt\(client\.clone\(\), Duration::from_millis\(1200\)\)/);
   assert.match(egress, /let retry_budget = PREFLIGHT_BUDGET\s*\.saturating_sub\(started\.elapsed\(\)\)/);
   assert.match(egress, /probe_egress\(client\)\.await\.is_some\(\)/);
-  assert.match(tunHealth, /pub fn xray_failure_diagnosis/);
   assert.match(service, /verify_tunnel_path\(/);
   assert.match(service, /last_tunnel_proof: proof/);
+  // The service reports a failure with a reason the UI can show.
+  assert.match(read('service/src/tunnel/process.rs'), /Не удалось запустить VPN/);
+  assert.match(engine, /Windows не создала сетевой адаптер VPN/);
+  assert.match(engine, /Windows не применила маршруты VPN/);
+});
+
+test('the adapter, routes and DNS are verified by the service, not by text parsing', () => {
+  assert.match(netcheck, /adapter_state\(\)/);
+  assert.match(netcheck, /tunnel_owns_defaults/);
+  assert.match(netcheck, /dns_servers/);
+  // A start that never produced a usable adapter is a failure.
+  assert.match(engine, /let evidence = self\.wait_for_adapter\(ADAPTER_DEADLINE\)/);
+  assert.match(engine, /if !evidence\.usable\(\)/);
+  assert.match(engine, /if !evidence\.routes_v4/);
 });

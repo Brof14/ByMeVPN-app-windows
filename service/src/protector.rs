@@ -133,6 +133,23 @@ impl Protector {
             .and_then(|inner| inner.last_error.clone())
     }
 
+    /// The switch's failure as a structured problem, so the app can act on the
+    /// category instead of showing a sentence.
+    pub fn problem(&self) -> Option<crate::errors::Problem> {
+        let inner = self.inner.lock().ok()?;
+        if !matches!(inner.state, State::Failed | State::RecoveryRequired) {
+            return None;
+        }
+        let message = inner
+            .last_error
+            .clone()
+            .unwrap_or_else(|| crate::errors::Code::KillSwitchFailed.message().to_string());
+        Some(crate::errors::Problem::with_message(
+            crate::errors::Code::KillSwitchFailed,
+            message,
+        ))
+    }
+
     /// Remembers the endpoint the switch must keep reachable, and resolves it
     /// itself. An unresolvable endpoint is refused rather than guessed.
     pub fn set_endpoint(&self, endpoint: Option<Endpoint>) {

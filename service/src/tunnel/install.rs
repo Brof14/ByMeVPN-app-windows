@@ -31,12 +31,34 @@ pub fn install_engine(source: &Path) -> Result<usize, String> {
         return Err("В установочном наборе нет компонентов VPN.".to_string());
     }
     let directory = engine_dir();
-    integrity::harden_directory(&directory)?;
+    // Hardening is an access-control improvement, not a precondition for the
+    // files themselves: `icacls` returns a non-zero code for a directory that
+    // still contains a locked file from the previous version, and failing here
+    // used to abort the whole install, which then looked like "the service is
+    // not installed". The hashes below are what actually protect the engine.
+    if let Err(error) = integrity::harden_directory(&directory) {
+        crate::logging::record(
+            "service",
+            crate::logging::Level::Warn,
+            "engine-harden-failed",
+            &error,
+        );
+    }
     for (name, expected) in [(XRAY_FILE, XRAY_SHA256), (WINTUN_FILE, WINTUN_SHA256)] {
         integrity::publish_verified(&source.join(name), &directory, name, expected)?;
     }
+    // The logs live beside the engine and must be readable by the app through
+    // the service; creating the directory here means the very first start has
+    // somewhere to write instead of failing to open a log.
+    let _ = std::fs::create_dir_all(crate::logging::log_dir());
     integrity::verify_engine_dir(&directory)?;
     audit::line("engine published");
+    crate::logging::record(
+        "service",
+        crate::logging::Level::Info,
+        "engine-published",
+        "",
+    );
     Ok(2)
 }
 
@@ -53,12 +75,21 @@ pub fn remove_engine() {
     }
     let _ = std::fs::remove_file(directory.join("active-tunnel.json"));
     let _ = std::fs::remove_file(directory.join("preflight.json"));
+    let _ = std::fs::remove_file(directory.join("tunnel.log"));
     let _ = std::fs::remove_dir(&directory);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_log_directory_is_addressable_without_an_engine() {
+        // The path is derived from the service data directory, so it exists
+        // before any engine does; nothing in the tunnel may depend on the log
+        // file being openable.
+        assert!(crate::logging::log_dir().ends_with("logs"));
+    }
 
     #[test]
     fn a_missing_source_directory_is_refused() {

@@ -33,7 +33,7 @@ test('the watchdog never re-locks the engine it already holds', () => {
   // would deadlock a std Mutex and freeze the service, so the repair path uses
   // the lock-free body instead.
   assert.match(engine, /fn stop_owned\(/);
-  assert.match(engine, /pub fn stop\(&self\) -> Result<\(\), String> \{[\s\S]{0,400}self\.stop_owned\(\)/);
+  assert.match(engine, /pub fn stop\(&self\) -> Result<\(\), Failure> \{[\s\S]{0,400}self\.stop_owned\(\)/);
   const restart = engine.split('fn restart(')[1].split('fn shutdown(')[0];
   assert.doesNotMatch(restart, /self\.stop\(\)/);
   assert.match(restart, /self\.stop_owned\(\)/);

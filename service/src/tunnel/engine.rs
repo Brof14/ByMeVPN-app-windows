@@ -10,6 +10,13 @@
 //! starts, so there is no window in which traffic could leave outside the
 //! tunnel; and it is released **after** routes and DNS are restored, so there
 //! is no window in which the machine is left without internet.
+//!
+//! Failures are reported as [`Problem`]s with stable codes and the real stage
+//! that failed. A release in which every engine failure read "the VPN server
+//! did not start" made the difference between a bad server, a corrupt binary
+//! and a denied adapter invisible to both the user and support; the stage is
+//! now part of the answer, and the core's own exit code and last log lines are
+//! attached as a redacted detail.
 
 use std::fs::{File, OpenOptions};
 use std::net::TcpStream;
@@ -17,6 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::errors::{Code, Failure, Problem};
+use crate::logging;
 use crate::protector::Protector;
 use crate::protocol::{Endpoint, ProbeReport, TunnelReport, TunnelSpec};
 use crate::tunnel::integrity;
@@ -25,17 +34,27 @@ use crate::tunnel::process::ManagedChild;
 use crate::tunnel::spec::{self, Prepared};
 
 /// How long the adapter may take to appear after the core starts.
-const ADAPTER_DEADLINE: Duration = Duration::from_millis(2600);
+const ADAPTER_DEADLINE: Duration = Duration::from_millis(4000);
 /// How long a stopped adapter may take to disappear.
 const ADAPTER_RELEASE: Duration = Duration::from_millis(1500);
 /// How long the local test listener may take to open.
-const PROBE_DEADLINE: Duration = Duration::from_millis(900);
+///
+/// The previous value was 0.9 s, which is shorter than a cold start of a 16 MB
+/// core on a machine whose antivirus inspects every new executable. A probe
+/// that timed out was then reported as "the server did not start", so a healthy
+/// server became an error on slow machines. Four seconds still bounds the
+/// wait and is enough for a first start.
+const PROBE_DEADLINE: Duration = Duration::from_millis(4000);
 /// Restarts allowed inside one window before the tunnel is declared broken.
 const MAX_RESTARTS: u32 = 4;
 /// Length of that window.
 const RESTART_WINDOW: Duration = Duration::from_secs(600);
 /// Bounded wait for a killed core to exit.
 const STOP_TIMEOUT: Duration = Duration::from_secs(4);
+/// Engine log is rotated at this size; two rotations are kept.
+const ENGINE_LOG_BYTES: u64 = 512 * 1024;
+/// Bytes of the core's own output read back for a failure report.
+const ENGINE_TAIL_BYTES: usize = 8 * 1024;
 
 /// Lifecycle phase, as shown to the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +111,7 @@ struct Report {
     last_attempt: Option<Instant>,
     detail: String,
     last_error: Option<String>,
+    problem: Option<Problem>,
     adapter: AdapterState,
     routes_v4: bool,
     routes_v6: bool,
@@ -113,6 +133,7 @@ impl Default for Report {
             last_attempt: None,
             detail: Phase::Idle.detail().to_string(),
             last_error: None,
+            problem: None,
             adapter: AdapterState::default(),
             routes_v4: false,
             routes_v6: false,
@@ -152,10 +173,6 @@ impl Tunnel {
 
     fn preflight_path(&self) -> PathBuf {
         self.engine_dir.join("preflight.json")
-    }
-
-    fn log_path(&self) -> PathBuf {
-        self.engine_dir.join("tunnel.log")
     }
 
     /// Current phase, or `Failed` when the state is unreadable.
@@ -212,47 +229,59 @@ impl Tunnel {
                 .unwrap_or(0),
             restarts: report.restarts,
             kill_switch: report.kill_switch,
+            problem: report.problem.clone(),
             last_error: report.last_error.clone(),
         }
     }
 
     /// Runs the VPN core once without a TUN to prove the server works.
-    pub fn probe(&self, spec: &TunnelSpec) -> Result<ProbeReport, String> {
+    pub fn probe(&self, spec: &TunnelSpec) -> Result<ProbeReport, Failure> {
         let _guard = self
             .op
             .lock()
-            .map_err(|_| "Служба VPN занята. Повторите попытку.".to_string())?;
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
         if self.phase() == Phase::Connected {
-            return Err("Сначала отключите VPN.".to_string());
+            return Err(Problem::with_message(
+                Code::ServiceBusy,
+                "Сначала отключите VPN.",
+            ));
         }
-        integrity::verify_engine_dir(&self.engine_dir)?;
-        let prepared = spec::prepare(spec)?;
+        verify_engine(&self.engine_dir)?;
+        let prepared = spec::prepare(spec).map_err(config_failure)?;
         self.update(|report| {
             report.phase = Phase::Probing;
             report.detail = Phase::Probing.detail().to_string();
             report.last_error = None;
+            report.problem = None;
         });
         let outcome = self.run_probe(&prepared, spec.probe_port);
         self.update(|report| {
             report.phase = Phase::Idle;
             report.detail = Phase::Idle.detail().to_string();
-            report.last_error = outcome.as_ref().err().cloned();
+            report.last_error = outcome
+                .as_ref()
+                .err()
+                .map(|problem| problem.message.clone());
+            report.problem = outcome.as_ref().err().cloned();
         });
         outcome
     }
 
-    fn run_probe(&self, prepared: &Prepared, port: u16) -> Result<ProbeReport, String> {
+    fn run_probe(&self, prepared: &Prepared, port: u16) -> Result<ProbeReport, Failure> {
         let path = self.preflight_path();
-        write_private_json(&path, &prepared.preflight)?;
+        write_private_json(&path, &prepared.preflight)
+            .map_err(|_| Problem::new(Code::EngineConfigInvalid))?;
         let _cleanup = RemoveOnDrop(path.clone());
-        let log = open_log(&self.log_path())?;
+        let log = self.engine_log();
         let config_arg = path.to_string_lossy().to_string();
+        logging::record("engine", logging::Level::Info, "probe-start", "");
         let mut child = ManagedChild::spawn(
             &self.engine_dir.join(crate::tunnel::pins::XRAY_FILE),
             &["run", "-config", config_arg.as_str()],
             &self.engine_dir,
-            &log,
-        )?;
+            log.as_ref(),
+        )
+        .map_err(|_| Problem::new(Code::EngineStartFailed))?;
         let deadline = Instant::now() + PROBE_DEADLINE;
         let mut listener = false;
         while Instant::now() < deadline {
@@ -271,43 +300,74 @@ impl Tunnel {
             std::thread::sleep(Duration::from_millis(40));
         }
         let running = child.running();
+        let exit_code = if running { None } else { child.exit_code() };
         child.stop(STOP_TIMEOUT);
-        let detail = if !running {
-            "Сервер VPN не запустился.".to_string()
-        } else if !listener {
-            "Сервер VPN не открыл локальный порт проверки.".to_string()
-        } else {
-            "Сервер VPN доступен.".to_string()
-        };
-        crate::audit::line(&format!(
-            "tunnel probe: running={running} listener={listener}"
-        ));
-        if !running || !listener {
-            return Err(detail);
+        logging::record_code(
+            "engine",
+            if running && listener {
+                logging::Level::Info
+            } else {
+                logging::Level::Warn
+            },
+            "probe-finished",
+            if listener { "PROBE_OK" } else { "PROBE_FAILED" },
+            &format!(
+                "running={running} listener={listener} exit={}",
+                exit_code
+                    .map(|code| code.to_string())
+                    .unwrap_or_else(|| "-".to_string())
+            ),
+        );
+        if running && listener {
+            return Ok(ProbeReport {
+                listener,
+                running,
+                detail: "Сервер VPN доступен.".to_string(),
+                exit_code,
+                problem: None,
+            });
         }
-        Ok(ProbeReport {
-            listener,
-            running,
-            detail,
-        })
+        let problem = if running {
+            // The core is alive but never opened its listener: it is stuck on
+            // configuration or on name resolution, not "not started".
+            Problem::with_detail(
+                Code::EngineProbeTimeout,
+                self.engine_tail()
+                    .unwrap_or_else(|| "the core did not open its test listener".to_string()),
+            )
+        } else {
+            self.classify_exit(exit_code)
+        };
+        logging::record_code(
+            "engine",
+            logging::Level::Error,
+            "probe-failed",
+            &problem.code,
+            problem.detail.as_deref().unwrap_or(""),
+        );
+        Err(problem)
     }
 
     /// Builds, starts and verifies the tunnel.
-    pub fn start(&self, spec: &TunnelSpec) -> Result<TunnelReport, String> {
+    pub fn start(&self, spec: &TunnelSpec) -> Result<TunnelReport, Failure> {
         let _guard = self
             .op
             .lock()
-            .map_err(|_| "Служба VPN занята. Повторите попытку.".to_string())?;
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
         if self.phase() == Phase::Connected {
-            return Err("VPN уже подключён.".to_string());
+            return Err(Problem::with_message(
+                Code::ServiceBusy,
+                "VPN уже подключён.",
+            ));
         }
-        integrity::verify_engine_dir(&self.engine_dir)?;
-        let prepared = Arc::new(spec::prepare(spec)?);
+        verify_engine(&self.engine_dir)?;
+        let prepared = Arc::new(spec::prepare(spec).map_err(config_failure)?);
 
         self.update(|report| {
             report.phase = Phase::Starting;
             report.detail = Phase::Starting.detail().to_string();
             report.last_error = None;
+            report.problem = None;
             report.endpoint = Some(prepared.endpoint.clone());
             report.kill_switch = spec.kill_switch;
             report.restarts = 0;
@@ -322,39 +382,48 @@ impl Tunnel {
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));
             if let Err(error) = self.protector.arm() {
                 self.reset_after_failure();
-                return Err(error);
+                let problem = Problem::with_message(Code::KillSwitchFailed, error);
+                self.update(|report| {
+                    report.phase = Phase::Failed;
+                    report.detail = Phase::Failed.detail().to_string();
+                    report.last_error = Some(problem.message.clone());
+                    report.problem = Some(problem.clone());
+                });
+                return Err(problem);
             }
         }
 
         match self.launch(&prepared) {
             Ok(()) => Ok(self.report()),
             Err(error) => {
-                self.abort_start();
+                self.abort_start(&error);
                 Err(error)
             }
         }
     }
 
     /// Starts the core and waits for the adapter and its routes.
-    fn launch(&self, prepared: &Prepared) -> Result<(), String> {
+    fn launch(&self, prepared: &Prepared) -> Result<(), Failure> {
         let path = self.config_path();
-        write_private_json(&path, &prepared.config)?;
-        let log = open_log(&self.log_path())?;
+        write_private_json(&path, &prepared.config)
+            .map_err(|_| Problem::new(Code::EngineConfigInvalid))?;
+        let log = self.engine_log();
         self.update(|report| {
             report.phase = Phase::Verifying;
             report.detail = Phase::Verifying.detail().to_string();
         });
         let config_arg = path.to_string_lossy().to_string();
+        logging::record("engine", logging::Level::Info, "core-start", "запуск ядра");
         let child = match ManagedChild::spawn(
             &self.engine_dir.join(crate::tunnel::pins::XRAY_FILE),
             &["run", "-config", config_arg.as_str()],
             &self.engine_dir,
-            &log,
+            log.as_ref(),
         ) {
             Ok(child) => child,
-            Err(error) => {
+            Err(_) => {
                 let _ = std::fs::remove_file(&path);
-                return Err(error);
+                return Err(Problem::new(Code::EngineStartFailed));
             }
         };
         self.update(|report| {
@@ -362,10 +431,24 @@ impl Tunnel {
         });
         let evidence = self.wait_for_adapter(ADAPTER_DEADLINE);
         if !evidence.usable() {
-            return Err("Windows не создала сетевой адаптер VPN.".to_string());
+            // The core's own state decides the message: a core that died must
+            // never be reported as a Windows adapter problem.
+            if self.core_finished() {
+                let exit_code = self.report.lock().ok().and_then(|mut report| {
+                    report.child.as_mut().and_then(|child| child.exit_code())
+                });
+                return Err(self.classify_exit(exit_code));
+            }
+            return Err(Problem::with_detail(
+                Code::TunInitializationFailed,
+                self.engine_tail().unwrap_or_default(),
+            ));
         }
         if !evidence.routes_v4 {
-            return Err("Windows не применила маршруты VPN.".to_string());
+            return Err(Problem::with_detail(
+                Code::RouteConfigurationFailed,
+                "default route missing",
+            ));
         }
         self.update(|report| {
             report.adapter = evidence.adapter;
@@ -377,11 +460,17 @@ impl Tunnel {
             report.started = Some(Instant::now());
             report.failures = 0;
             report.last_error = None;
+            report.problem = None;
         });
-        crate::audit::line(&format!(
-            "tunnel connected: v4={} v6={} leak={}",
-            evidence.routes_v4, evidence.routes_v6, evidence.ipv6_leak
-        ));
+        logging::record(
+            "engine",
+            logging::Level::Info,
+            "tunnel-connected",
+            &format!(
+                "v4={} v6={} leak={}",
+                evidence.routes_v4, evidence.routes_v6, evidence.ipv6_leak
+            ),
+        );
         Ok(())
     }
 
@@ -411,18 +500,18 @@ impl Tunnel {
     }
 
     /// Stops the tunnel and returns the machine to normal networking.
-    pub fn stop(&self) -> Result<(), String> {
+    pub fn stop(&self) -> Result<(), Failure> {
         let _guard = self
             .op
             .lock()
-            .map_err(|_| "Служба VPN занята. Повторите попытку.".to_string())?;
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
         self.stop_owned()
     }
 
     /// The stop path itself. It must never take `op`: the watchdog calls it
     /// while it already holds the operation lock, and `std::sync::Mutex` is not
     /// reentrant, so taking it twice would deadlock the service.
-    fn stop_owned(&self) -> Result<(), String> {
+    fn stop_owned(&self) -> Result<(), Failure> {
         let phase = self.report.lock().map(|r| r.phase).unwrap_or(Phase::Idle);
         if phase == Phase::Idle {
             return Ok(());
@@ -433,15 +522,22 @@ impl Tunnel {
         });
         self.release_core();
         let removed = netcheck::cleanup_adapter();
-        crate::audit::line(&format!(
-            "tunnel stop: routes={} dns_ok={}",
-            removed.0, removed.1
-        ));
+        logging::record(
+            "engine",
+            logging::Level::Info,
+            "tunnel-stop",
+            &format!("routes={} dns_ok={}", removed.0, removed.1),
+        );
         let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
         if !gone {
             // A leftover Wintun adapter without routes is harmless and is
             // reused by the next start, but the user is told about it.
-            crate::audit::line("tunnel stop: adapter still present");
+            logging::record(
+                "engine",
+                logging::Level::Warn,
+                "adapter-left-behind",
+                "адаптер не исчез",
+            );
         }
         self.update(|report| {
             report.adapter = AdapterState::default();
@@ -456,12 +552,14 @@ impl Tunnel {
         let was_armed = self.report.lock().map(|r| r.kill_switch).unwrap_or(false);
         if was_armed {
             if let Err(error) = self.protector.disarm() {
+                let problem = Problem::with_message(Code::KillSwitchFailed, error);
                 self.update(|report| {
                     report.phase = Phase::Failed;
                     report.detail = "Защита сети не отключилась.".to_string();
-                    report.last_error = Some(error.clone());
+                    report.last_error = Some(problem.message.clone());
+                    report.problem = Some(problem.clone());
                 });
-                return Err(error);
+                return Err(problem);
             }
         }
         self.update(|report| {
@@ -469,6 +567,7 @@ impl Tunnel {
             report.detail = Phase::Idle.detail().to_string();
             report.kill_switch = false;
             report.last_error = None;
+            report.problem = None;
             report.failures = 0;
         });
         Ok(())
@@ -491,13 +590,15 @@ impl Tunnel {
     }
 
     /// Rolls the machine back to a usable state after a failed start.
-    fn abort_start(&self) {
+    fn abort_start(&self, problem: &Problem) {
         self.release_core();
         let _ = netcheck::cleanup_adapter();
         self.reset_after_failure();
         self.update(|report| {
             report.phase = Phase::Failed;
-            report.detail = "VPN не запустился.".to_string();
+            report.detail = problem.message.clone();
+            report.last_error = Some(problem.message.clone());
+            report.problem = Some(problem.clone());
             report.started = None;
         });
     }
@@ -572,13 +673,20 @@ impl Tunnel {
             Err(_) => return,
         };
         if failures > MAX_RESTARTS || attempts >= MAX_RESTARTS {
-            crate::audit::line("tunnel: restart budget exhausted");
+            logging::record(
+                "engine",
+                logging::Level::Error,
+                "restart-budget-exhausted",
+                "",
+            );
             // Called with `op` already held by the watchdog.
             let _ = self.stop_owned();
+            let problem = Problem::new(Code::EngineExitedEarly);
             self.update(|report| {
                 report.phase = Phase::Failed;
                 report.detail = "VPN остановился и не восстановился.".to_string();
-                report.last_error = Some("Соединение прервалось. Подключитесь снова.".to_string());
+                report.last_error = Some(problem.message.clone());
+                report.problem = Some(problem);
             });
             return;
         }
@@ -606,20 +714,32 @@ impl Tunnel {
             report.last_attempt = Some(Instant::now());
             report.adapter = evidence.adapter.clone();
         });
-        crate::audit::line(&format!(
-            "tunnel repair: attempt={} adapter={} routes={}",
-            failures, evidence.adapter.present, evidence.routes_v4
-        ));
+        logging::record(
+            "engine",
+            logging::Level::Warn,
+            "tunnel-repair",
+            &format!(
+                "attempt={} adapter={} routes={}",
+                failures, evidence.adapter.present, evidence.routes_v4
+            ),
+        );
         self.release_core();
         let _ = netcheck::cleanup_adapter();
-        if let Err(error) = self.launch(&prepared) {
-            crate::audit::line(&format!("tunnel repair failed: {error}"));
+        if let Err(problem) = self.launch(&prepared) {
+            logging::record_code(
+                "engine",
+                logging::Level::Error,
+                "repair-failed",
+                &problem.code,
+                problem.detail.as_deref().unwrap_or(""),
+            );
             self.release_core();
             let _ = netcheck::cleanup_adapter();
             self.update(|report| {
                 report.phase = Phase::Failed;
                 report.detail = "Восстановление VPN не удалось.".to_string();
-                report.last_error = Some(error);
+                report.last_error = Some(problem.message.clone());
+                report.problem = Some(problem);
             });
             return;
         }
@@ -633,6 +753,117 @@ impl Tunnel {
         let _ = self.stop();
         self.release_core();
     }
+
+    /// Opens the core's own log for appending.
+    ///
+    /// A log that cannot be opened is **not** a tunnel failure: the core runs
+    /// with its output discarded and the reason is recorded in the service log.
+    /// The previous release returned a user-visible error from here, so a
+    /// denied file handle stopped the VPN itself.
+    fn engine_log(&self) -> Option<File> {
+        let directory = logging::log_dir();
+        if std::fs::create_dir_all(&directory).is_err() {
+            logging::record(
+                "engine",
+                logging::Level::Warn,
+                "engine-log-unavailable",
+                "папка журналов недоступна",
+            );
+            return None;
+        }
+        let path = directory.join("tunnel.log");
+        if std::fs::metadata(&path)
+            .map(|meta| meta.len() >= ENGINE_LOG_BYTES)
+            .unwrap_or(false)
+        {
+            let _ = std::fs::remove_file(directory.join("tunnel.log.2"));
+            let _ = std::fs::rename(
+                directory.join("tunnel.log.1"),
+                directory.join("tunnel.log.2"),
+            );
+            let _ = std::fs::rename(&path, directory.join("tunnel.log.1"));
+        }
+        match OpenOptions::new().create(true).append(true).open(&path) {
+            Ok(file) => Some(file),
+            Err(error) => {
+                logging::record(
+                    "engine",
+                    logging::Level::Warn,
+                    "engine-log-unavailable",
+                    &format!("{:?}", error.kind()),
+                );
+                None
+            }
+        }
+    }
+
+    /// Last lines the core wrote about itself, redacted and bounded.
+    fn engine_tail(&self) -> Option<String> {
+        let path = logging::log_dir().join("tunnel.log");
+        let bytes = std::fs::read(&path).ok()?;
+        let start = bytes.len().saturating_sub(ENGINE_TAIL_BYTES);
+        let text = String::from_utf8_lossy(&bytes[start..]).to_string();
+        let text = text.trim();
+        (!text.is_empty()).then(|| logging::redact(text))
+    }
+
+    /// Turns an exited core into the most specific code the evidence supports.
+    fn classify_exit(&self, exit_code: Option<i32>) -> Problem {
+        let tail = self.engine_tail().unwrap_or_default();
+        let lower = tail.to_ascii_lowercase();
+        let detail = format!(
+            "exit={} tail={}",
+            exit_code
+                .map(|code| code.to_string())
+                .unwrap_or_else(|| "-".into()),
+            tail.lines().rev().take(3).collect::<Vec<_>>().join(" | ")
+        );
+        let code = if lower.contains("address already in use")
+            || lower.contains("bind:")
+            || lower.contains("failed to listen")
+        {
+            Code::EngineStartFailed
+        } else if lower.contains("failed to parse")
+            || lower.contains("infra/conf")
+            || lower.contains("unknown field")
+            || lower.contains("invalid")
+        {
+            Code::EngineConfigInvalid
+        } else if lower.contains("connection refused")
+            || lower.contains("no such host")
+            || lower.contains("i/o timeout")
+            || lower.contains("failed to dial")
+            || lower.contains("context deadline")
+            || lower.contains("tls handshake")
+        {
+            Code::EndpointUnreachable
+        } else {
+            Code::EngineExitedEarly
+        };
+        Problem::with_detail(code, detail)
+    }
+}
+
+/// Maps a configuration-builder sentence to the stable configuration code while
+/// keeping the builder's precise, user-actionable wording.
+fn config_failure(message: String) -> Failure {
+    let message = if message.trim().is_empty() {
+        Code::EngineConfigInvalid.message().to_string()
+    } else {
+        message
+    };
+    Problem::with_message(Code::EngineConfigInvalid, message)
+}
+
+fn verify_engine(directory: &Path) -> Result<(), Failure> {
+    integrity::verify_engine_dir(directory).map_err(|message| {
+        let code = if message.contains("не установлен") {
+            Code::EngineMissing
+        } else {
+            Code::EngineIntegrityFailed
+        };
+        Problem::with_message(code, message)
+    })
 }
 
 #[cfg(test)]
@@ -669,6 +900,20 @@ mod tests {
         assert!(!report.routes_v6);
         assert!(report.endpoint.is_none());
     }
+
+    #[test]
+    fn a_builder_sentence_keeps_its_wording_but_gains_a_code() {
+        let failure = config_failure("Сервер вернул некорректный порт VPN.".to_string());
+        assert_eq!(failure.code, "ENGINE_CONFIG_INVALID");
+        assert_eq!(failure.message, "Сервер вернул некорректный порт VPN.");
+        assert!(!failure.hint.is_empty());
+    }
+
+    #[test]
+    fn an_empty_builder_sentence_falls_back_to_the_code_message() {
+        let failure = config_failure("   ".to_string());
+        assert_eq!(failure.message, Code::EngineConfigInvalid.message());
+    }
 }
 
 #[derive(Clone)]
@@ -697,26 +942,15 @@ fn wait_until(budget: Duration, mut condition: impl FnMut() -> bool) -> bool {
 }
 
 /// Writes a configuration file that only the service can read.
-fn write_private_json(path: &Path, value: &serde_json::Value) -> Result<(), String> {
+fn write_private_json(path: &Path, value: &serde_json::Value) -> Result<(), std::io::Error> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|_| "Не удалось подготовить папку VPN.".to_string())?;
+        std::fs::create_dir_all(parent)?;
     }
-    let bytes = serde_json::to_vec(value).map_err(|_| "Не удалось подготовить VPN.".to_string())?;
+    let bytes = serde_json::to_vec(value).map_err(std::io::Error::other)?;
     let staging = path.with_extension("json.new");
-    std::fs::write(&staging, bytes)
-        .map_err(|_| "Не удалось сохранить настройки VPN.".to_string())?;
+    std::fs::write(&staging, bytes)?;
     let _ = std::fs::remove_file(path);
-    std::fs::rename(&staging, path).map_err(|_| "Не удалось сохранить настройки VPN.".to_string())
-}
-
-fn open_log(path: &Path) -> Result<File, String> {
-    OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(true)
-        .open(path)
-        .map_err(|_| "Не удалось открыть журнал VPN.".to_string())
+    std::fs::rename(&staging, path)
 }
 
 struct RemoveOnDrop(PathBuf);

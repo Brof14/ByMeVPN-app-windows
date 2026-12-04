@@ -9,6 +9,7 @@ const spec = read('service/src/tunnel/spec.rs');
 const config = read('service/src/tunnel/config.rs');
 const egress = read('src-tauri/src/egress.rs');
 const netcheck = read('service/src/tunnel/netcheck.rs');
+const errors = read('service/src/errors.rs');
 
 const connectPath = () =>
   service.slice(
@@ -66,7 +67,7 @@ test('a refused start rolls routes and DNS back before it reports failure', () =
   const start = engine.indexOf('pub fn start(');
   assert.match(
     engine.slice(start, start + 4000),
-    /Err\(error\) => \{\s+self\.abort_start\(\);/,
+    /Err\(error\) => \{\s*self\.abort_start/,
   );
 });
 
@@ -82,8 +83,8 @@ test('missing transport proof is a failure, never a fabricated green status', ()
   assert.match(service, /last_tunnel_proof: proof/);
   // The service reports a failure with a reason the UI can show.
   assert.match(read('service/src/tunnel/process.rs'), /Не удалось запустить VPN/);
-  assert.match(engine, /Windows не создала сетевой адаптер VPN/);
-  assert.match(engine, /Windows не применила маршруты VPN/);
+  assert.match(errors, /Windows не создала сетевой адаптер VPN/);
+  assert.match(errors, /Windows не применила маршруты VPN/);
 });
 
 test('the adapter, routes and DNS are verified by the service, not by text parsing', () => {

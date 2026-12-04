@@ -109,7 +109,7 @@ jobs:
       - name: Upgrade from the previous release
         shell: pwsh
         env:
-          BYMEVPN_BASELINE_VERSION: v1.2.40
+          BYMEVPN_BASELINE_VERSION: v1.2.42
           BYMEVPN_UPGRADE_REPORT: ${{ github.workspace }}\update-upgrade-report.json
         run: ./scripts/update-upgrade-smoke.ps1
 

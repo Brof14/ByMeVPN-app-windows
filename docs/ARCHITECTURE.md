@@ -68,23 +68,37 @@ Design rationale and the physical acceptance checklist:
 ## Trust boundaries
 
 - WebView → Rust commands: allowlisted commands with typed arguments.
-- Rust → Xray: generated configuration only; no frontend-supplied config.
-- Rust → service: one local pipe, typed commands only, pinned client image,
-  SID and replay checks on the service side. A compromised client cannot turn
-  the pipe into an elevation primitive.
-- Rust → Windows: read-only inspection PowerShell for routes/DNS, plus cleanup
-  scoped to the `ByMeVPN` adapter. No arbitrary shell or PowerShell from the
-  WebView.
+- Rust (service) → Xray: the configuration is built inside the service from
+  the typed tunnel description; no client-supplied document reaches the core.
+- Rust (app) → service: one local pipe, typed commands only, pinned client
+  image, SID and replay checks on the service side. A compromised client cannot
+  turn the pipe into an elevation primitive.
+- Rust (service) → Windows: the service creates and removes the TUN adapter
+  through the verified core, arms the WFP kill switch, and reads adapter, route
+  and DNS state through the IP Helper API. No shell or PowerShell from the
+  WebView, and no elevated process in the app.
 - Rust → backend: HTTPS with Rustls, JWT in memory/Credential Manager, account
   generation checks around every protected retry.
 - Rust → updates: GitHub HTTPS release API, host allowlist, SHA-256.
 
 ## Elevation
 
-The client manifest still requests `requireAdministrator` because tunnel
-creation is still client-owned. The service and kill switch are in place, but
-the manifest must not be removed until the Wintun adapter, Xray process and
-route/DNS handoff move into the service and pass the Windows integration job.
+The desktop manifest requests `asInvoker`. Every privileged operation lives in
+`ByMeVPNService.exe`, which the installer registers once:
+
+| Layer | Owner | Privilege |
+|---|---|---|
+| Window, account, catalogue, settings | `ByMeVPN.exe` | standard user |
+| Core process, TUN adapter, routes, DNS | `ByMeVPNService.exe` | LocalSystem |
+| WFP kill switch | `ByMeVPNService.exe` | LocalSystem |
+| Engine binaries | `%ProgramData%\ByMeVPN\engine` | writable by SYSTEM/administrators only |
+
+The app cannot create an adapter, change a route, write DNS, start the core or
+touch WFP: it sends a `TunnelSpec` (the backend session plus the user's own
+options) and receives the service's measured status. `service/src/tunnel/`
+holds the engine (config, launch, supervision, integrity, network inspection),
+`service/src/protector.rs` the kill switch, `service/src/runtime.rs` the command
+dispatcher, and `src-tauri/src/vpn_engine.rs` the client side of the pipe.
 
 ## Known structural debt
 

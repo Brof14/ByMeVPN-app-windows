@@ -79,10 +79,21 @@ jobs:
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
       - name: Run Unit Tests
-        shell: powershell
+        shell: pwsh
+        run: cargo test --release --manifest-path src-tauri/Cargo.toml
+
+      - name: The desktop manifest never asks for administrator rights
+        shell: pwsh
         run: |
-          $env:BYMEVPN_NO_ADMIN_MANIFEST = "1"
-          cargo test --release --manifest-path src-tauri/Cargo.toml
+          $exe = './target/release/ByMeVPN.exe'
+          if (-not (Test-Path $exe)) { $exe = './src-tauri/target/release/ByMeVPN.exe' }
+          if (-not (Test-Path $exe)) { throw 'the desktop executable was not built' }
+          # The requested execution level lives in the embedded manifest as
+          # plain text, so the built binary can be inspected without mt.exe.
+          $text = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
+          if ($text -match 'requireAdministrator') { throw 'the desktop app still requests elevation' }
+          if ($text -notmatch 'asInvoker') { throw 'the desktop app must run as a standard user' }
+          Write-Host 'The desktop app starts without elevation.'
 
   service:
     name: Windows service, IPC and WFP integration
@@ -95,6 +106,9 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: service
+      - name: Setup and verify tunnel runtime (Xray & Wintun)
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/setup-runtime.ps1
       - name: Check Rust formatting
         run: cargo fmt --all --manifest-path service/Cargo.toml -- --check
       - name: Unit tests for protocol, state machine and filter plan
@@ -108,13 +122,33 @@ jobs:
         shell: pwsh
         run: |
           $svc = (Resolve-Path ./service/target/release/ByMeVPNService.exe).Path
-          & $svc --install --client $svc
+          $engine = (Resolve-Path ./vendor/runtime/windows-x64).Path
+          & $svc --install --client $svc --engine $engine
           if ($LASTEXITCODE -ne 0) { throw 'service install failed' }
           Start-Sleep -Seconds 3
           & $svc --status
           if ($LASTEXITCODE -ne 0) { throw 'status over the pipe failed' }
           & $svc --ipc-selftest
           if ($LASTEXITCODE -ne 0) { throw 'the piped kill switch test failed' }
+      - name: The engine is published, verified and a modified copy is refused
+        shell: pwsh
+        run: |
+          $svc = (Resolve-Path ./service/target/release/ByMeVPNService.exe).Path
+          & $svc --tunnel-selftest
+          if ($LASTEXITCODE -ne 0) { throw 'the tunnel engine self test failed' }
+          $engine = Join-Path $env:ProgramData 'ByMeVPN\engine'
+          foreach ($name in @('xray.exe', 'wintun.dll')) {
+            $published = Join-Path $engine $name
+            if (-not (Test-Path $published)) { throw "$name was not published into the service directory" }
+            $hash = (Get-FileHash -LiteralPath $published -Algorithm SHA256).Hash.ToLower()
+            $source = Join-Path (Resolve-Path ./vendor/runtime/windows-x64).Path $name
+            if ($hash -ne (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLower()) {
+              throw "$name differs from the verified bundle"
+            }
+          }
+          $acl = (Get-Acl $engine).Access | Where-Object { $_.IdentityReference -match 'Users' }
+          if (-not $acl) { throw 'the engine directory has no explicit user entry' }
+          Write-Host 'The engine is published, hash-identical and access-restricted.'
       - name: A different executable must be refused
         shell: pwsh
         run: |

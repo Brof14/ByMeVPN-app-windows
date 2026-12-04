@@ -15,14 +15,19 @@ test('Tauri bundles the entire VPN runtime at its canonical installed location',
   assert.deepEqual(config.bundle.targets, ['nsis']);
 });
 
-test('Rust loader prioritizes packaged resources and recognizes pre-fix Tauri layout', () => {
-  const code = read('src-tauri/src/service.rs');
-  assert.match(code, /resource_dir\(\)/);
-  assert.match(code, /bundled_runtime_candidates\(&resources\)/);
-  assert.match(code, /resource_root\.join\("vendor\/runtime\/windows-x64"\)/);
-  assert.match(code, /resource_root\.join\("_up_\/vendor\/runtime\/windows-x64"\)/);
-  assert.match(code, /verify_runtime\(&directory\)/);
-  assert.doesNotMatch(code, /if\s+dir\.exists\(\)\s*&&\s*dir\.join\("xray\.exe"\)\.exists\(\)/);
+test('the service publishes the bundled engine into its own protected directory', () => {
+  const installer = read('service/src/tunnel/install.rs');
+  const hooks = read('src-tauri/windows/installer-hooks.nsh');
+  const host = read('service/src/host.rs');
+  // The installer names the bundled runtime; the service verifies the hashes
+  // and republishes the files where only SYSTEM and administrators may write.
+  assert.match(hooks, /--engine "\$INSTDIR\\vendor\\runtime\\windows-x64"/);
+  assert.match(installer, /pub fn engine_dir/);
+  assert.match(installer, /integrity::verify_engine_dir/);
+  assert.match(installer, /harden_directory/);
+  assert.match(host, /install_engine/);
+  // The client itself no longer looks for an Xray executable at all.
+  assert.doesNotMatch(read('src-tauri/src/service.rs'), /xray\.exe/);
 });
 
 test('NSIS installer smoke test checks installed runtime and uninstall', () => {

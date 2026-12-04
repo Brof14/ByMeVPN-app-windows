@@ -30,13 +30,15 @@ test('external IP probe outage is not a proven leak', () => {
   assert.match(probes, /pub fn traffic_confirmed\(/);
   assert.match(rust, /verify_tunnel_path\(/);
   assert.match(rust, /active\.egress_verified = path_ready && result\.verified_ip\(\)\.is_some\(\)/);
-  assert.match(rust, /if !proof\.traffic_confirmed\(\) \{/);
-  assert.match(rust, /if routes\.definitely_missing\(\) \{/);
-  assert.match(rust, /stop_failed_tun\(&mut child, &config_path\)\.await/);
-  assert.match(rust, /let _ = active\.child\.kill\(\)/);
+  // An inconclusive proof never fails a running tunnel; only a confirmed
+  // routing bypass does.
+  assert.match(rust, /if proof == TunnelProof::RoutingBypass \{/);
+  // A confirmed bypass stops the engine and returns the machine to normal
+  // networking; the service does the cleanup.
+  assert.match(rust, /crate::vpn_engine::stop\(\)\.await\.ok\(\);/);
   assert.match(rust, /async fn stop_tunnel_and_restore_network\(/);
   assert.match(rust, /\.manually_stopped\(\);/);
-  assert.match(main, /cleanup_bymevpn_routes_after_exit_sync\(\)/);
+  assert.match(main, /network_recover_blocking\(\)/);
 });
 
 test('VPN UI only claims protection when native egress verification passed', () => {
@@ -97,9 +99,9 @@ test('native Google token failures report OAuth codes without echoing upstream d
 });
 
 test('VPN startup is bounded, logs native TUN failures, and avoids an eager extra ping', () => {
-  assert.match(rust, /add_attestation_http_inbound\(/);
+  assert.match(read('service/src/tunnel/spec.rs'), /add_attestation_http_inbound\(/);
   assert.match(rust, /verify_tunnel_path\(baseline_ip, probe_port, &probe_password\)/);
-  assert.match(rust, /xray_startup\.log/);
+  assert.match(read('service/src/tunnel/engine.rs'), /tunnel\.log/);
   assert.match(rust, /cached_ping_ms/);
   const status = rust.split('pub async fn vpn_status(')[1].split('pub async fn auto_reconnect_if_due')[0];
   assert.doesNotMatch(status, /measure_real_ping\(/);

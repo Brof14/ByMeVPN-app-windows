@@ -13,15 +13,37 @@ const server = read('service/src/ipc/server.rs');
 const peer = read('service/src/ipc/peer.rs');
 const pipe = read('service/src/ipc/pipe.rs');
 const host = read('service/src/host.rs');
+const engine = read('service/src/tunnel/engine.rs');
+const spec = read('service/src/tunnel/spec.rs');
+const process = read('service/src/tunnel/process.rs');
+const integrity = read('service/src/tunnel/integrity.rs');
+const netcheck = read('service/src/tunnel/netcheck.rs');
+const config = read('service/src/tunnel/config.rs');
+const protector = read('service/src/protector.rs');
 const manifest = read('src-tauri/tauri.conf.json');
 const hooks = read('src-tauri/windows/installer-hooks.nsh');
 const build = read('src-tauri/build.rs');
+const clientService = read('src-tauri/src/service.rs');
+const desktop = read('src-tauri/src/vpn_engine.rs');
 const app = read('ui/app.js');
+
+test('the watchdog never re-locks the engine it already holds', () => {
+  const engine = read('service/src/tunnel/engine.rs');
+  // `health_tick` holds the operation lock while it repairs; a nested `stop()`
+  // would deadlock a std Mutex and freeze the service, so the repair path uses
+  // the lock-free body instead.
+  assert.match(engine, /fn stop_owned\(/);
+  assert.match(engine, /pub fn stop\(&self\) -> Result<\(\), String> \{[\s\S]{0,400}self\.stop_owned\(\)/);
+  const restart = engine.split('fn restart(')[1].split('fn shutdown(')[0];
+  assert.doesNotMatch(restart, /self\.stop\(\)/);
+  assert.match(restart, /self\.stop_owned\(\)/);
+});
 
 test('the service command set is closed: no path, program or shell argument', () => {
   const enumBody = protocol.split('pub enum Command {')[1].split('\n}')[0];
   assert.match(enumBody, /KillSwitchSet \{ enabled: bool \}/);
   assert.match(enumBody, /EndpointSet \{ host: String, port: u16 \}/);
+  assert.match(enumBody, /TunnelStart \{ tunnel: TunnelSpec \}/);
   // A command that could carry an executable or a command line would turn the
   // pipe into an elevation primitive.
   for (const forbidden of ['path', 'exe', 'argv', 'args', 'command_line', 'shell', 'script']) {
@@ -30,12 +52,26 @@ test('the service command set is closed: no path, program or shell argument', ()
   assert.match(protocol, /#\[serde\(deny_unknown_fields, tag = "command"\)\]/);
 });
 
-test('endpoint arguments cannot smuggle a path or a shell line', () => {
-  assert.match(protocol, /host\.contains\("\.\."\)/);
-  assert.match(protocol, /starts_with\('-'\)/);
-  assert.match(protocol, /labels < 2/);
-  assert.match(protocol, /!host\.is_ascii\(\)/);
-  assert.match(protocol, /':', ';', '&'/);
+test('the tunnel description carries a session, never a configuration', () => {
+  const specBody = protocol.split('pub struct TunnelSpec {')[1].split('\n}')[0];
+  assert.match(specBody, /pub session: serde_json::Value/);
+  assert.match(specBody, /pub probe_password: String/);
+  assert.match(specBody, /pub kill_switch: bool/);
+  // The client cannot name an adapter, a route, a DNS server or a binary.
+  assert.doesNotMatch(specBody, /adapter/);
+  assert.doesNotMatch(specBody, /route/);
+  assert.doesNotMatch(specBody, /dns_server/);
+  // It is the service that builds the document from the pinned builder.
+  assert.match(spec, /build_tun_config_split\(/);
+  assert.match(spec, /enforce_invariants/);
+});
+
+test('the generated document is checked against fixed invariants', () => {
+  assert.match(config, /pub fn enforce_invariants/);
+  assert.match(config, /pub const ADAPTER_NAME: &str = "ByMeVPN"/);
+  for (const invariant of ['autoSystemRoutingTable', 'autoSystemWfpBlockLeak', '127.0.0.1']) {
+    assert.match(config, new RegExp(invariant));
+  }
 });
 
 test('protection is claimed only after the kernel filter set was verified', () => {
@@ -45,6 +81,17 @@ test('protection is claimed only after the kernel filter set was verified', () =
   // A failed arm blocks but never reports protection.
   assert.match(state, /\(Arming, PlanFailed\) => Failed/);
   assert.match(state, /\(Recovering, PlanStuck\) => RecoveryRequired/);
+});
+
+test('the kill switch is armed before traffic and released after cleanup', () => {
+  const startIndex = engine.indexOf('pub fn start(');
+  const armIndex = engine.indexOf('self.protector.arm()', startIndex);
+  const launchIndex = engine.indexOf('self.launch(&prepared)', startIndex);
+  assert.ok(armIndex > 0 && launchIndex > armIndex, 'arm must come before the core starts');
+  const stopIndex = engine.indexOf('pub fn stop(');
+  const cleanupIndex = engine.indexOf('netcheck::cleanup_adapter()', stopIndex);
+  const disarmIndex = engine.indexOf('self.protector.disarm()', stopIndex);
+  assert.ok(cleanupIndex > 0 && disarmIndex > cleanupIndex, 'disarm must come after cleanup');
 });
 
 test('the kill switch covers both families and DNS bypass', () => {
@@ -73,6 +120,43 @@ test('WFP objects are project-owned and installed transactionally', () => {
   assert.doesNotMatch(wfp, /NetFw/);
 });
 
+test('a service restart clears stale filters instead of blocking the machine', () => {
+  const start = protector.indexOf('pub fn start()');
+  const body = protector.slice(start, start + 2000);
+  assert.match(body, /count_own/);
+  assert.match(body, /remove_all_own/);
+  // Boot must never adopt leftover filters as if they were verified protection.
+  assert.doesNotMatch(body, /PlanVerified/);
+});
+
+test('the core is a supervised child of the service, not of the app', () => {
+  assert.match(process, /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/);
+  assert.match(process, /AssignProcessToJobObject/);
+  assert.match(process, /fn stop\(&mut self/);
+  // The client no longer spawns the VPN core or kills a tunnel itself.
+  assert.doesNotMatch(clientService, /xray\.exe/);
+  assert.doesNotMatch(clientService, /\.child\.kill\(\)/);
+  assert.doesNotMatch(clientService, /wintun/);
+  assert.match(desktop, /Command::TunnelStart/);
+});
+
+test('only the pinned engine binaries are ever executed', () => {
+  assert.match(integrity, /pub fn verify_engine_dir/);
+  assert.match(integrity, /pub fn publish_verified/);
+  assert.match(integrity, /XRAY_SHA256/);
+  assert.match(integrity, /WINTUN_SHA256/);
+  // The engine runs from the service's own protected directory.
+  assert.match(host, /install_engine/);
+  assert.match(read('service/src/tunnel/install.rs'), /harden_directory/);
+});
+
+test('route and IPv6 evidence comes from Windows itself', () => {
+  assert.match(netcheck, /GetIpForwardTable2/);
+  assert.match(netcheck, /GetAdaptersAddresses/);
+  assert.match(netcheck, /pub fn ipv6_leak/);
+  assert.match(netcheck, /PrefixLength != 0/);
+});
+
 test('the pipe is local-only, access-controlled and identity-checked', () => {
   assert.match(pipe, /PIPE_REJECT_REMOTE_CLIENTS/);
   assert.match(pipe, /D:\(A;;GA;;;SY\)\(A;;GA;;;IU\)/);
@@ -81,33 +165,39 @@ test('the pipe is local-only, access-controlled and identity-checked', () => {
   assert.match(peer, /GetNamedPipeClientProcessId/);
   assert.match(peer, /QueryFullProcessImageNameW/);
   assert.match(peer, /TokenUser/);
+  // The recorded content of the client matters, not only its path.
+  assert.match(peer, /verify_client_image/);
+  assert.match(host, /client_sha256/);
   assert.match(server, /valid_nonce/);
   assert.match(server, /replay\.accept\(seq\)/);
 });
 
-test('the installer registers, replaces and removes the service', () => {
+test('the installer registers the service and publishes the engine', () => {
   assert.match(manifest, /"installerHooks": "windows\/installer-hooks\.nsh"/);
   assert.match(manifest, /"\.\.\/service-bin\/": "service\/"/);
   assert.match(hooks, /NSIS_HOOK_PREINSTALL/);
   assert.match(hooks, /NSIS_HOOK_POSTINSTALL/);
   assert.match(hooks, /--install --client/);
+  assert.match(hooks, /--engine/);
   assert.match(hooks, /NSIS_HOOK_PREUNINSTALL/);
   assert.match(hooks, /--uninstall/);
   assert.match(host, /SERVICE_CONFIG_FAILURE_ACTIONS/);
   assert.match(host, /SC_ACTION_RESTART/);
 });
 
-test('the client still elevates until tunnel creation moves into the service', () => {
-  // Removing this without moving the privileged tunnel path would break
-  // connecting for every existing user.
-  assert.match(build, /requireAdministrator/);
-  assert.match(build, /BYMEVPN_NO_ADMIN_MANIFEST/);
+test('the client no longer elevates and never falls back to elevation', () => {
+  assert.doesNotMatch(build, /requireAdministrator/);
+  assert.match(build, /let execution_level = "asInvoker"/);
+  assert.doesNotMatch(clientService, /shell32|ShellExecute.*runas/);
 });
 
 test('the UI shows the service state and never invents protection', () => {
   assert.match(app, /invoke\('kill_switch_status'\)/);
   assert.match(app, /invoke\('kill_switch_set', \{ enabled \}\)/);
+  assert.match(app, /invoke\('service_status'\)/);
+  assert.match(app, /invoke\('diagnostics_report'\)/);
   assert.match(app, /function killSwitchDescription\(status\)/);
+  assert.match(app, /function serviceStatusText\(status\)/);
   assert.match(app, /killswitch_unavailable/);
   // The old claim that protection does not exist must be gone.
   assert.doesNotMatch(app, /Полная аварийная блокировка пока не реализована/);

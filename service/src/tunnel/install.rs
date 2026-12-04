@@ -1,0 +1,81 @@
+//! The service's own copy of the VPN engine.
+//!
+//! The client keeps the engine next to itself so the installer can ship it, but
+//! the service never executes a binary from a directory a standard user can
+//! write to. Install and every upgrade publish the verified files into
+//! `%ProgramData%\ByMeVPN\engine`, which only SYSTEM and administrators may
+//! modify, and the service launches from there.
+//!
+//! This closes the whole "verify, then run, then get swapped" window: the file
+//! that was hashed and the file that runs are the same path in a protected
+//! directory.
+
+use std::path::{Path, PathBuf};
+
+use crate::audit;
+use crate::tunnel::integrity;
+use crate::tunnel::pins::{WINTUN_FILE, WINTUN_SHA256, XRAY_FILE, XRAY_SHA256};
+
+/// Directory the service launches the engine from.
+pub fn engine_dir() -> PathBuf {
+    audit::data_dir().join("engine")
+}
+
+/// Publishes the engine binaries from `source` into the service directory.
+///
+/// Both files are hashed from the installer's copy and again after the copy,
+/// so a partially written or replaced file never becomes the engine. Returns
+/// the number of files published.
+pub fn install_engine(source: &Path) -> Result<usize, String> {
+    if !source.is_dir() {
+        return Err("В установочном наборе нет компонентов VPN.".to_string());
+    }
+    let directory = engine_dir();
+    integrity::harden_directory(&directory)?;
+    for (name, expected) in [(XRAY_FILE, XRAY_SHA256), (WINTUN_FILE, WINTUN_SHA256)] {
+        integrity::publish_verified(&source.join(name), &directory, name, expected)?;
+    }
+    integrity::verify_engine_dir(&directory)?;
+    audit::line("engine published");
+    Ok(2)
+}
+
+/// True when the service directory holds a verified engine.
+pub fn engine_ready() -> bool {
+    integrity::verify_engine_dir(&engine_dir()).is_ok()
+}
+
+/// Removes the service's engine copy on uninstall.
+pub fn remove_engine() {
+    let directory = engine_dir();
+    for (name, _) in [(XRAY_FILE, ""), (WINTUN_FILE, "")] {
+        let _ = std::fs::remove_file(directory.join(name));
+    }
+    let _ = std::fs::remove_file(directory.join("active-tunnel.json"));
+    let _ = std::fs::remove_file(directory.join("preflight.json"));
+    let _ = std::fs::remove_dir(&directory);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_source_directory_is_refused() {
+        let missing = std::env::temp_dir().join("bymevpn-engine-missing");
+        let _ = std::fs::remove_dir_all(&missing);
+        assert!(install_engine(&missing).is_err());
+    }
+
+    #[test]
+    fn a_tampered_source_binary_is_refused_before_it_is_published() {
+        let source =
+            std::env::temp_dir().join(format!("bymevpn-engine-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&source);
+        std::fs::create_dir_all(&source).expect("source directory");
+        std::fs::write(source.join(XRAY_FILE), b"not the official core").expect("write");
+        std::fs::write(source.join(WINTUN_FILE), b"not the official library").expect("write");
+        assert!(install_engine(&source).is_err());
+        let _ = std::fs::remove_dir_all(&source);
+    }
+}

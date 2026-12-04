@@ -16,7 +16,8 @@ The matching backend PR is [Brof14/ByMeVPN_bot#14](https://github.com/Brof14/ByM
 
 ## Windows desktop
 
-- Tauri WebView must run without administrative privileges; isolate elevation in a Windows Service/helper with ACL-protected IPC.
+- ~~Tauri WebView must run without administrative privileges~~ — done in 1.2.43:
+  the service owns the engine and the app manifest is `asInvoker`.
 - Xray and Wintun are hash-pinned, but actual network routing and traffic must be tested with a legitimate account on Windows.
 - Full TUN lifecycle, IPv4/IPv6/DNS leak protection, proper Kill Switch, route rollback, network/sleep recovery, background tray, and installer cleanup are unverified.
 - Hysteria2 requires a compatible, proven engine; hide/disable those servers until supported.

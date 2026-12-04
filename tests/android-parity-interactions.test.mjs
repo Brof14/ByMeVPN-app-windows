@@ -354,13 +354,11 @@ test('VPN captures original egress before starting the full tunnel and rolls bac
   const startup = rust.slice(session, rust.indexOf('pub async fn vpn_stop', session));
   // The baseline stays ordered before the TUN, but is bounded so a slow IP
   // lookup cannot hold the connection open.
-  const baselineAwait = startup.indexOf(
-    'let baseline_ip = match tokio::time::timeout(Duration::from_millis(300), baseline_task)'
-  );
-  const preflightEnd = startup.indexOf('if !preflight_server_reachable');
-  const fullTunnelStart = startup.indexOf(
-    'let mut child = match std::process::Command::new(runtime_dir.join("xray.exe"))', baselineAwait
-  );
+  // Match on one line and without a newline: the checkout may be CRLF on
+  // Windows, where a literal "\n" in a bundle of source text never appears.
+  const baselineAwait = startup.search(/let baseline_ip =\s*match tokio::time::timeout\(/);
+  const preflightEnd = startup.indexOf('if !probe.running || !probe.listener');
+  const fullTunnelStart = startup.indexOf('crate::vpn_engine::start(spec)', baselineAwait);
   assert.ok(baselineStart >= 0 && baselineStart < session - start,
     'capture baseline while session and no-TUN preflight start');
   assert.ok(preflightEnd >= 0 && baselineAwait > preflightEnd,
@@ -368,9 +366,13 @@ test('VPN captures original egress before starting the full tunnel and rolls bac
   assert.ok(fullTunnelStart > baselineAwait,
     'never start the TUN until the original egress capture has completed');
   assert.ok(session > start);
-  // Any post-session failure, including invalid Xray config, must revoke it.
-  assert.ok(startup.includes('build_tun_config_split(session, bypass_ru, ad_block, dns_mode, &split_apps)'));
-  assert.ok(startup.includes('add_attestation_http_inbound('));
+  // The service builds the configuration from this session; the app sends the
+  // session itself and never a document it assembled.
+  assert.ok(startup.includes('session: session.clone(),'));
+  assert.ok(startup.includes('crate::vpn_engine::probe(spec.clone())'));
+  const engineSpec = read('service/src/tunnel/spec.rs');
+  assert.ok(engineSpec.includes('config::build_tun_config_split('));
+  assert.ok(engineSpec.includes('config::add_attestation_http_inbound('));
   assert.ok(startup.includes('let connection_result: Result<TunnelMetrics, String> = async {'));
   const rollback = startup.indexOf('if connection_result.is_err() {');
   assert.ok(rollback > 0, 'missing shared startup-failure handler');

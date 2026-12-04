@@ -29,12 +29,9 @@ fn run(arguments: &[String]) -> i32 {
             }
         },
         Some("--install") => {
-            let client = arguments
-                .iter()
-                .position(|argument| argument == "--client")
-                .and_then(|index| arguments.get(index + 1))
-                .map(std::path::PathBuf::from);
-            match bymevpn_service::host::install(client) {
+            let client = value_after(arguments, "--client");
+            let engine = value_after(arguments, "--engine");
+            match bymevpn_service::host::install(client, engine) {
                 Ok(()) => {
                     println!("service installed");
                     0
@@ -61,6 +58,7 @@ fn run(arguments: &[String]) -> i32 {
             0
         }
         Some("--wfp-selftest") => report(bymevpn_service::host::wfp_selftest()),
+        Some("--tunnel-selftest") => report(bymevpn_service::host::tunnel_selftest()),
         Some("--ipc-selftest") => report(bymevpn_service::host::ipc_selftest()),
         Some("--status") => match bymevpn_service::host::ipc_status() {
             Ok(status) => {
@@ -99,6 +97,15 @@ fn run(arguments: &[String]) -> i32 {
             }
         }
     }
+}
+
+#[cfg(windows)]
+fn value_after(arguments: &[String], flag: &str) -> Option<std::path::PathBuf> {
+    arguments
+        .iter()
+        .position(|argument| argument == flag)
+        .and_then(|index| arguments.get(index + 1))
+        .map(std::path::PathBuf::from)
 }
 
 #[cfg(windows)]

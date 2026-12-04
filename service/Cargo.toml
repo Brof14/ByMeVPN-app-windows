@@ -1,9 +1,9 @@
 [package]
 name = "bymevpn-service"
-version = "1.2.42"
+version = "1.2.43"
 edition = "2021"
 publish = false
-description = "ByMeVPN privileged Windows service: WFP kill switch and network policy"
+description = "ByMeVPN privileged Windows service: VPN engine, WFP kill switch and network policy"
 
 [[bin]]
 name = "ByMeVPNService"
@@ -14,9 +14,15 @@ name = "bymevpn_service"
 path = "src/lib.rs"
 
 [dependencies]
+base64 = "0.22"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+url = "2"
+uuid = "1"
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-service = "0.8"
@@ -25,6 +31,7 @@ windows-sys = { version = "0.60.2", features = [
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_System_IO",
+  "Win32_System_JobObjects",
   "Win32_Storage_FileSystem",
   "Win32_System_Pipes",
   "Win32_System_Services",

@@ -4,12 +4,14 @@
 //!
 //! 1. the pipe DACL let the caller open it (SYSTEM or an interactive user);
 //! 2. the caller's token is a real user or SYSTEM, never anonymous/nobody;
-//! 3. the caller's executable is the installed ByMeVPN client, compared by
-//!    full image path.
+//! 3. the caller's executable is the installed ByMeVPN client: same full image
+//!    path **and** the same SHA-256 the installer recorded.
 //!
 //! The third check is what keeps a random process of the same user from
-//! driving the kill switch. Program Files is writable only by administrators,
-//! so the pinned path cannot be replaced by an unprivileged process.
+//! driving the privileged service. The path alone is not enough once the
+//! client runs without administrator rights: a user who can rewrite their own
+//! `ByMeVPN.exe` would otherwise be able to inherit the service's identity, so
+//! the content the installer measured is checked too.
 
 use std::path::Path;
 use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, HANDLE};
@@ -42,6 +44,8 @@ pub enum AuthError {
     Anonymous,
     /// The caller is not the installed client.
     NotTheClient,
+    /// The caller is at the recorded path but its content changed.
+    ChangedClient,
 }
 
 impl std::fmt::Display for AuthError {
@@ -51,12 +55,17 @@ impl std::fmt::Display for AuthError {
             AuthError::Process(code) => write!(f, "process identity failed ({code})"),
             AuthError::Anonymous => write!(f, "anonymous caller rejected"),
             AuthError::NotTheClient => write!(f, "caller is not the installed client"),
+            AuthError::ChangedClient => write!(f, "client image does not match the recorded hash"),
         }
     }
 }
 
-/// Checks the peer of `pipe` against the installed client path.
-pub fn authenticate(pipe: HANDLE, allowed_image: &Path) -> Result<Peer, AuthError> {
+/// Checks the peer of `pipe` against the installed client path and hash.
+pub fn authenticate(
+    pipe: HANDLE,
+    allowed_image: &Path,
+    recorded_hash: &str,
+) -> Result<Peer, AuthError> {
     let mut pid: u32 = 0;
     if unsafe { GetNamedPipeClientProcessId(pipe, &mut pid) } == 0 || pid == 0 {
         return Err(AuthError::Pipe(unsafe {
@@ -88,8 +97,14 @@ pub fn authenticate(pipe: HANDLE, allowed_image: &Path) -> Result<Peer, AuthErro
     if sid == ANONYMOUS_SID || sid == NOBODY_SID {
         return Err(AuthError::Anonymous);
     }
-    if sid != SYSTEM_SID && !crate::pathmatch::same_path(&image, &allowed_image.to_string_lossy()) {
-        return Err(AuthError::NotTheClient);
+    if sid != SYSTEM_SID {
+        if !crate::pathmatch::same_path(&image, &allowed_image.to_string_lossy()) {
+            return Err(AuthError::NotTheClient);
+        }
+        let path = Path::new(&image);
+        if crate::tunnel::integrity::verify_client_image(path, recorded_hash).is_err() {
+            return Err(AuthError::ChangedClient);
+        }
     }
     Ok(Peer {
         pid,
@@ -168,4 +183,24 @@ unsafe fn pwstr_to_string(pointer: *const u16) -> String {
 /// True when `path` is the installed client.
 pub fn same_path(left: &str, right: &Path) -> bool {
     crate::pathmatch::same_path(left, &right.to_string_lossy())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_installed_client_image_matches() {
+        let installed = Path::new(r"C:\Program Files\ByMeVPN\ByMeVPN.exe");
+        assert!(same_path(
+            r"c:\program files\bymevpn\BYMEVPN.EXE",
+            installed
+        ));
+        assert!(same_path(
+            r"C:/Program Files/ByMeVPN/ByMeVPN.exe",
+            installed
+        ));
+        assert!(!same_path(r"C:\Users\Public\ByMeVPN.exe", installed));
+        assert!(!same_path(r"C:\Program Files\ByMeVPN\other.exe", installed));
+    }
 }

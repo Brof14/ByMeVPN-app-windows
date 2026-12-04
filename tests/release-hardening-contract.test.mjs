@@ -5,35 +5,39 @@ import { readFileSync } from 'node:fs';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const native = read('src-tauri/src/service.rs');
 const main = read('src-tauri/src/main.rs');
-const job = read('src-tauri/src/windows_job.rs');
+const job = read('service/src/tunnel/process.rs');
+const engine = read('service/src/tunnel/engine.rs');
 const cargo = read('src-tauri/Cargo.toml');
 const ci = read('.github/workflows/ci.yml');
 const transport = read('src-tauri/src/api_transport.rs');
 const frontend = read('ui/app.js');
 
-test('Windows VPN process is owned by kill-on-close Job Object', () => {
+test('the VPN core is owned by a kill-on-close Job Object in the service', () => {
   assert.match(job, /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/);
   assert.match(job, /AssignProcessToJobObject/);
-  assert.match(job, /impl Drop for ChildJob/);
-  assert.match(job, /closing_job_handle_terminates_tracked_child/);
-  assert.match(native, /ChildJob::attach\(&child\)/);
-  assert.match(native, /_job: child_job/);
-  assert.match(cargo, /Win32_System_JobObjects/);
-  assert.match(main, /mod windows_job;/);
+  assert.match(job, /impl Drop for ManagedChild/);
+  assert.match(job, /a_supervised_child_is_terminated_when_dropped/);
+  assert.match(engine, /ManagedChild::spawn\(/);
+  assert.match(read('service/Cargo.toml'), /Win32_System_JobObjects/);
+  // The desktop client has no process supervision of its own any more.
+  assert.doesNotMatch(main, /mod windows_job;/);
+  assert.match(main, /mod vpn_engine;/);
 });
 
 test('VPN session is revoked on all post-creation start failures', () => {
   assert.match(native, /let connection_result: Result<TunnelMetrics, String> = async \{/);
   assert.match(native, /if connection_result\.is_err\(\) \{/);
-  assert.match(native, /remove_file\(dir\.join\("active_tunnel\.json"\)\)/);
-  assert.match(native, /request\(&app, Method::DELETE, "\/vpn\/session", None, true, false\)\.await/);
+  // The engine owns its configuration; the app owns only the server session,
+  // which it revokes on every failure after creating it.
+  assert.doesNotMatch(native, /active_tunnel\.json/);
+  assert.match(native, /Method::DELETE,\s*"\/vpn\/session"/);
 });
 
-test('stale credential-bearing Hysteria ping configs are cleaned on startup', () => {
-  const cleanup = native.split('pub fn cleanup_stale_server_ping_configs(')[1].split('\n}\n')[0];
-  assert.match(cleanup, /extension\(\)/);
-  assert.match(cleanup, /starts_with\("server-ping-"\)/);
-  assert.match(main, /cleanup_stale_server_ping_configs\(&dir\)/);
+test('the service keeps its configuration out of reach and cleans it on stop', () => {
+  assert.match(engine, /fn write_private_json/);
+  assert.match(engine, /let _ = std::fs::remove_file\(self\.config_path\(\)\)/);
+  assert.match(engine, /let _ = std::fs::remove_file\(self\.preflight_path\(\)\)/);
+  assert.match(read('service/src/tunnel/install.rs'), /remove_engine/);
 });
 
 test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and can reconnect', () => {
@@ -42,7 +46,7 @@ test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and 
   assert.match(native, /proof == TunnelProof::RoutingBypass/);
   assert.match(native, /\*consecutive_failures >= 2/);
   assert.match(native, /if restart \{/);
-  assert.match(native, /cleanup_bymevpn_routes_after_exit\(\)\.await/);
+  assert.match(native, /crate::vpn_engine::stop\(\).await/);
   assert.match(native, /revoke_session = true;/);
   assert.match(native, /if revoke_session \{/);
   assert.match(main, /vpn_status\(\s*watchdog\.clone\(\),\s*watchdog\.state/);
@@ -79,11 +83,11 @@ test('catalogue latency is one TCP handshake and never starts Xray per row', () 
   // "1 ms". It therefore starts before the preflight, not inside the tunnel.
   assert.ok(
     native.indexOf('let latency_task') <
-      native.indexOf('preflight_attestation_config(&xray_config)'),
+      native.indexOf('crate::vpn_engine::start(spec)'),
   );
   assert.ok(
     native.indexOf('let latency_task') <
-      native.indexOf('let mut proof = TunnelProof::ProbeUnavailable'),
+      native.indexOf('let proof = if crate::egress::wait_for_attestation_listener('),
   );
   // While connected the catalogue must not measure a tunnel-local handshake:
   // the probe is skipped and the pre-tunnel round trip is shown instead.

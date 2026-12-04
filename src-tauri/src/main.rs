@@ -7,13 +7,10 @@ mod installed_apps;
 mod net_watch;
 mod protection;
 mod service;
-mod tun_config;
 mod tun_health;
-mod tunnel_runtime;
 mod updater;
+mod vpn_engine;
 mod window_layout;
-#[cfg(windows)]
-mod windows_job;
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -28,16 +25,17 @@ fn main() {
         .manage(service::AppState::default())
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
-            // Recover app-owned TUN state left by an earlier process before
-            // enabling account actions in the new session.
-            let recovery_required =
-                crate::tun_health::cleanup_bymevpn_routes_after_exit_sync().is_err();
-            if let Ok(mut required) = app
-                .state::<service::AppState>()
-                .network_recovery_required
-                .lock()
-            {
-                *required = recovery_required;
+            // A previous process may have been killed with a tunnel running.
+            // The service, not this process, is what can repair routes and DNS,
+            // and it does so without any elevated rights in the app.
+            if matches!(crate::protection::network_recover_blocking(), Err(_)) {
+                if let Ok(mut required) = app
+                    .state::<service::AppState>()
+                    .network_recovery_required
+                    .lock()
+                {
+                    *required = true;
+                }
             }
             if let Some(window) = app.get_webview_window("main") {
                 window_layout::fit_to_monitor(&window)?;
@@ -66,19 +64,13 @@ fn main() {
                     }
                 })
                 .build(app)?;
-            if let Ok(dir) = app.path().app_data_dir() {
-                let stale_config = dir.join("active_tunnel.json");
-                if stale_config.exists() {
-                    let _ = std::fs::remove_file(stale_config);
-                }
-                service::cleanup_stale_server_ping_configs(&dir);
-            }
             #[cfg(all(debug_assertions, windows))]
             app.deep_link().register_all()?;
             // Native tunnel surveillance must continue even if the WebView is
             // minimized/hidden; frontend visibilitychange stops UI polling.
-            // This detects Xray exits and observed egress loss. A kernel WFP
-            // Kill Switch is still required for leak-free guarantees.
+            // The service supervises the core and repairs the adapter; this
+            // loop only reacts to a physical link change and to a tunnel that
+            // went down, and it never spawns a privileged command itself.
             let watchdog = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
@@ -106,9 +98,6 @@ fn main() {
                         .as_ref()
                         .map(|metrics| metrics.connected)
                         .unwrap_or(false);
-                    // A tunnel that was up and is now down needs route/DNS
-                    // recovery and a restart. An idle client must not spawn an
-                    // elevated PowerShell pass on every tick.
                     let dropped = was_connected && !connected;
                     was_connected = connected;
                     if connected {
@@ -122,15 +111,8 @@ fn main() {
                         }
                     }
                     if dropped {
-                        // Record the Xray crash reason from xray_startup.log so the
-                        // next reconnect attempt can surface a safe, non-raw diagnosis.
-                        let _diagnosis = if let Ok(dir) = watchdog.path().app_data_dir() {
-                            crate::tun_health::xray_failure_diagnosis(&dir.join("xray_startup.log"))
-                        } else {
-                            None
-                        };
-                        // Restore IPv4/IPv6/DNS on the failure path before restart.
-                        let _ = crate::tun_health::restore_routes_and_dns_on_failure().await;
+                        // A tunnel that was up and is now down already had its
+                        // routes and DNS restored by the service.
                     }
                     // Retrying while offline only burns attempts on a network
                     // that does not exist yet; the restored link resets the
@@ -185,7 +167,9 @@ fn main() {
             updater::update_check,
             updater::update_install,
             protection::kill_switch_status,
-            protection::kill_switch_set
+            protection::kill_switch_set,
+            protection::service_status,
+            protection::diagnostics_report
         ])
         .build(tauri::generate_context!())
         .expect("ByMeVPN failed to start")
@@ -207,28 +191,18 @@ fn main() {
                 }
             }
             if matches!(event, RunEvent::ExitRequested { .. }) {
-                // Release the kernel kill switch before the process goes away;
-                // a normal exit must not leave the machine without internet.
+                // The service stops the core, restores routes and DNS and only
+                // then releases the kill switch, so a normal exit never leaves
+                // the machine without internet. The second call covers the case
+                // where protection was armed without a tunnel.
+                crate::vpn_engine::stop_blocking();
                 crate::protection::disarm_blocking();
                 if let Some(state) = app_handle.try_state::<service::AppState>() {
                     if let Ok(mut lock) = state.tunnel.lock() {
-                        if let Some(mut active) = lock.take() {
-                            let _ = active.child.kill();
-                            let _ = active.child.wait();
-                            let _ = std::fs::remove_file(&active.config_path);
-                        }
+                        lock.take();
                     }
-                }
-                // ExitRequested is the last synchronous opportunity to clean
-                // stale routes/DNS after Xray exits. The helper is scoped to
-                // the ByMeVPN adapter; physical interfaces are untouched.
-                let cleanup = crate::tun_health::cleanup_bymevpn_routes_after_exit_sync();
-                tauri::async_runtime::spawn(async {
-                    let _ = crate::tun_health::restore_routes_and_dns_on_failure().await;
-                });
-                if let Some(state) = app_handle.try_state::<service::AppState>() {
                     if let Ok(mut required) = state.network_recovery_required.lock() {
-                        *required = cleanup.is_err();
+                        *required = false;
                     }
                 }
             }

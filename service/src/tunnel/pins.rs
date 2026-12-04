@@ -1,0 +1,37 @@
+//! SHA-256 pins for the VPN engine binaries.
+//!
+//! This is the only place the expected hashes are written down. The desktop
+//! crate's `build.rs` reads the value from this file, so a build cannot ship a
+//! client that trusts an engine the service would refuse.
+//!
+//! `xray.exe` is the official Xray 26.10.31 Windows executable; `wintun.dll`
+//! is the official Wintun release that ships with it. Both are downloaded by
+//! `scripts/setup-runtime.ps1`, which verifies the upstream archive first.
+
+/// Official Xray core, Windows x64.
+pub const XRAY_SHA256: &str = "d5b558191cccb1e92a5772b68b8cab67717b26f634b0f15153215f65ae982a7e";
+/// Official Wintun driver library.
+pub const WINTUN_SHA256: &str = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce";
+/// File name of the VPN core inside the engine directory.
+pub const XRAY_FILE: &str = "xray.exe";
+/// File name of the TUN driver library inside the engine directory.
+pub const WINTUN_FILE: &str = "wintun.dll";
+
+/// True when `hash` is the pinned official Xray executable.
+pub fn is_official_xray(hash: &str) -> bool {
+    hash == XRAY_SHA256
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_pinned_xray_hash_is_official() {
+        assert!(is_official_xray(XRAY_SHA256));
+        assert!(!is_official_xray(&"0".repeat(64)));
+        assert!(!is_official_xray(""));
+        assert_eq!(XRAY_SHA256.len(), 64);
+        assert_eq!(WINTUN_SHA256.len(), 64);
+    }
+}

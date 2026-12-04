@@ -18,7 +18,7 @@ use crate::endpoint;
 
 /// Bumped whenever the meaning of a command changes. The service refuses any
 /// other version instead of guessing.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 /// Largest accepted frame. Status replies are the biggest thing either side
 /// sends and stay well below this.
 pub const MAX_FRAME_BYTES: usize = 16 * 1024;
@@ -74,6 +74,10 @@ pub enum Command {
     Ping,
     /// Read the real state of the service. Never touches the network stack.
     Status,
+    /// Redacted technical report for the diagnostics screen: states, counts
+    /// and reasons. Never a token, a host name, an address or a filesystem
+    /// location.
+    Diagnostics,
     /// Arm or disarm the kernel kill switch.
     KillSwitchSet { enabled: bool },
     /// Re-apply the plan and re-verify it; used after a tunnel change.
@@ -85,6 +89,42 @@ pub enum Command {
     EndpointClear,
     /// Remove ByMeVPN-owned routes and reset DNS on the ByMeVPN adapter.
     NetworkRecover,
+    /// Start the VPN core once without a TUN and report whether it opened its
+    /// local test listener. Nothing on the machine is reconfigured.
+    TunnelProbe { tunnel: TunnelSpec },
+    /// Build, start and verify the tunnel. Everything privileged happens here.
+    TunnelStart { tunnel: TunnelSpec },
+    /// Stop the core and restore routes and DNS.
+    TunnelStop,
+    /// Re-check the running tunnel and repair it if Windows lost the adapter.
+    TunnelRepair,
+}
+
+/// The only tunnel description the client may send.
+///
+/// It carries the session the backend returned plus the user's own options.
+/// It cannot carry an executable, a command line, a configuration document or
+/// a network address pair: the service derives every one of those itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TunnelSpec {
+    /// Host name of the VPN endpoint, resolved by the service.
+    pub endpoint_host: String,
+    /// Port the endpoint listens on, used for the kill switch allowlist.
+    pub endpoint_port: u16,
+    pub bypass_ru: bool,
+    pub ad_block: String,
+    pub dns_mode: String,
+    #[serde(default)]
+    pub split_apps: Vec<String>,
+    /// Session document exactly as the backend returned it.
+    pub session: serde_json::Value,
+    /// Loopback port for the one-session connectivity proof.
+    pub probe_port: u16,
+    /// Per-connection secret for that proof.
+    pub probe_password: String,
+    /// Arm the kernel kill switch before the first packet.
+    pub kill_switch: bool,
 }
 
 /// A validated, normalised endpoint.
@@ -102,6 +142,10 @@ impl Command {
     pub fn validate(&self) -> Result<Option<Endpoint>, ProtocolError> {
         match self {
             Command::EndpointSet { host, port } => Ok(Some(Endpoint::parse(host, *port)?)),
+            Command::TunnelProbe { tunnel } | Command::TunnelStart { tunnel } => {
+                crate::tunnel::spec::check_wire(tunnel).map_err(|_| ProtocolError::BadTunnel)?;
+                Ok(None)
+            }
             _ => Ok(None),
         }
     }
@@ -116,7 +160,17 @@ impl Command {
             Command::EndpointSet { .. } => "endpoint-set",
             Command::EndpointClear => "endpoint-clear",
             Command::NetworkRecover => "network-recover",
+            Command::Diagnostics => "diagnostics",
+            Command::TunnelProbe { .. } => "tunnel-probe",
+            Command::TunnelStart { .. } => "tunnel-start",
+            Command::TunnelStop => "tunnel-stop",
+            Command::TunnelRepair => "tunnel-repair",
         }
+    }
+
+    /// True when the command only reads state.
+    pub fn read_only(&self) -> bool {
+        matches!(self, Command::Ping | Command::Status | Command::Diagnostics)
     }
 }
 
@@ -230,10 +284,81 @@ pub struct StatusReport {
     pub service_version: String,
     pub protocol: u32,
     pub kill_switch: KillSwitchView,
-    pub tunnel: TunnelView,
+    /// Adapter and endpoint facts the kill switch depends on.
+    pub network: TunnelView,
     pub filters: FilterView,
+    /// The VPN engine's own state. The client never computes this itself.
+    pub vpn: TunnelReport,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub probe: Option<ProbeReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
+}
+
+/// Result of one TUN-free core run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProbeReport {
+    /// The core opened its loopback test listener.
+    pub listener: bool,
+    /// The core was still running when the check finished.
+    pub running: bool,
+    /// Short Russian explanation.
+    pub detail: String,
+}
+
+/// The VPN engine state, as the service measured it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TunnelReport {
+    /// One of `idle`, `probing`, `starting`, `verifying`, `connected`,
+    /// `repairing`, `stopping`, `failed`.
+    pub state: String,
+    /// Short Russian explanation shown to the user.
+    pub detail: String,
+    /// Only a verified adapter with a default route makes this true.
+    pub connected: bool,
+    pub adapter_present: bool,
+    pub luid_known: bool,
+    pub endpoint_configured: bool,
+    pub endpoint_addresses: u32,
+    pub adapter_address: String,
+    pub mtu: u32,
+    pub dns_servers: u32,
+    pub routes_v4: bool,
+    pub routes_v6: bool,
+    /// False when IPv6 on a physical adapter is outside the tunnel.
+    pub ipv6_protected: bool,
+    pub uptime_seconds: u64,
+    pub restarts: u32,
+    pub kill_switch: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_error: Option<String>,
+}
+
+impl TunnelReport {
+    /// Placeholder used when the engine state cannot be read at all.
+    pub fn failed() -> Self {
+        Self {
+            state: "failed".to_string(),
+            detail: "Состояние VPN недоступно.".to_string(),
+            connected: false,
+            adapter_present: false,
+            luid_known: false,
+            endpoint_configured: false,
+            endpoint_addresses: 0,
+            adapter_address: String::new(),
+            mtu: 0,
+            dns_servers: 0,
+            routes_v4: false,
+            routes_v6: false,
+            ipv6_protected: false,
+            uptime_seconds: 0,
+            restarts: 0,
+            kill_switch: false,
+            last_error: Some("Состояние VPN недоступно.".to_string()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -250,7 +375,7 @@ pub struct KillSwitchView {
     pub detail: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TunnelView {
     pub adapter_present: bool,
     pub luid_known: bool,
@@ -275,6 +400,7 @@ pub enum ProtocolError {
     BadEndpoint(&'static str),
     Replay,
     BadSession,
+    BadTunnel,
 }
 
 impl fmt::Display for ProtocolError {
@@ -287,6 +413,7 @@ impl fmt::Display for ProtocolError {
             ProtocolError::BadEndpoint(what) => write!(f, "invalid {what}"),
             ProtocolError::Replay => write!(f, "replayed or out of order command"),
             ProtocolError::BadSession => write!(f, "bad session"),
+            ProtocolError::BadTunnel => write!(f, "bad tunnel description"),
         }
     }
 }

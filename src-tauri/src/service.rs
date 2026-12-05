@@ -1147,6 +1147,12 @@ fn server_array(data: &Value) -> Option<&Vec<Value>> {
 /// measurement charged DNS to the server and reported hundreds of milliseconds
 /// for endpoints that answer in tens; trying the addresses one by one made a
 /// dual-stack host whose first record is unreachable burn the whole budget.
+///
+/// A first handshake also pays for everything the path has not set up yet: the
+/// Wi-Fi radio waking, ARP, an expired NAT entry. One such unlucky handshake
+/// used to be shown as the server's distance, so every row looked far away.
+/// A slow result is therefore timed once more and the smaller value wins; a
+/// quick one is reported immediately.
 async fn measure_tcp_rtt(host: &str, port: u16, budget: Duration) -> Option<u32> {
     let deadline = tokio::time::Instant::now() + budget;
     let resolve_budget = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -1158,8 +1164,29 @@ async fn measure_tcp_rtt(host: &str, port: u16, budget: Duration) -> Option<u32>
     if addrs.is_empty() {
         return None;
     }
+    let first = race_handshakes(&addrs, deadline).await?;
+    if first <= RTT_RECHECK_ABOVE_MS {
+        return Some(first);
+    }
+    Some(
+        race_handshakes(&addrs, deadline)
+            .await
+            .map_or(first, |second| second.min(first)),
+    )
+}
+
+/// Above this round trip a single handshake is re-timed before it is shown.
+const RTT_RECHECK_ABOVE_MS: u32 = 200;
+
+/// Fastest successful handshake among the endpoint's addresses, bounded by
+/// `deadline`. Unfinished attempts are dropped with the task set.
+async fn race_handshakes(
+    addrs: &[std::net::SocketAddr],
+    deadline: tokio::time::Instant,
+) -> Option<u32> {
     let mut tasks = tokio::task::JoinSet::new();
     for addr in addrs {
+        let addr = *addr;
         tasks.spawn(async move {
             let started = std::time::Instant::now();
             if tokio::net::TcpStream::connect(addr).await.is_err() {

@@ -167,10 +167,11 @@ test('the service publishes the routing databases the config names', () => {
 });
 
 test('route and IPv6 evidence comes from Windows itself', () => {
-  assert.match(netcheck, /GetIpForwardTable2/);
+  assert.match(netcheck, /GetBestRoute2/);
   assert.match(netcheck, /GetAdaptersAddresses/);
   assert.match(netcheck, /pub fn ipv6_leak/);
-  assert.match(netcheck, /PrefixLength != 0/);
+  // A route's raw metric is not the answer: Windows adds the interface metric.
+  assert.doesNotMatch(netcheck, /row\.Metric < value/);
 });
 
 test('the pipe is local-only, access-controlled and identity-checked', () => {

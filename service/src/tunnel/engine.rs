@@ -35,6 +35,16 @@ use crate::tunnel::spec::{self, Prepared};
 
 /// How long the adapter may take to appear after the core starts.
 const ADAPTER_DEADLINE: Duration = Duration::from_millis(4000);
+/// How long Windows may take to select the tunnel for public traffic.
+///
+/// The core applies the system routes while it brings the adapter up and
+/// retries once a second when Windows is not ready yet. A single read taken
+/// right after the address appeared reported "Windows did not apply the
+/// routes" for a tunnel that was still settling, and the start was rolled
+/// back. Six seconds covers several of the core's own retries.
+const ROUTE_DEADLINE: Duration = Duration::from_millis(6000);
+/// Poll interval while waiting for the tunnel to own public traffic.
+const ROUTE_POLL: Duration = Duration::from_millis(120);
 /// How long a stopped adapter may take to disappear.
 const ADAPTER_RELEASE: Duration = Duration::from_millis(1500);
 /// How long the local test listener may take to open.
@@ -444,10 +454,20 @@ impl Tunnel {
                 self.engine_tail().unwrap_or_default(),
             ));
         }
+        let evidence = self.wait_for_routes(evidence);
         if !evidence.routes_v4 {
+            logging::record(
+                "engine",
+                logging::Level::Warn,
+                "route-not-selected",
+                &format!(
+                    "adapter_up={} default_route_is_tunnel={} v6={}",
+                    evidence.adapter.up, evidence.routes_v4, evidence.routes_v6
+                ),
+            );
             return Err(Problem::with_detail(
                 Code::RouteConfigurationFailed,
-                "default route missing",
+                "best route is not the tunnel",
             ));
         }
         self.update(|report| {
@@ -472,6 +492,21 @@ impl Tunnel {
             ),
         );
         Ok(())
+    }
+
+    /// Waits until Windows selects the tunnel for public IPv4 traffic.
+    /// The adapter and its route appear in a different order on a cold WAN
+    /// miniport and on a reused one, so the route is polled, not assumed.
+    fn wait_for_routes(&self, mut evidence: Evidence) -> Evidence {
+        let deadline = Instant::now() + ROUTE_DEADLINE;
+        while !evidence.routes_v4 && Instant::now() < deadline {
+            if self.core_finished() {
+                break;
+            }
+            std::thread::sleep(ROUTE_POLL);
+            evidence = self.inspect();
+        }
+        evidence
     }
 
     fn wait_for_adapter(&self, budget: Duration) -> Evidence {

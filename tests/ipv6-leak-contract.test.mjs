@@ -15,7 +15,10 @@ test('a physical IPv6 path without a TUN route is never reported as protected', 
   // The service asks Windows which interface owns the IPv6 default route and
   // whether a physical adapter has IPv6 at all.
   assert.match(netcheck, /pub fn ipv6_leak\(adapter: &AdapterState\) -> bool/);
-  assert.match(netcheck, /default_route_luid\(AF_INET6 as u16\)/);
+  // Windows' own best-route lookup, not the raw forwarding table: two default
+  // routes can share metric 0, and only the interface metric breaks the tie.
+  assert.match(netcheck, /best_route_luid\(IpAddr::V6\(PUBLIC_V6\)\)/);
+  assert.match(netcheck, /GetBestRoute2/);
   assert.match(netcheck, /physical_ipv6_present/);
   // An absent adapter is never treated as protection.
   assert.match(netcheck, /let Some\(tunnel\) = adapter\.luid else \{\s+return physical_ipv6_present\(None\);/);

@@ -6,18 +6,28 @@
 //!
 //! * does the ByMeVPN adapter exist, is it up, what address and MTU does it
 //!   carry, and does it have DNS servers?
-//! * which interface owns the default route for IPv4 and for IPv6?
+//! * which interface would Windows **actually** use to reach a public
+//!   address, for IPv4 and for IPv6?
 //! * is IPv6 enabled on a physical adapter while the tunnel has no IPv6
 //!   default route, i.e. would IPv6 leave outside the VPN?
 //!
 //! Everything is read-only except [`cleanup_adapter`], which removes only
 //! routes and DNS settings that belong to the ByMeVPN adapter.
 
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
 use windows_sys::Win32::NetworkManagement::IpHelper as ip;
 use windows_sys::Win32::NetworkManagement::Ndis::NET_LUID_LH;
-use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC};
+use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, AF_UNSPEC, SOCKADDR_INET};
 
 use crate::netcfg::{self, ADAPTER_ALIAS};
+
+/// Public IPv4 address the routing engine is asked about. It answers "which
+/// interface carries ordinary internet", independent of the cable or Wi-Fi in
+/// use, and no packet is sent.
+const PUBLIC_V4: Ipv4Addr = Ipv4Addr::new(1, 1, 1, 1);
+/// The same question for IPv6.
+const PUBLIC_V6: Ipv6Addr = Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111);
 
 const ERROR_SUCCESS: u32 = 0;
 const IF_OPER_STATUS_UP: i32 = 1;
@@ -83,52 +93,70 @@ pub fn ipv6_leak(adapter: &AdapterState) -> bool {
     let Some(tunnel) = adapter.luid else {
         return physical_ipv6_present(None);
     };
-    if let Some(owner) = default_route_luid(AF_INET6 as u16) {
-        if owner == tunnel {
-            return false;
-        }
+    // Windows' own selection, not merely "a route exists". A route whose
+    // metric loses to the physical adapter protects nothing.
+    if best_route_luid(IpAddr::V6(PUBLIC_V6)) == Some(tunnel) {
+        return false;
     }
     physical_ipv6_present(Some(tunnel))
 }
 
-/// LUID of the lowest-metric default route for one address family.
-pub fn default_route_luid(family: u16) -> Option<u64> {
-    let mut table: *mut ip::MIB_IPFORWARD_TABLE2 = std::ptr::null_mut();
-    let status = unsafe { ip::GetIpForwardTable2(family, &mut table) };
-    if status != ERROR_SUCCESS || table.is_null() {
+/// The interface Windows would use to send a packet to `destination`.
+///
+/// The forwarding table alone is not an answer: a route's metric is only half
+/// the decision. Windows adds the interface metric to it, and two default
+/// routes with metric 0 are common (the tunnel's and the physical one), so
+/// comparing raw route metrics picks whichever row the table returns first.
+/// [`ip::GetBestRoute2`] is the lookup Windows itself performs, so the answer
+/// is the interface that really carries traffic.
+pub fn best_route_luid(destination: IpAddr) -> Option<u64> {
+    let destination = sockaddr(destination);
+    let mut best_route: ip::MIB_IPFORWARD_ROW2 = unsafe { std::mem::zeroed() };
+    let mut best_source: SOCKADDR_INET = unsafe { std::mem::zeroed() };
+    let status = unsafe {
+        ip::GetBestRoute2(
+            std::ptr::null(),
+            0,
+            std::ptr::null(),
+            &destination,
+            0,
+            &mut best_route,
+            &mut best_source,
+        )
+    };
+    if status != ERROR_SUCCESS {
         return None;
     }
-    let mut best: Option<(u32, u64)> = None;
-    unsafe {
-        let entries = (*table).NumEntries as usize;
-        let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), entries);
-        for row in rows {
-            if row.DestinationPrefix.PrefixLength != 0 {
-                continue;
-            }
-            let luid = row.InterfaceLuid.Value;
-            if luid == 0 {
-                continue;
-            }
-            let metric = row.Metric;
-            if best.map(|(value, _)| metric < value).unwrap_or(true) {
-                best = Some((metric, luid));
-            }
-        }
-        ip::FreeMibTable(table as *mut core::ffi::c_void);
-    }
-    best.map(|(_, luid)| luid)
+    let luid = unsafe { best_route.InterfaceLuid.Value };
+    (luid != 0).then_some(luid)
 }
 
-/// True when the tunnel adapter owns the default route for both families.
+/// True when Windows sends public traffic through the tunnel for both
+/// families.
 pub fn tunnel_owns_defaults(adapter: &AdapterState) -> (bool, bool) {
     let Some(luid) = adapter.luid else {
         return (false, false);
     };
     (
-        default_route_luid(AF_INET as u16) == Some(luid),
-        default_route_luid(AF_INET6 as u16) == Some(luid),
+        best_route_luid(IpAddr::V4(PUBLIC_V4)) == Some(luid),
+        best_route_luid(IpAddr::V6(PUBLIC_V6)) == Some(luid),
     )
+}
+
+/// Builds the socket address `GetBestRoute2` expects.
+fn sockaddr(address: IpAddr) -> SOCKADDR_INET {
+    let mut value: SOCKADDR_INET = unsafe { std::mem::zeroed() };
+    match address {
+        IpAddr::V4(v4) => {
+            value.Ipv4.sin_family = AF_INET as u16;
+            value.Ipv4.sin_addr.S_un.S_addr = u32::from_ne_bytes(v4.octets());
+        }
+        IpAddr::V6(v6) => {
+            value.Ipv6.sin6_family = AF_INET6 as u16;
+            value.Ipv6.sin6_addr.u.Byte = v6.octets();
+        }
+    }
+    value
 }
 
 /// Removes ByMeVPN routes and resets the adapter's DNS. Never touches another
@@ -244,6 +272,21 @@ mod tests {
         let state = AdapterState::default();
         assert!(!state.usable());
         assert!(!state.dns_ready());
+    }
+
+    #[test]
+    fn public_destinations_carry_the_right_address_family() {
+        let v4 = sockaddr(IpAddr::V4(PUBLIC_V4));
+        let v6 = sockaddr(IpAddr::V6(PUBLIC_V6));
+        unsafe {
+            assert_eq!(v4.Ipv4.sin_family, AF_INET as u16);
+            assert_eq!(
+                v4.Ipv4.sin_addr.S_un.S_addr,
+                u32::from_ne_bytes([1, 1, 1, 1])
+            );
+            assert_eq!(v6.Ipv6.sin6_family, AF_INET6 as u16);
+            assert_eq!(v6.Ipv6.sin6_addr.u.Byte[0], 0x26);
+        }
     }
 
     #[test]

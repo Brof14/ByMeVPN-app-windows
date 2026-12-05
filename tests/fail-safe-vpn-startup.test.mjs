@@ -94,5 +94,9 @@ test('the adapter, routes and DNS are verified by the service, not by text parsi
   // A start that never produced a usable adapter is a failure.
   assert.match(engine, /let evidence = self\.wait_for_adapter\(ADAPTER_DEADLINE\)/);
   assert.match(engine, /if !evidence\.usable\(\)/);
+  assert.match(engine, /let evidence = self\.wait_for_routes\(evidence\)/);
   assert.match(engine, /if !evidence\.routes_v4/);
+  // Windows' own best-route selection decides, not a raw metric comparison.
+  assert.match(netcheck, /pub fn best_route_luid\(destination: IpAddr\) -> Option<u64>/);
+  assert.match(netcheck, /tunnel_owns_defaults/);
 });

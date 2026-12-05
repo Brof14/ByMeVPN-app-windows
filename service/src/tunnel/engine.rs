@@ -823,6 +823,14 @@ impl Tunnel {
             || lower.contains("failed to listen")
         {
             Code::EngineStartFailed
+        } else if lower.contains("geosite")
+            || lower.contains("geoip")
+            || lower.contains("failed to load config")
+        {
+            // A missing or unreadable routing database is a broken
+            // installation, not a server that does not fit. Telling the user
+            // to pick another server would never fix it.
+            Code::EngineMissing
         } else if lower.contains("failed to parse")
             || lower.contains("infra/conf")
             || lower.contains("unknown field")

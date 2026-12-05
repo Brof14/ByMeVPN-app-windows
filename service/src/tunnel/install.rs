@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 
 use crate::audit;
 use crate::tunnel::integrity;
-use crate::tunnel::pins::{WINTUN_FILE, WINTUN_SHA256, XRAY_FILE, XRAY_SHA256};
+use crate::tunnel::pins::{
+    GEOIP_FILE, GEOSITE_FILE, WINTUN_FILE, WINTUN_SHA256, XRAY_FILE, XRAY_SHA256,
+};
 
 /// Directory the service launches the engine from.
 pub fn engine_dir() -> PathBuf {
@@ -47,6 +49,13 @@ pub fn install_engine(source: &Path) -> Result<usize, String> {
     for (name, expected) in [(XRAY_FILE, XRAY_SHA256), (WINTUN_FILE, WINTUN_SHA256)] {
         integrity::publish_verified(&source.join(name), &directory, name, expected)?;
     }
+    // The routing databases the configuration names (`geoip:*`, `geosite:*`)
+    // are read from the engine directory. Publishing only the binaries left
+    // the core unable to load any configuration, so every server looked
+    // unsuitable until these were copied too.
+    for name in [GEOIP_FILE, GEOSITE_FILE] {
+        integrity::publish_data_file(&source.join(name), &directory, name)?;
+    }
     // The logs live beside the engine and must be readable by the app through
     // the service; creating the directory here means the very first start has
     // somewhere to write instead of failing to open a log.
@@ -59,7 +68,7 @@ pub fn install_engine(source: &Path) -> Result<usize, String> {
         "engine-published",
         "",
     );
-    Ok(2)
+    Ok(4)
 }
 
 /// True when the service directory holds a verified engine.
@@ -70,7 +79,7 @@ pub fn engine_ready() -> bool {
 /// Removes the service's engine copy on uninstall.
 pub fn remove_engine() {
     let directory = engine_dir();
-    for (name, _) in [(XRAY_FILE, ""), (WINTUN_FILE, "")] {
+    for name in [XRAY_FILE, WINTUN_FILE, GEOIP_FILE, GEOSITE_FILE] {
         let _ = std::fs::remove_file(directory.join(name));
     }
     let _ = std::fs::remove_file(directory.join("active-tunnel.json"));

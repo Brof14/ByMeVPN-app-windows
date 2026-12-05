@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::pins::{WINTUN_FILE, WINTUN_SHA256, XRAY_FILE, XRAY_SHA256};
+use super::pins::{
+    GEOIP_FILE, GEOSITE_FILE, MIN_DATA_BYTES, WINTUN_FILE, WINTUN_SHA256, XRAY_FILE, XRAY_SHA256,
+};
 
 /// Read-only, no write sharing: a file another process is rewriting cannot be
 /// swapped between the hash and the launch.
@@ -43,10 +45,28 @@ pub fn hash_file(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-/// True when both engine binaries exist with their pinned hashes.
+/// True when both engine binaries exist with their pinned hashes and the
+/// routing databases the core needs are present beside them.
+///
+/// The databases are not hash-pinned, but they are not optional either: the
+/// generated configuration names `geoip:*` and `geosite:*`, so a directory
+/// without them makes the core refuse to load any configuration at all. That
+/// used to surface as "this server does not fit" for every server.
 pub fn verify_engine_dir(directory: &Path) -> Result<(), String> {
     verify_pinned(&directory.join(XRAY_FILE), XRAY_SHA256)?;
-    verify_pinned(&directory.join(WINTUN_FILE), WINTUN_SHA256)
+    verify_pinned(&directory.join(WINTUN_FILE), WINTUN_SHA256)?;
+    verify_data_file(&directory.join(GEOIP_FILE))?;
+    verify_data_file(&directory.join(GEOSITE_FILE))
+}
+
+/// Checks that a routing database exists and looks like the real file.
+pub fn verify_data_file(path: &Path) -> Result<(), String> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|_| "Не хватает базы маршрутов VPN. Переустановите приложение.".to_string())?;
+    if !metadata.is_file() || metadata.len() < MIN_DATA_BYTES {
+        return Err("База маршрутов VPN повреждена. Переустановите приложение.".to_string());
+    }
+    Ok(())
 }
 
 fn verify_pinned(path: &Path, expected: &str) -> Result<(), String> {
@@ -70,8 +90,8 @@ pub fn wintun_pin() -> &'static str {
 }
 
 /// Files the engine directory must contain, in copy order.
-pub fn engine_files() -> [&'static str; 2] {
-    [XRAY_FILE, WINTUN_FILE]
+pub fn engine_files() -> [&'static str; 4] {
+    [XRAY_FILE, WINTUN_FILE, GEOIP_FILE, GEOSITE_FILE]
 }
 
 /// Verifies that the client image at `path` is the recorded one.
@@ -121,6 +141,35 @@ pub fn publish_verified(
     }
     std::fs::rename(&staging, &target)
         .map_err(|_| "Не удалось установить компонент VPN.".to_string())?;
+    Ok(())
+}
+
+/// Copies a routing database into the engine directory, atomically.
+///
+/// The databases have no pinned hash, so the copy is validated by size before
+/// it is published and again after the copy. A missing source file is a hard
+/// error: publishing only the binaries would produce an engine that accepts no
+/// configuration, which is exactly the failure this is meant to prevent.
+pub fn publish_data_file(source: &Path, directory: &Path, name: &str) -> Result<(), String> {
+    verify_data_file(source)?;
+    std::fs::create_dir_all(directory)
+        .map_err(|_| "Не удалось создать папку компонентов VPN.".to_string())?;
+    let target = directory.join(name);
+    let staging: PathBuf = directory.join(format!("{name}.new"));
+    let _ = std::fs::remove_file(&staging);
+    std::fs::copy(source, &staging)
+        .map_err(|_| "Не удалось подготовить базу маршрутов VPN.".to_string())?;
+    if let Err(message) = verify_data_file(&staging) {
+        let _ = std::fs::remove_file(&staging);
+        return Err(message);
+    }
+    if target.exists() {
+        let previous = directory.join(format!("{name}.old"));
+        let _ = std::fs::remove_file(&previous);
+        let _ = std::fs::rename(&target, &previous);
+    }
+    std::fs::rename(&staging, &target)
+        .map_err(|_| "Не удалось установить базу маршрутов VPN.".to_string())?;
     Ok(())
 }
 
@@ -206,6 +255,32 @@ mod tests {
         std::fs::write(dir.join(XRAY_FILE), b"not the pinned core").unwrap();
         std::fs::write(dir.join(WINTUN_FILE), b"not the pinned tun").unwrap();
         assert!(verify_engine_dir(&dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn routing_databases_are_required_and_must_not_be_empty() {
+        let dir = scratch("data");
+        assert!(verify_data_file(&dir.join(GEOIP_FILE)).is_err());
+        std::fs::write(dir.join(GEOIP_FILE), b"tiny").unwrap();
+        assert!(verify_data_file(&dir.join(GEOIP_FILE)).is_err());
+        std::fs::write(dir.join(GEOIP_FILE), vec![0u8; MIN_DATA_BYTES as usize]).unwrap();
+        assert!(verify_data_file(&dir.join(GEOIP_FILE)).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_data_file_is_published_only_when_it_looks_real() {
+        let dir = scratch("data-publish");
+        let source = dir.join("geosite.dat.source");
+        let engine = dir.join("engine");
+        std::fs::write(&source, b"tiny").unwrap();
+        assert!(publish_data_file(&source, &engine, GEOSITE_FILE).is_err());
+        assert!(!engine.join(GEOSITE_FILE).exists());
+        std::fs::write(&source, vec![1u8; MIN_DATA_BYTES as usize + 1]).unwrap();
+        publish_data_file(&source, &engine, GEOSITE_FILE).expect("published");
+        assert!(engine.join(GEOSITE_FILE).exists());
+        assert!(!engine.join("geosite.dat.new").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

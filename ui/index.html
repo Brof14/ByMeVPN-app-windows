@@ -878,7 +878,7 @@
                 <div class="android-support-card-group">
                   <button type="button" class="android-support-row" id="card-support-about">
                     <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></span>
-                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="1.2.46">Версия 1.2.46</span></span>
+                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="1.2.47">Версия 1.2.47</span></span>
                     <span class="android-support-row-arrow" aria-hidden="true">›</span>
                   </button>
                   <button type="button" class="android-support-row" id="card-support-legal">
@@ -1007,7 +1007,7 @@
                         <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#vShieldGrad)"/>
                       </svg>
                     </div>
-                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="1.2.46">Версия 1.2.46</span></span>
+                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="1.2.47">Версия 1.2.47</span></span>
                   </div>
                 </div>
               </section>
@@ -1423,12 +1423,18 @@
           <button type="button" class="btn-modal-close" data-close-modal="modal-vpn-health" aria-label="Закрыть">×</button>
         </div>
         <p class="modal-desc" data-i18n="vpn_health_desc">Проверка выполняется локально. Пароли и ключи не отображаются.</p>
+        <p id="service-health-summary" class="modal-desc" role="status" aria-live="polite"></p>
         <div id="vpn-health-details" class="mobile-health-results" role="status" aria-live="polite">—</div>
-        <button type="button" id="btn-vpn-health-refresh" class="btn-secondary"
-                data-i18n="vpn_health_refresh">Проверить повторно</button>
-        <button type="button" id="btn-diagnostics-copy" class="btn-secondary"
-                data-i18n="diagnostics_copy">Скопировать отчёт</button>
+        <div class="diagnostics-actions-row">
+          <button type="button" id="btn-vpn-health-refresh" class="btn-secondary"
+                  data-i18n="vpn_health_refresh">Проверить повторно</button>
+          <button type="button" id="btn-diagnostics-copy" class="btn-secondary"
+                  data-i18n="diagnostics_copy">Скопировать отчёт</button>
+          <button type="button" id="btn-service-logs" class="btn-secondary"
+                  data-i18n="diagnostics_logs">Открыть журнал</button>
+        </div>
         <p id="diagnostics-copy-result" class="modal-desc" role="status" aria-live="polite"></p>
+        <pre id="service-log-output" class="service-log-output hidden" tabindex="0"></pre>
       </div>
     </div>
 
@@ -1437,8 +1443,14 @@
       <div class="update-banner-copy">
         <strong id="update-banner-title">Доступно обновление</strong>
         <span id="update-banner-text">Приложение обновится само, ничего скачивать не нужно.</span>
+        <div id="update-progress" class="update-progress hidden">
+          <div class="update-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="update-progress-bar" class="update-progress-bar"></div>
+          </div>
+          <span id="update-progress-detail" class="update-progress-detail"></span>
+        </div>
       </div>
-      <div class="update-banner-actions">
+      <div id="update-banner-actions" class="update-banner-actions">
         <button type="button" id="btn-update-install" class="btn-primary update-banner-button">Обновить</button>
         <button type="button" id="btn-update-later" class="btn-secondary update-banner-button">Позже</button>
       </div>

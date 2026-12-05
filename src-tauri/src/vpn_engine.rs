@@ -73,6 +73,24 @@ mod platform {
         Ok(())
     }
 
+    /// Blocking status read for callers that cannot await: startup recovery,
+    /// service discovery and the update helper. The service's structured
+    /// problem is preserved instead of being flattened into one sentence, so
+    /// "still starting" and "not installed" stay distinguishable.
+    pub fn status_blocking() -> Result<StatusReport, bymevpn_service::errors::Problem> {
+        use bymevpn_service::errors::{Code, Problem};
+        let mapped = |error: ClientError| match error {
+            ClientError::Failed(problem) => problem,
+            ClientError::BadHandshake => Problem::new(Code::IpcProtocolMismatch),
+            ClientError::Pipe(_) => Problem::new(Code::IpcUnavailable),
+        };
+        let mut client = ServiceClient::connect().map_err(mapped)?;
+        client
+            .call(Command::Status)
+            .map_err(mapped)?
+            .ok_or_else(|| Problem::new(Code::ServiceUnresponsive))
+    }
+
     pub async fn status() -> Result<StatusReport, String> {
         let status = tauri::async_runtime::spawn_blocking(|| call(Command::Status))
             .await
@@ -120,6 +138,13 @@ mod unavailable {
     }
 
     pub fn stop_blocking() {}
+
+    pub fn status_blocking(
+    ) -> Result<bymevpn_service::protocol::StatusReport, bymevpn_service::errors::Problem> {
+        Err(bymevpn_service::errors::Problem::new(
+            bymevpn_service::errors::Code::ServiceNotInstalled,
+        ))
+    }
 
     pub async fn repair() -> Result<(), String> {
         Err(service_unavailable())

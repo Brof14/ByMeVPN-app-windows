@@ -2432,6 +2432,58 @@ html, body {
   flex-shrink: 0;
 }
 
+/* Real download progress: bytes on disk, the installer size from the release
+   and the speed of the last second. A step without a measurable share keeps
+   the bar indeterminate instead of inventing a percentage. */
+.update-banner.is-error {
+  border-color: rgba(255, 90, 103, 0.55);
+}
+
+.update-banner.is-done {
+  border-color: var(--border-neon-green);
+}
+
+.update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+  min-width: min(52vw, 320px);
+}
+
+.update-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border-soft);
+  overflow: hidden;
+}
+
+.update-progress-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--neon-btn-grad);
+  transition: width 220ms ease-out;
+}
+
+.update-progress.is-indeterminate .update-progress-bar {
+  width: 34%;
+  animation: update-progress-slide 1.3s ease-in-out infinite;
+}
+
+@keyframes update-progress-slide {
+  0% { transform: translateX(-105%); }
+  100% { transform: translateX(300%); }
+}
+
+.update-progress-detail {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  min-height: 14px;
+}
+
 .update-banner-button {
   min-height: 34px;
   padding: 0 16px;
@@ -3849,4 +3901,31 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-google:active {
     transform: none;
   }
+}
+
+/* Service state and log, shown in the connection diagnostics dialog. */
+.diagnostics-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+
+.service-log-output {
+  max-height: 240px;
+  overflow: auto;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-soft);
+  background: var(--bg-input);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  text-align: left;
+}
+
+#service-health-summary.is-warning {
+  color: var(--warning-color);
 }

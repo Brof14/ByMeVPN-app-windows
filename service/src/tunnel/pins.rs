@@ -16,6 +16,15 @@ pub const WINTUN_SHA256: &str = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f68
 pub const XRAY_FILE: &str = "xray.exe";
 /// File name of the TUN driver library inside the engine directory.
 pub const WINTUN_FILE: &str = "wintun.dll";
+/// GeoIP database the routing rules resolve `geoip:*` names against. The core
+/// looks it up beside itself, so it has to live in the engine directory.
+pub const GEOIP_FILE: &str = "geoip.dat";
+/// GeoSite database the routing rules resolve `geosite:*` names against.
+pub const GEOSITE_FILE: &str = "geosite.dat";
+/// Smallest plausible size of either database. The shipped files are many
+/// megabytes; anything this small cannot be the real data and would leave
+/// every `geoip:`/`geosite:` rule unresolvable.
+pub const MIN_DATA_BYTES: u64 = 64 * 1024;
 
 /// True when `hash` is the pinned official Xray executable.
 pub fn is_official_xray(hash: &str) -> bool {

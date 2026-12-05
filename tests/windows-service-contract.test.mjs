@@ -150,6 +150,22 @@ test('only the pinned engine binaries are ever executed', () => {
   assert.match(read('service/src/tunnel/install.rs'), /harden_directory/);
 });
 
+test('the service publishes the routing databases the config names', () => {
+  const install = read('service/src/tunnel/install.rs');
+  const pins = read('service/src/tunnel/pins.rs');
+  // The generated config resolves geoip:*/geosite:* names, so the databases
+  // must be copied beside the core. Publishing only xray.exe and wintun.dll
+  // made the core reject every configuration with "server not suitable".
+  assert.match(pins, /GEOIP_FILE/);
+  assert.match(pins, /GEOSITE_FILE/);
+  assert.match(install, /publish_data_file\(&source\.join\(name\)/);
+  assert.match(install, /for name in \[GEOIP_FILE, GEOSITE_FILE\]/);
+  assert.match(integrity, /pub fn verify_data_file/);
+  assert.match(integrity, /\[XRAY_FILE, WINTUN_FILE, GEOIP_FILE, GEOSITE_FILE\]/);
+  // The databases are removed with the rest of the engine.
+  assert.match(install, /for name in \[XRAY_FILE, WINTUN_FILE, GEOIP_FILE, GEOSITE_FILE\]/);
+});
+
 test('route and IPv6 evidence comes from Windows itself', () => {
   assert.match(netcheck, /GetIpForwardTable2/);
   assert.match(netcheck, /GetAdaptersAddresses/);

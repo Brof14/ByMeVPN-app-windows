@@ -75,7 +75,10 @@ impl Health {
         Self {
             state,
             installed: !matches!(state, State::NotInstalled),
-            running: matches!(state, State::Running | State::Unresponsive | State::RuntimeUnavailable),
+            running: matches!(
+                state,
+                State::Running | State::Unresponsive | State::RuntimeUnavailable
+            ),
             service_version: None,
             protocol: None,
             engine_ready: false,
@@ -203,14 +206,29 @@ mod platform {
         let scm = scm_state();
         let state = match scm {
             Ok(Some(SERVICE_RUNNING)) => None,
-            Ok(Some(SERVICE_START_PENDING)) => Some(Health::new(State::Starting, Code::ServiceStarting.as_str())),
-            Ok(Some(SERVICE_STOP_PENDING)) => {
-                Some(Health::new(State::Stopping, Code::ServiceInstalledStopped.as_str()))
+            Ok(Some(SERVICE_START_PENDING)) => {
+                Some(Health::new(State::Starting, Code::ServiceStarting.as_str()))
             }
-            Ok(Some(SERVICE_STOPPED)) => Some(Health::new(State::Stopped, Code::ServiceInstalledStopped.as_str())),
-            Ok(None) => Some(Health::new(State::NotInstalled, Code::ServiceNotInstalled.as_str())),
-            Err(_) => Some(Health::new(State::Unknown, Code::ServiceUnresponsive.as_str())),
-            Ok(Some(_)) => Some(Health::new(State::Unknown, Code::ServiceUnresponsive.as_str())),
+            Ok(Some(SERVICE_STOP_PENDING)) => Some(Health::new(
+                State::Stopping,
+                Code::ServiceInstalledStopped.as_str(),
+            )),
+            Ok(Some(SERVICE_STOPPED)) => Some(Health::new(
+                State::Stopped,
+                Code::ServiceInstalledStopped.as_str(),
+            )),
+            Ok(None) => Some(Health::new(
+                State::NotInstalled,
+                Code::ServiceNotInstalled.as_str(),
+            )),
+            Err(_) => Some(Health::new(
+                State::Unknown,
+                Code::ServiceUnresponsive.as_str(),
+            )),
+            Ok(Some(_)) => Some(Health::new(
+                State::Unknown,
+                Code::ServiceUnresponsive.as_str(),
+            )),
         };
         if let Some(mut health) = state {
             fill_text(&mut health);

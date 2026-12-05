@@ -354,6 +354,7 @@ const I18N = {
     diagnostics_copy: "Скопировать отчёт",
     diagnostics_copied: "Отчёт скопирован. В нём нет ключей и личных данных.",
     diagnostics_copy_failed: "Не удалось скопировать отчёт.",
+    diagnostics_logs: "Открыть журнал",
     home_location_title: "МЕСТОПОЛОЖЕНИЕ",
     home_server_connected: "Подключено",
     no_plan_title_line2: "Одно касание.",
@@ -776,6 +777,7 @@ const I18N = {
     diagnostics_copy: "Copy report",
     diagnostics_copied: "Report copied. It contains no keys or personal data.",
     diagnostics_copy_failed: "The report could not be copied.",
+    diagnostics_logs: "Open log",
     home_location_title: "LOCATION",
     home_server_connected: "Connected",
     no_plan_title_line2: "One tap away.",
@@ -1910,6 +1912,10 @@ function setupEventListeners() {
   document.getElementById('btn-vpn-health-check')?.addEventListener('click', () => {
     openModal('modal-vpn-health');
     void refreshVpnHealth();
+    void loadServiceHealth();
+  });
+  document.getElementById('btn-service-logs')?.addEventListener('click', () => {
+    void showServiceLogs();
   });
   document.getElementById('btn-diagnostics-copy')?.addEventListener('click', async () => {
     const result = document.getElementById('diagnostics-copy-result');
@@ -2424,6 +2430,63 @@ async function handleDeleteAccount() {
       }
     }
   );
+}
+
+// What the protection service really is, as reported by Windows and by the
+// service itself. This is the difference between "not installed", "still
+// starting" and "running but not answering", which one sentence used to hide.
+async function loadServiceHealth() {
+  const summary = document.getElementById('service-health-summary');
+  try {
+    const health = await invoke('service_health');
+    if (summary) {
+      const running = health?.state === 'running';
+      const message = running
+        ? uiText('Служба защиты работает.', 'The protection service is running.')
+        : [health?.message, health?.hint].filter(Boolean).join(' ');
+      summary.textContent = message;
+      summary.classList.toggle('is-warning', !running);
+    }
+    return health;
+  } catch (error) {
+    if (summary) {
+      summary.textContent = String(error?.message || error || '');
+      summary.classList.add('is-warning');
+    }
+    return null;
+  }
+}
+
+// The service's log, read through the service itself: the window never opens a
+// protected file, and the service removes secrets before answering.
+async function showServiceLogs() {
+  const output = document.getElementById('service-log-output');
+  const result = document.getElementById('diagnostics-copy-result');
+  if (!output) return;
+  output.classList.remove('hidden');
+  output.textContent = uiText('Читаем журнал службы…', 'Reading the service log…');
+  try {
+    const logs = await invoke('service_logs', { maxBytes: 65536 });
+    const text = String(logs?.text || '').trim();
+    output.textContent = text || uiText('Служба не записала ни одной строки.',
+      'The service has logged nothing yet.');
+    if (result) {
+      result.textContent = logs?.disk_unavailable
+        ? uiText('Журнал хранится только в памяти службы.', 'The log is held in service memory only.')
+        : logs?.truncated
+          ? uiText('Показаны последние строки журнала.', 'The newest log lines are shown.')
+          : '';
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (_) {
+      // Copying is a convenience; the text is already on screen.
+    }
+  } catch (error) {
+    output.textContent = uiText('Не удалось прочитать журнал службы.',
+      'The service log could not be read.');
+    if (result) result.textContent = String(error?.message || error || '');
+  }
 }
 
 // Local health report, explicitly distinct from verified internet egress.
@@ -4006,10 +4069,25 @@ function serverLatencyPresentation(server) {
       : latency === -3 ? uiText('Проверяем…', 'Checking…')
         : latency === -4 ? uiText('В очереди', 'Queued')
           : uiText('Не проверен', 'Not tested');
+  // The value is the median of several handshakes, never the luckiest one. The
+  // range and the share of failed attempts travel with it, so a jumpy
+  // connection is visible instead of being hidden behind one number.
+  const min = Number(server?.rtt_min_ms) || 0;
+  const max = Number(server?.rtt_max_ms) || 0;
+  const loss = Number(server?.rtt_loss_percent) || 0;
+  const viaVpn = server?.ping_method === 'vpn_https';
+  const range = min > 0 && max > min ? uiText(`, от ${min} до ${max} ms`, `, ${min} to ${max} ms`) : '';
+  const unstable = loss > 0
+    ? uiText(`, не ответило ${loss}% попыток`, `, ${loss}% of attempts did not answer`)
+    : '';
   const title = latency > 0
-    ? uiText('Сетевая задержка до сервера (TCP)', 'Network round trip to the server (TCP)')
+    ? (viaVpn
+      ? uiText(`Задержка через VPN: медиана ${latency} ms${range}${unstable}`,
+        `Latency through the VPN: median ${latency} ms${range}${unstable}`)
+      : uiText(`Сетевая задержка до сервера (TCP): медиана ${latency} ms${range}${unstable}`,
+        `Round trip to the server (TCP): median ${latency} ms${range}${unstable}`))
     : label;
-  return { latency, tone, label, title, aria: latency > 0 ? `${title}: ${latency} ms` : label };
+  return { latency, tone, label, title, aria: latency > 0 ? `${title}` : label };
 }
 
 // Windows draws no colour flag emoji, so a flag is painted in CSS from the ISO
@@ -4923,28 +5001,140 @@ let pendingUpdate = null;
 let dismissedUpdateVersion = '';
 let updateCheckTimer = null;
 let updateProgressBound = false;
+// The last real update step, so a repaint never falls back to "not started".
+let updateProgressState = null;
 
 function setUpdateStatus(message) {
   const status = document.getElementById('update-check-status');
   if (status) status.textContent = message;
 }
 
-// The native side reports each real step (download, verification, install,
-// restart). Nothing here guesses progress: if an event does not arrive, the
-// previous line simply stays until the command answers.
+function formatUpdateBytes(value) {
+  const bytes = Number(value) || 0;
+  if (bytes <= 0) return '';
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+// The native side reports each real step with the bytes it has on disk, the
+// installer size and the speed over the last second. Nothing here invents a
+// percentage, and a step without a measurable share keeps the bar indeterminate.
+function renderUpdateProgress(payload) {
+  if (!payload) return;
+  updateProgressState = {...updateProgressState, ...payload};
+  const progress = document.getElementById('update-progress');
+  const track = progress?.querySelector('.update-progress-track');
+  const bar = document.getElementById('update-progress-bar');
+  const detail = document.getElementById('update-progress-detail');
+  const text = effectiveLanguage() === 'en' ? payload.en : payload.ru;
+  if (typeof text === 'string' && text) {
+    setUpdateStatus(text);
+    const bannerText = document.getElementById('update-banner-text');
+    if (bannerText && state.updateInstalling) bannerText.textContent = text;
+  }
+  if (!progress) return;
+  progress.classList.remove('hidden');
+  const total = Number(payload.total) || 0;
+  const received = Number(payload.received) || 0;
+  const percent = Math.max(0, Math.min(100, Number(payload.percent) || 0));
+  const measurable = total > 0 && received > 0;
+  progress.classList.toggle('is-indeterminate', !measurable);
+  if (measurable) {
+    if (bar) bar.style.width = `${percent}%`;
+    track?.setAttribute('aria-valuenow', String(percent));
+  } else {
+    if (bar) bar.style.width = '0%';
+    track?.setAttribute('aria-valuenow', '0');
+  }
+  if (detail) {
+    const size = measurable
+      ? `${formatUpdateBytes(received)} / ${formatUpdateBytes(total)}`
+      : '';
+    const speed = Number(payload.bytes_per_second) > 0
+      ? `${formatUpdateBytes(payload.bytes_per_second)}/s`
+      : '';
+    const parts = [measurable ? `${percent}%` : '', size, speed].filter(Boolean);
+    detail.textContent = parts.join(' · ');
+  }
+}
+
 function bindUpdateProgress() {
   if (updateProgressBound) return;
   const listen = window.__TAURI__?.event?.listen;
   if (typeof listen !== 'function') return;
   updateProgressBound = true;
-  const binding = listen('update-progress', event => {
-    const payload = event?.payload;
-    if (!payload) return;
-    const text = effectiveLanguage() === 'en' ? payload.en : payload.ru;
-    if (typeof text === 'string' && text) setUpdateStatus(text);
-  });
-  if (binding && typeof binding.catch === 'function') {
-    binding.catch(() => { updateProgressBound = false; });
+  const progress = listen('update-progress', event => renderUpdateProgress(event?.payload));
+  if (progress && typeof progress.catch === 'function') {
+    progress.catch(() => { updateProgressBound = false; });
+  }
+  // The native side reports the verified outcome of an attempt, including one
+  // that finished while this window was closed for the installation.
+  const outcome = listen('update-state', event => applyUpdateSnapshot(event?.payload, {notify: true}));
+  if (outcome && typeof outcome.catch === 'function') outcome.catch(() => {});
+}
+
+function setUpdateBanner({title, text, tone = '', actions = false}) {
+  const banner = document.getElementById('update-banner');
+  if (!banner) return;
+  banner.classList.toggle('hidden', false);
+  banner.classList.toggle('is-error', tone === 'error');
+  banner.classList.toggle('is-done', tone === 'done');
+  const heading = document.getElementById('update-banner-title');
+  const body = document.getElementById('update-banner-text');
+  if (heading) heading.textContent = title;
+  if (body) body.textContent = text;
+  const buttons = document.getElementById('update-banner-actions');
+  if (buttons) buttons.classList.toggle('hidden', !actions);
+  const progress = document.getElementById('update-progress');
+  if (!state.updateInstalling && progress) progress.classList.add('hidden');
+}
+
+// A finished attempt is shown only after the native side has verified the new
+// version, the service and the pipe. "Installed" is never claimed by the UI
+// because a command returned.
+function applyUpdateSnapshot(snapshot, {notify = false} = {}) {
+  const phase = String(snapshot?.phase || '');
+  if (!phase || phase === 'idle') return;
+  const version = String(snapshot?.version || '');
+  if (phase === 'succeeded') {
+    dismissedUpdateVersion = version;
+    pendingUpdate = null;
+    renderUpdateBanner();
+    setUpdateBanner({
+      title: uiText('Обновление установлено', 'The update is installed'),
+      text: uiText(`ByMeVPN ${version} установлен и проверен.`,
+        `ByMeVPN ${version} is installed and verified.`),
+      tone: 'done',
+      actions: false,
+    });
+    if (notify) showToast(uiText(`ByMeVPN обновлён до ${version}.`,
+      `ByMeVPN was updated to ${version}.`));
+    void acknowledgeUpdate();
+    return;
+  }
+  if (phase === 'failed' || phase === 'rolled_back') {
+    const message = String(snapshot?.message || '').trim() || uiText(
+      'Обновление не установилось. Приложение продолжает работать.',
+      'The update was not installed. The app keeps working.');
+    setUpdateBanner({
+      title: phase === 'rolled_back'
+        ? uiText('Обновление отменено', 'The update was cancelled')
+        : uiText('Обновление не установилось', 'The update failed'),
+      text: message,
+      tone: 'error',
+      actions: !!pendingUpdate,
+    });
+    if (notify) showToast(message, true);
+    void acknowledgeUpdate();
+  }
+}
+
+async function acknowledgeUpdate() {
+  try {
+    await invoke('update_acknowledge');
+  } catch (_) {
+    // The record is only a notice; failing to clear it changes nothing else.
   }
 }
 
@@ -4954,12 +5144,24 @@ function renderUpdateBanner() {
   const show = !!pendingUpdate && dismissedUpdateVersion !== pendingUpdate.version;
   banner.classList.toggle('hidden', !show);
   if (!show) return;
+  if (state.updateInstalling) return;
+  banner.classList.remove('is-error', 'is-done');
   const title = document.getElementById('update-banner-title');
   const text = document.getElementById('update-banner-text');
   if (title) title.textContent = uiText(`Доступно обновление ${pendingUpdate.version}`,
     `Update ${pendingUpdate.version} is available`);
-  if (text) text.textContent = uiText('Приложение обновится само, ничего скачивать не нужно.',
-    'The app updates itself; nothing to download.');
+  if (text) {
+    const size = formatUpdateBytes(pendingUpdate.size);
+    text.textContent = size
+      ? uiText(`Приложение скачает и установит обновление само (${size}).`,
+        `The app will download and install it by itself (${size}).`)
+      : uiText('Приложение обновится само, ничего скачивать не нужно.',
+        'The app updates itself; nothing to download.');
+  }
+  const buttons = document.getElementById('update-banner-actions');
+  if (buttons) buttons.classList.remove('hidden');
+  const progress = document.getElementById('update-progress');
+  if (progress) progress.classList.add('hidden');
 }
 
 async function checkForUpdates({ manual = false } = {}) {
@@ -4991,28 +5193,47 @@ async function installAvailableUpdate() {
   if (!pendingUpdate || state.updateInstalling) return;
   const button = document.getElementById('btn-update-install');
   state.updateInstalling = true;
+  updateProgressState = null;
   bindUpdateProgress();
   if (button) {
     button.disabled = true;
     button.textContent = uiText('Обновляем…', 'Updating…');
   }
+  const later = document.getElementById('btn-update-later');
+  if (later) later.disabled = true;
+  renderUpdateBanner();
+  setUpdateBanner({
+    title: uiText(`Обновляем ByMeVPN до ${pendingUpdate.version}`,
+      `Updating ByMeVPN to ${pendingUpdate.version}`),
+    text: uiText('Загрузка начнётся сейчас. Это окно само откроется снова.',
+      'The download starts now. This window reopens by itself.'),
+    actions: false,
+  });
   setUpdateStatus(uiText('Скачиваем обновление…', 'Downloading the update…'));
   try {
-    // Resolves only once the installer really started, so the message below is
-    // never shown for a download or verification that failed.
+    // Resolves only once the helper has confirmed it owns the installation, so
+    // the window is never closed by a download or verification that failed.
     await invoke('update_install', { version: pendingUpdate.version });
-    setUpdateStatus(uiText('Устанавливаем…', 'Installing…'));
-    showToast(uiText('Обновление установлено. Приложение сейчас закроется — откройте его снова.',
-      'The update is installed. The app will close now — open it again.'));
+    const title = document.getElementById('update-banner-title');
+    const text = document.getElementById('update-banner-text');
+    if (title) title.textContent = uiText('Устанавливаем обновление',
+      'Installing the update');
+    if (text) {
+      text.textContent = uiText('Приложение сейчас закроется, установит обновление и запустится снова само.',
+        'The app will close, install the update and start again by itself.');
+    }
+    setUpdateStatus(uiText('Передаём установку…', 'Handing over to the installer…'));
   } catch (error) {
     state.updateInstalling = false;
     if (button) {
       button.disabled = false;
       button.textContent = uiText('Обновить', 'Update');
     }
+    if (later) later.disabled = false;
     setUpdateStatus(uiText('Обновление не установилось', 'The update was not installed'));
     showToast(error?.message || uiText('Не удалось установить обновление.',
       'Could not install the update.'), true);
+    renderUpdateBanner();
   }
 }
 
@@ -5021,11 +5242,24 @@ function dismissUpdateBanner() {
   renderUpdateBanner();
 }
 
+// The stored outcome of the last attempt, so a window that opens after an
+// installation reports what happened instead of looking untouched.
+async function loadUpdateOutcome() {
+  try {
+    const snapshot = await invoke('update_status');
+    applyUpdateSnapshot(snapshot, {notify: true});
+  } catch (_) {
+    // Without the record the window simply shows no update notice.
+  }
+}
+
 function scheduleUpdateChecks() {
   if (updateCheckTimer) {
     clearInterval(updateCheckTimer);
     updateCheckTimer = null;
   }
+  bindUpdateProgress();
+  void loadUpdateOutcome();
   if (state.settings.backgroundUpdates === false) return;
   void checkForUpdates();
   updateCheckTimer = setInterval(() => { void checkForUpdates(); }, UPDATE_CHECK_INTERVAL_MS);

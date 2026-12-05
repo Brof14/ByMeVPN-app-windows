@@ -21,6 +21,35 @@ pub async fn diagnostics_report() -> Result<String, String> {
     crate::vpn_engine::diagnostics().await
 }
 
+/// What the protection service really is: registered, starting, running,
+/// unreachable, or from another version. The window uses this instead of
+/// turning every transport failure into "reinstall the app".
+#[command]
+pub async fn service_health() -> Result<crate::service_health::Health, String> {
+    tauri::async_runtime::spawn_blocking(crate::service_health::probe)
+        .await
+        .map_err(|_| "Не удалось проверить службу защиты.".to_string())
+}
+
+/// The service's own log tail, read through the pipe.
+///
+/// The application never opens the service's files: they belong to SYSTEM, and
+/// reading them directly would either fail or require rights the window must
+/// not have. The service redacts secrets before answering.
+#[command]
+pub async fn service_logs(max_bytes: Option<u32>) -> Result<serde_json::Value, String> {
+    let limit = max_bytes.unwrap_or(64 * 1024).clamp(4096, 512 * 1024);
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        crate::vpn_engine::call(bymevpn_service::protocol::Command::Logs { max_bytes: limit })
+    })
+    .await
+    .map_err(|_| crate::vpn_engine::service_unavailable())??;
+    let logs = status
+        .and_then(|status| status.logs)
+        .ok_or_else(|| "Служба защиты не передала журнал.".to_string())?;
+    serde_json::to_value(logs).map_err(|_| "Служба защиты вернула неожиданный журнал.".to_string())
+}
+
 /// Reads the current kernel protection state.
 #[command]
 pub async fn kill_switch_status() -> Result<Value, String> {

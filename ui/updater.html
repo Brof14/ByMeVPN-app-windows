@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#030a1c">
+  <title>Обновление ByMeVPN</title>
+  <link rel="stylesheet" href="./styles.css">
+  <style>
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-deep);
+      color: var(--text-primary);
+      font-family: var(--font-family);
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--border-accent);
+      border-radius: 16px;
+      box-sizing: border-box;
+      background:
+        radial-gradient(120% 90% at 15% 0%, rgba(0, 119, 255, 0.22) 0%, transparent 60%),
+        radial-gradient(110% 80% at 100% 100%, rgba(46, 233, 184, 0.14) 0%, transparent 55%),
+        var(--bg-deep);
+    }
+    .updater-titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px 6px;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .updater-brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+    .updater-brand .neon-green { color: var(--neon-green); }
+    .updater-close {
+      width: 28px;
+      height: 28px;
+      border: 1px solid var(--border-soft);
+      border-radius: 8px;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .updater-close:disabled { opacity: 0.35; cursor: default; }
+    .updater-close:not(:disabled):hover {
+      color: var(--text-primary);
+      border-color: var(--border-accent);
+    }
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 16px;
+      padding: 6px 26px 22px;
+    }
+    .updater-heading {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 650;
+      letter-spacing: 0.2px;
+    }
+    .updater-version {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .updater-stage {
+      margin: 0;
+      min-height: 22px;
+      font-size: 14px;
+      color: var(--text-soft);
+    }
+    .updater-track {
+      position: relative;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-soft);
+      overflow: hidden;
+    }
+    .updater-bar {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: var(--neon-btn-grad);
+      transition: width 220ms ease-out;
+    }
+    .updater-track.is-indeterminate .updater-bar {
+      width: 38%;
+      animation: updater-slide 1.35s ease-in-out infinite;
+    }
+    @keyframes updater-slide {
+      0% { transform: translateX(-105%); }
+      100% { transform: translateX(275%); }
+    }
+    .updater-detail {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+      min-height: 16px;
+    }
+    .updater-note {
+      margin: 0;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--text-muted);
+    }
+    .updater-error {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--danger-color);
+    }
+    .updater-icon {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 216, 255, 0.08);
+      border: 1px solid var(--border-neon-cyan);
+    }
+    .updater-icon.is-done {
+      background: rgba(46, 233, 184, 0.12);
+      border-color: var(--border-neon-green);
+    }
+    .updater-icon.is-failed {
+      background: rgba(255, 90, 103, 0.12);
+      border-color: rgba(255, 90, 103, 0.4);
+    }
+    .updater-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+    .updater-button {
+      padding: 9px 20px;
+      border-radius: var(--radius-btn);
+      border: none;
+      background: var(--neon-btn-grad);
+      color: var(--mint-dark-text);
+      font-weight: 650;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header class="updater-titlebar" data-tauri-drag-region>
+    <div class="updater-brand" data-tauri-drag-region>
+      <svg width="20" height="22" viewBox="0 0 92 104" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="updaterShieldGrad" x1="2" y1="80" x2="94" y2="17" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#0077ff"/>
+            <stop offset="0.55" stop-color="#00d8ff"/>
+            <stop offset="1" stop-color="#42f59b"/>
+          </linearGradient>
+        </defs>
+        <path d="M15 11Q46 -1 77 11Q90 44 72 72Q60 88 46 100Q32 88 20 72Q2 44 15 11Z" stroke="url(#updaterShieldGrad)" stroke-width="7" stroke-linejoin="round"/>
+        <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#updaterShieldGrad)"/>
+      </svg>
+      <span>ByMe<span class="neon-green">VPN</span></span>
+    </div>
+    <button type="button" id="updater-close" class="updater-close" aria-label="Закрыть" disabled>×</button>
+  </header>
+
+  <main>
+    <div id="updater-icon" class="updater-icon" aria-hidden="true">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#00d8ff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v11m0 0 4-4m-4 4-4-4"/>
+        <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+      </svg>
+    </div>
+    <div class="updater-heading">
+      <h1 id="updater-title">Обновление ByMeVPN</h1>
+      <span id="updater-version" class="updater-version"></span>
+    </div>
+    <p id="updater-stage" class="updater-stage" role="status" aria-live="polite">Готовим обновление…</p>
+    <div id="updater-track" class="updater-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div id="updater-bar" class="updater-bar"></div>
+    </div>
+    <div class="updater-detail">
+      <span id="updater-percent"></span>
+      <span id="updater-size"></span>
+    </div>
+    <p id="updater-error" class="updater-error hidden" role="alert"></p>
+    <p id="updater-note" class="updater-note">
+      Приложение закроется на время установки и запустится снова само.
+      Не выключайте компьютер.
+    </p>
+    <div id="updater-actions" class="updater-actions hidden">
+      <button type="button" id="updater-done" class="updater-button">Закрыть</button>
+    </div>
+  </main>
+
+  <script type="module">
+    const invoke = window.__TAURI__?.core?.invoke;
+    const listen = window.__TAURI__?.event?.listen;
+    const testLanguage = String(navigator.language || '').toLowerCase();
+    const preferRussian = testLanguage.startsWith('ru');
+
+    const elements = {
+      title: document.getElementById('updater-title'),
+      version: document.getElementById('updater-version'),
+      stage: document.getElementById('updater-stage'),
+      track: document.getElementById('updater-track'),
+      bar: document.getElementById('updater-bar'),
+      percent: document.getElementById('updater-percent'),
+      size: document.getElementById('updater-size'),
+      error: document.getElementById('updater-error'),
+      note: document.getElementById('updater-note'),
+      icon: document.getElementById('updater-icon'),
+      actions: document.getElementById('updater-actions'),
+      close: document.getElementById('updater-close'),
+      done: document.getElementById('updater-done'),
+    };
+
+    const text = (ru, en) => (preferRussian ? ru : en) || ru;
+    const formatBytes = value => {
+      const bytes = Number(value) || 0;
+      if (bytes <= 0) return '';
+      if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+      if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+      return `${Math.round(bytes / 1024)} KB`;
+    };
+
+    // Stages that have no measurable share of the work: the installer's own
+    // copy phase cannot report a percentage, so the bar stays indeterminate
+    // instead of pretending to know.
+    const indeterminateStages = new Set([
+      'waiting', 'installing', 'service', 'starting', 'verifying', 'rollback',
+    ]);
+
+    function render(payload, download) {
+      if (!payload) return;
+      const stage = String(payload.stage || '');
+      const version = String(payload.version || '');
+      if (version) {
+        elements.version.textContent = text(`Версия ${version}`, `Version ${version}`);
+      }
+      const message = preferRussian ? payload.ru : (payload.en || payload.ru);
+      elements.stage.textContent = message || '';
+      const isDone = payload.done === true;
+      const isFailed = stage === 'failed';
+      const indeterminate = indeterminateStages.has(stage);
+      elements.track.classList.toggle('is-indeterminate', indeterminate && !isDone);
+      if (isDone || isFailed) {
+        elements.track.classList.remove('is-indeterminate');
+        elements.bar.style.width = isFailed ? '0%' : '100%';
+        elements.track.setAttribute('aria-valuenow', isFailed ? '0' : '100');
+      }
+      if (download && Number(download.total) > 0) {
+        const percent = Math.max(0, Math.min(100, Number(download.percent) || 0));
+        if (!indeterminate) {
+          elements.bar.style.width = `${percent}%`;
+          elements.track.setAttribute('aria-valuenow', String(percent));
+        }
+        elements.percent.textContent = `${percent}%`;
+        const received = formatBytes(download.received);
+        const total = formatBytes(download.total);
+        const speed = Number(download.bytes_per_second) > 0
+          ? `${formatBytes(download.bytes_per_second)}/s`
+          : '';
+        elements.size.textContent = [received && total ? `${received} / ${total}` : '', speed]
+          .filter(Boolean).join(' • ');
+      } else if (indeterminate) {
+        elements.percent.textContent = '';
+        elements.size.textContent = '';
+      }
+      elements.error.classList.toggle('hidden', !isFailed);
+      if (isFailed) {
+        elements.error.textContent = payload.error || message || '';
+        elements.icon.classList.add('is-failed');
+        elements.icon.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff5a67" stroke-width="1.9" stroke-linecap="round"><path d="M12 7v7m0 3.5h.01"/><circle cx="12" cy="12" r="9"/></svg>';
+      } else if (isDone) {
+        elements.icon.classList.add('is-done');
+        elements.icon.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2ee9b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.2 4.2L19 7"/></svg>';
+      }
+      if (isDone || isFailed) {
+        elements.note.classList.add('hidden');
+        elements.actions.classList.remove('hidden');
+        elements.close.disabled = false;
+        elements.done.textContent = isFailed ? text('Закрыть', 'Close') : text('Готово', 'Done');
+      }
+    }
+
+    // The last state is read first, so a window that opens after a stage has
+    // already been reported is never blank.
+    let latestDownload = null;
+    if (typeof invoke === 'function') {
+      try {
+        const initial = await invoke('helper_progress');
+        render(initial, null);
+      } catch (_) {}
+      if (typeof listen === 'function') {
+        await listen('helper-progress', event => {
+          const payload = event?.payload;
+          if (payload && payload.stage === 'downloading') {
+            latestDownload = payload;
+          }
+          render(payload, latestDownload);
+        });
+      }
+    }
+
+    const close = () => {
+      if (typeof invoke === 'function') void invoke('helper_close');
+    };
+    elements.close.addEventListener('click', close);
+    elements.done.addEventListener('click', close);
+  </script>
+</body>
+</html>

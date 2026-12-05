@@ -1138,77 +1138,6 @@ fn server_array(data: &Value) -> Option<&Vec<Value>> {
         .or_else(|| data.get("raw_array").and_then(Value::as_array))
 }
 
-/// Round-trip time to the server's own endpoint over a single TCP handshake:
-/// no Xray process, no TUN, no payload. The catalogue shows this while the
-/// HTTPS-through-VPN probe has to stay off.
-///
-/// The name is resolved before the clock starts and every returned address is
-/// raced, so the number is the handshake and nothing else. Resolving inside the
-/// measurement charged DNS to the server and reported hundreds of milliseconds
-/// for endpoints that answer in tens; trying the addresses one by one made a
-/// dual-stack host whose first record is unreachable burn the whole budget.
-///
-/// A first handshake also pays for everything the path has not set up yet: the
-/// Wi-Fi radio waking, ARP, an expired NAT entry. One such unlucky handshake
-/// used to be shown as the server's distance, so every row looked far away.
-/// A slow result is therefore timed once more and the smaller value wins; a
-/// quick one is reported immediately.
-async fn measure_tcp_rtt(host: &str, port: u16, budget: Duration) -> Option<u32> {
-    let deadline = tokio::time::Instant::now() + budget;
-    let resolve_budget = deadline.saturating_duration_since(tokio::time::Instant::now());
-    let lookup = tokio::time::timeout(resolve_budget, tokio::net::lookup_host((host, port)))
-        .await
-        .ok()?
-        .ok()?;
-    let addrs: Vec<std::net::SocketAddr> = lookup.collect();
-    if addrs.is_empty() {
-        return None;
-    }
-    let first = race_handshakes(&addrs, deadline).await?;
-    if first <= RTT_RECHECK_ABOVE_MS {
-        return Some(first);
-    }
-    Some(
-        race_handshakes(&addrs, deadline)
-            .await
-            .map_or(first, |second| second.min(first)),
-    )
-}
-
-/// Above this round trip a single handshake is re-timed before it is shown.
-const RTT_RECHECK_ABOVE_MS: u32 = 200;
-
-/// Fastest successful handshake among the endpoint's addresses, bounded by
-/// `deadline`. Unfinished attempts are dropped with the task set.
-async fn race_handshakes(
-    addrs: &[std::net::SocketAddr],
-    deadline: tokio::time::Instant,
-) -> Option<u32> {
-    let mut tasks = tokio::task::JoinSet::new();
-    for addr in addrs {
-        let addr = *addr;
-        tasks.spawn(async move {
-            let started = std::time::Instant::now();
-            if tokio::net::TcpStream::connect(addr).await.is_err() {
-                return None;
-            }
-            let elapsed = started.elapsed().as_millis();
-            Some(u32::try_from(elapsed).unwrap_or(u32::MAX).max(1))
-        });
-    }
-    let mut best: Option<u32> = None;
-    let collect = async {
-        while let Some(joined) = tasks.join_next().await {
-            if let Ok(Some(rtt)) = joined {
-                best = Some(best.map_or(rtt, |current: u32| current.min(rtt)));
-            }
-        }
-    };
-    let collect_budget = deadline.saturating_duration_since(tokio::time::Instant::now());
-    let _ = tokio::time::timeout(collect_budget, collect).await;
-    best
-}
-
 fn server_ping_cache_key(node_code: &str, config: &Value) -> String {
     let serialized = serde_json::to_vec(config).unwrap_or_default();
     let mut digest = Sha256::new();
@@ -1373,7 +1302,7 @@ pub async fn get_servers(
     // which server is near — without a process or a payload. The values are
     // joined back into the catalogue itself: background latency events used to
     // arrive after the rows were painted, so every server read "not tested".
-    let mut latencies: HashMap<String, u32> = HashMap::new();
+    let mut latencies: HashMap<String, crate::latency::Latency> = HashMap::new();
     if should_probe && !rtt_targets.is_empty() {
         // One slot per row: a fixed cap of 12 left every server past the
         // twelfth queued behind the timeout, so its row showed no value at all.
@@ -1385,9 +1314,9 @@ pub async fn get_servers(
                 let Ok(_permit) = slots.acquire_owned().await else {
                     return None;
                 };
-                measure_tcp_rtt(&host, port, rtt_budget)
+                crate::latency::probe(&host, port, rtt_budget)
                     .await
-                    .map(|rtt| (code, rtt))
+                    .map(|latency| (code, latency))
             });
         }
         let collect = async {
@@ -1398,8 +1327,9 @@ pub async fn get_servers(
             }
         };
         // A filtered or rate-limited network must never hold the catalogue
-        // open; unanswered rows simply stay unmeasured.
-        let _ = tokio::time::timeout(Duration::from_millis(1000), collect).await;
+        // open; unanswered rows simply stay unmeasured. The wait covers the
+        // probing budget, because a median needs more than one handshake.
+        let _ = tokio::time::timeout(rtt_budget + Duration::from_millis(250), collect).await;
     }
     for server in normalized.iter_mut() {
         let code = server
@@ -1407,9 +1337,15 @@ pub async fn get_servers(
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        if let Some(rtt) = latencies.get(&code).copied() {
-            server["ping"] = json!(rtt);
-            server["rtt_ms"] = json!(rtt);
+        if let Some(latency) = latencies.get(&code).copied() {
+            // The median is the answer; the range and the failed share travel
+            // with it so a jumpy connection is visible in the UI.
+            server["ping"] = json!(latency.median);
+            server["rtt_ms"] = json!(latency.median);
+            server["rtt_min_ms"] = json!(latency.min);
+            server["rtt_max_ms"] = json!(latency.max);
+            server["rtt_samples"] = json!(latency.samples);
+            server["rtt_loss_percent"] = json!(latency.loss_percent());
         }
     }
     // The server in use keeps the value measured while Windows still routed
@@ -2344,7 +2280,9 @@ async fn vpn_start_inner(
         // the TUN exists: afterwards Xray's own stack answers locally.
         let latency_host = host.to_string();
         let latency_task = tauri::async_runtime::spawn(async move {
-            measure_tcp_rtt(&latency_host, endpoint_port, Duration::from_millis(900)).await
+            crate::latency::probe(&latency_host, endpoint_port, Duration::from_millis(900))
+                .await
+                .map(|latency| latency.median)
         });
 
         cancellation_requested()?;

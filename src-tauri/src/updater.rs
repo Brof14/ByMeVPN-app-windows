@@ -22,6 +22,10 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 
+use crate::update_state::{
+    self, Confirmation, HandoffAck, HandoffRequest, Phase, Recovery, UpdateState,
+};
+
 /// Public latest release. Only HTTPS is used; the manifest is read with the
 /// same TLS stack (Rustls) as the account API.
 pub const RELEASE_API: &str =
@@ -47,7 +51,6 @@ const MAX_REDIRECTS: usize = 5;
 const DOWNLOAD_ATTEMPTS: u32 = 3;
 /// A download that produces no bytes for this long is treated as dead.
 const STALL_TIMEOUT: Duration = Duration::from_secs(45);
-const STAGING_DIR: &str = "ByMeVPN-Update";
 
 /// What the UI needs to offer an update. Deliberately small: no URLs, no
 /// asset names, nothing the frontend could get wrong.
@@ -88,12 +91,31 @@ pub enum Stage {
     Launch,
     /// The published release is not the version the user agreed to install.
     NotNewer,
+    /// The helper never confirmed that it owns the install.
+    Handoff,
 }
 
 impl Stage {
     /// Whether repeating the same request could plausibly succeed.
     fn retryable(self) -> bool {
         matches!(self, Stage::Metadata | Stage::Truncated | Stage::HttpStatus)
+    }
+
+    /// Stable code shared with the service's error catalogue.
+    fn code(self) -> &'static str {
+        match self {
+            Stage::Metadata | Stage::HttpStatus | Stage::Malformed | Stage::TooManyRedirects => {
+                "UPDATE_METADATA_FAILED"
+            }
+            Stage::MissingInstaller
+            | Stage::MissingChecksum
+            | Stage::TooLarge
+            | Stage::Truncated
+            | Stage::Disk => "UPDATE_DOWNLOAD_FAILED",
+            Stage::UntrustedHost | Stage::DigestMismatch => "UPDATE_INTEGRITY_FAILED",
+            Stage::Launch | Stage::Handoff => "UPDATE_LAUNCH_FAILED",
+            Stage::NotNewer => "UPDATE_METADATA_FAILED",
+        }
     }
 }
 
@@ -133,6 +155,7 @@ impl UpdateError {
             Stage::Disk => "Не удалось сохранить обновление на диск.",
             Stage::Launch => "Не удалось запустить установку обновления.",
             Stage::NotNewer => "Опубликовано другое обновление. Попробуйте ещё раз.",
+            Stage::Handoff => "Установщик не принял обновление. Приложение продолжает работать.",
         }
     }
 }
@@ -318,6 +341,22 @@ impl UpdateClient {
         destination: &Path,
         max: u64,
     ) -> Result<u64, UpdateError> {
+        self.download_to_file_with_progress(url, destination, max, |_| {})
+            .await
+    }
+
+    /// The same download, reporting the bytes already on disk after every chunk
+    /// so the window can show real progress instead of a spinner.
+    pub async fn download_to_file_with_progress<F>(
+        &self,
+        url: &str,
+        destination: &Path,
+        max: u64,
+        mut on_progress: F,
+    ) -> Result<u64, UpdateError>
+    where
+        F: FnMut(u64),
+    {
         if let Some(parent) = destination.parent() {
             std::fs::create_dir_all(parent).map_err(|error| disk_error(error.to_string()))?;
         }
@@ -328,7 +367,10 @@ impl UpdateClient {
                 let backoff = 500 * 2u64.pow(attempt - 1);
                 tokio::time::sleep(Duration::from_millis(backoff)).await;
             }
-            match self.attempt_download(url, &part, max).await {
+            match self
+                .attempt_download(url, &part, max, &mut on_progress)
+                .await
+            {
                 Ok(size) => {
                     if destination.exists() {
                         let _ = std::fs::remove_file(destination);
@@ -350,7 +392,16 @@ impl UpdateClient {
         Err(last_error.unwrap_or_else(|| UpdateError::new(Stage::Truncated, "no attempt")))
     }
 
-    async fn attempt_download(&self, url: &str, part: &Path, max: u64) -> Result<u64, UpdateError> {
+    async fn attempt_download<F>(
+        &self,
+        url: &str,
+        part: &Path,
+        max: u64,
+        on_progress: &mut F,
+    ) -> Result<u64, UpdateError>
+    where
+        F: FnMut(u64),
+    {
         let mut have = std::fs::metadata(part).map(|meta| meta.len()).unwrap_or(0);
         if have >= max {
             // Nothing sensible to resume: the partial file is already too big.
@@ -377,6 +428,7 @@ impl UpdateClient {
             std::fs::File::create(part).map_err(|error| disk_error(error.to_string()))?
         };
         let mut total = have;
+        on_progress(total);
         loop {
             let chunk = tokio::time::timeout(STALL_TIMEOUT, response.chunk())
                 .await
@@ -391,6 +443,7 @@ impl UpdateClient {
             }
             file.write_all(&chunk)
                 .map_err(|error| disk_error(error.to_string()))?;
+            on_progress(total);
         }
         file.flush()
             .map_err(|error| disk_error(error.to_string()))?;
@@ -626,10 +679,6 @@ fn is_newer(candidate: &str, running: &str) -> bool {
     }
 }
 
-fn running_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}
-
 /// The digest published for exactly `installer_name`.
 ///
 /// CRLF files, `sha256sum`'s `*` binary marker and blank lines are all normal,
@@ -664,20 +713,23 @@ fn part_path(destination: &Path) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Leftovers from a previous interrupted attempt must never be resumed by a
-/// different release, so any `.part` file is dropped before a new download.
-fn discard_partial_downloads(directory: &Path) {
+/// A `.part` file belongs to the exact installer name it was started for, so a
+/// resumed download keeps its bytes. Partial files of other releases are
+/// dropped: they can never be resumed by this one.
+fn remove_other_partials(directory: &Path, keep: &str) {
     let Ok(entries) = std::fs::read_dir(directory) else {
         return;
     };
+    let keep = format!("{keep}.part");
     for entry in entries.flatten() {
-        if entry.path().to_string_lossy().ends_with(".part") {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.ends_with(".part") && name != keep {
             let _ = std::fs::remove_file(entry.path());
         }
     }
 }
 
-fn hash_file(path: &Path) -> Result<String, UpdateError> {
+pub fn hash_file(path: &Path) -> Result<String, UpdateError> {
     let mut file = std::fs::File::open(path).map_err(|error| disk_error(error.to_string()))?;
     let mut hasher = Sha256::new();
     let mut buffer = vec![0u8; 64 * 1024];
@@ -719,13 +771,12 @@ pub async fn check_with(client: &UpdateClient) -> Result<Option<UpdateInfo>, Upd
     }))
 }
 
-/// Stages the UI shows while an update runs.
+/// Stages the window shows while an update runs.
 #[derive(Clone, Copy)]
 pub enum Step {
     Downloading,
     Verifying,
-    Installing,
-    Restarting,
+    Handoff,
 }
 
 impl Step {
@@ -733,8 +784,7 @@ impl Step {
         match self {
             Step::Downloading => "downloading",
             Step::Verifying => "verifying",
-            Step::Installing => "installing",
-            Step::Restarting => "restarting",
+            Step::Handoff => "handoff",
         }
     }
 
@@ -742,8 +792,7 @@ impl Step {
         match self {
             Step::Downloading => "Скачиваем обновление…",
             Step::Verifying => "Проверяем файл…",
-            Step::Installing => "Устанавливаем…",
-            Step::Restarting => "Перезапускаем приложение…",
+            Step::Handoff => "Передаём установку…",
         }
     }
 
@@ -751,32 +800,164 @@ impl Step {
         match self {
             Step::Downloading => "Downloading the update…",
             Step::Verifying => "Checking the file…",
-            Step::Installing => "Installing…",
-            Step::Restarting => "Restarting the app…",
+            Step::Handoff => "Handing over to the installer…",
         }
     }
 }
 
-fn announce(app: &AppHandle, step: Step) {
-    let _ = app.emit(
-        "update-progress",
-        serde_json::json!({ "stage": step.key(), "ru": step.ru(), "en": step.en() }),
-    );
+fn announce(app: &AppHandle, step: Step, detail: serde_json::Value) {
+    let mut payload = serde_json::json!({
+        "stage": step.key(),
+        "ru": step.ru(),
+        "en": step.en(),
+    });
+    if let (Some(payload), serde_json::Value::Object(extra)) = (payload.as_object_mut(), detail) {
+        payload.extend(extra);
+    }
+    let _ = app.emit("update-progress", payload);
+}
+
+/// How far a download got, in the units the window shows: bytes, percent and a
+/// speed measured over the last second of transfer rather than an average that
+/// hides a stalled connection.
+struct DownloadProgress {
+    total: u64,
+    started: std::time::Instant,
+    last_report: std::time::Instant,
+    last_bytes: u64,
+}
+
+impl DownloadProgress {
+    fn new(total: u64) -> Self {
+        let now = std::time::Instant::now();
+        Self {
+            total,
+            started: now,
+            last_report: now,
+            last_bytes: 0,
+        }
+    }
+
+    fn payload(&mut self, received: u64) -> serde_json::Value {
+        let elapsed = self.last_report.elapsed().as_secs_f64();
+        let speed = if elapsed > 0.2 {
+            let delta = received.saturating_sub(self.last_bytes);
+            self.last_report = std::time::Instant::now();
+            self.last_bytes = received;
+            (delta as f64 / elapsed) as u64
+        } else {
+            0
+        };
+        let percent = if self.total == 0 {
+            0
+        } else {
+            (received.saturating_mul(100) / self.total).min(100)
+        };
+        serde_json::json!({
+            "received": received,
+            "total": self.total,
+            "percent": percent,
+            "bytes_per_second": speed,
+            "elapsed_seconds": self.started.elapsed().as_secs(),
+        })
+    }
+}
+
+/// Version this binary was built as.
+pub fn running_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// The application the update replaces. Read from Windows' uninstall record,
+/// which the installer writes only after the files are in place.
+const PRODUCT_NAME: &str = "ByMeVPN";
+/// How long the helper has to confirm that it owns the installation.
+const HANDOFF_ACK_TIMEOUT: Duration = Duration::from_secs(20);
+/// Win32 flag: the helper has no window of its own before its WebView exists,
+/// and it must never inherit a console from the application.
+const HELPER_NAME_PREFIX: &str = "bymevpn-update-helper-";
+
+/// Handoff confirmed: the helper owns the install and the window may close.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Handoff {
+    pub version: String,
+    pub correlation: String,
+}
+
+/// What the window shows about the last attempt, including attempts finished by
+/// a previous run of the application.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct UpdateSnapshot {
+    pub phase: &'static str,
+    pub version: Option<String>,
+    pub correlation: String,
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub installed_version: String,
+    pub confirmed: bool,
+}
+
+fn snapshot_of(state: &UpdateState) -> UpdateSnapshot {
+    UpdateSnapshot {
+        phase: state.phase.key(),
+        version: state.target_version.clone(),
+        correlation: state.correlation.clone(),
+        code: state.code.clone(),
+        message: state.message.clone(),
+        installed_version: crate::process_util::installed_version(PRODUCT_NAME)
+            .unwrap_or_else(|| running_version().to_string()),
+        confirmed: state.confirmed,
+    }
+}
+
+/// The persisted record, read for the window.
+pub fn snapshot() -> UpdateSnapshot {
+    snapshot_of(&update_state::load_at(&update_state::default_dir()))
 }
 
 /// Download the published installer for `version`, verify it against the
-/// checksum from the same release, and start the silent install.
+/// checksum from the same release, hand it to a helper that will survive this
+/// process, and only then let the window close.
 ///
-/// The application exits only once the installer is running, so route and DNS
-/// cleanup on exit still happens normally, and a download or verification
-/// failure leaves the app running with an explanation.
-pub async fn install(app: &AppHandle, version: &str) -> Result<(), String> {
-    install_verified(app, version)
-        .await
-        .map_err(|error| error.to_string())
+/// Every outcome is persisted before it is returned, so a window that is killed
+/// mid-update leaves a record the restarted application can act on.
+pub async fn install(app: &AppHandle, version: &str) -> Result<Handoff, String> {
+    let dir = update_state::default_dir();
+    let now = update_state::now_secs();
+    let mut state = update_state::load_at(&dir);
+    if state.begin(version, now).is_err() {
+        return Err("Обновление уже выполняется. Дождитесь его завершения.".to_string());
+    }
+    let _ = update_state::save_at(&dir, &state);
+    match install_inner(app, version, &dir, &state).await {
+        Ok(handoff) => {
+            state.set_phase(Phase::Handoff, update_state::now_secs());
+            let _ = update_state::save_at(&dir, &state);
+            Ok(handoff)
+        }
+        Err(error) => {
+            state.fail(
+                error.stage.code(),
+                error.message(),
+                update_state::now_secs(),
+            );
+            let _ = update_state::save_at(&dir, &state);
+            Err(error.to_string())
+        }
+    }
 }
 
-async fn install_verified(app: &AppHandle, version: &str) -> Result<(), UpdateError> {
+async fn install_inner(
+    app: &AppHandle,
+    version: &str,
+    dir: &Path,
+    state: &UpdateState,
+) -> Result<Handoff, UpdateError> {
+    if running_version() == version
+        || crate::process_util::installed_version(PRODUCT_NAME).as_deref() == Some(version)
+    {
+        return Err(UpdateError::new(Stage::NotNewer, "already installed"));
+    }
     let client = UpdateClient::new()?;
     let meta = client.release_metadata().await?;
     if meta.version != version {
@@ -787,17 +968,29 @@ async fn install_verified(app: &AppHandle, version: &str) -> Result<(), UpdateEr
         .await?;
     let expected = published_digest(&checksums, &meta.installer_name)?;
 
-    let directory = std::env::temp_dir().join(STAGING_DIR);
-    std::fs::create_dir_all(&directory).map_err(|error| disk_error(error.to_string()))?;
-    discard_partial_downloads(&directory);
-    let installer = directory.join(&meta.installer_name);
+    std::fs::create_dir_all(dir).map_err(|error| disk_error(error.to_string()))?;
+    remove_other_partials(dir, &meta.installer_name);
+    let installer = dir.join(&meta.installer_name);
 
-    announce(app, Step::Downloading);
+    announce(app, Step::Downloading, serde_json::Value::Null);
+    let mut progress = DownloadProgress::new(meta.installer_size);
+    let mut last_emit = std::time::Instant::now();
     let written = client
-        .download_to_file(&meta.installer_url, &installer, MAX_INSTALLER_BYTES)
+        .download_to_file_with_progress(
+            &meta.installer_url,
+            &installer,
+            MAX_INSTALLER_BYTES,
+            |received| {
+                // The window is repainted a few times a second, never per chunk.
+                if last_emit.elapsed() >= Duration::from_millis(200) {
+                    last_emit = std::time::Instant::now();
+                    announce(app, Step::Downloading, progress.payload(received));
+                }
+            },
+        )
         .await?;
 
-    announce(app, Step::Verifying);
+    announce(app, Step::Verifying, serde_json::Value::Null);
     let actual = hash_file(&installer)?;
     if actual != expected {
         let _ = std::fs::remove_file(&installer);
@@ -808,50 +1001,115 @@ async fn install_verified(app: &AppHandle, version: &str) -> Result<(), UpdateEr
         return Err(UpdateError::new(Stage::Truncated, "size mismatch"));
     }
 
-    announce(app, Step::Installing);
-    launch(&installer, app).await
+    announce(app, Step::Handoff, serde_json::Value::Null);
+    let (request, mut helper) = stage_handoff(dir, &meta, &installer, &expected, state)?;
+    // The helper writes its acknowledgement only once it owns the update; until
+    // then this window stays open and working.
+    await_ack(dir, &request, &mut helper).await?;
+    Ok(Handoff {
+        version: meta.version,
+        correlation: request.correlation,
+    })
 }
 
-/// Start the NSIS package unattended and leave the app once it is really
-/// running. A silent install that fails immediately is reported instead of
-/// closing a working application.
-async fn launch(installer: &Path, app: &AppHandle) -> Result<(), UpdateError> {
-    let mut child = std::process::Command::new(installer)
-        .arg("/S")
-        .spawn()
+/// Copies this executable out of the installation, copies the previous
+/// binaries aside for a rollback, and starts the helper that will run the
+/// installer after this process is gone.
+fn stage_handoff(
+    dir: &Path,
+    meta: &ReleaseMeta,
+    installer: &Path,
+    digest: &str,
+    state: &UpdateState,
+) -> Result<(HandoffRequest, std::process::Child), UpdateError> {
+    let exe = std::env::current_exe()
+        .map_err(|error| UpdateError::new(Stage::Launch, error.to_string()))?;
+    let install_dir = exe
+        .parent()
+        .ok_or_else(|| UpdateError::new(Stage::Launch, "no install directory"))?;
+    let helper_path = dir.join(format!("{HELPER_NAME_PREFIX}{}.exe", meta.version));
+    let _ = std::fs::remove_file(&helper_path);
+    std::fs::copy(&exe, &helper_path)
         .map_err(|error| UpdateError::new(Stage::Launch, error.to_string()))?;
 
-    let deadline = std::time::Instant::now() + Duration::from_millis(2000);
-    loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                if !status.success() {
-                    return Err(UpdateError::new(
-                        Stage::Launch,
-                        format!("installer exited with {status}"),
-                    ));
-                }
-                // Finished inside the grace window: files are already replaced.
-                app.exit(0);
-                return Ok(());
-            }
-            Ok(None) => {
-                if std::time::Instant::now() >= deadline {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-            Err(error) => {
-                return Err(UpdateError::new(Stage::Launch, error.to_string()));
-            }
-        }
+    // A rollback can only promise something it has a copy of.
+    let backup = update_state::backup_dir(dir);
+    let _ = std::fs::remove_dir_all(&backup);
+    std::fs::create_dir_all(&backup).map_err(|error| disk_error(error.to_string()))?;
+    std::fs::copy(&exe, backup.join("ByMeVPN.exe"))
+        .map_err(|error| disk_error(error.to_string()))?;
+    let service_binary = install_dir.join("service").join("ByMeVPNService.exe");
+    if service_binary.exists() {
+        std::fs::copy(&service_binary, backup.join("ByMeVPNService.exe"))
+            .map_err(|error| disk_error(error.to_string()))?;
     }
 
-    // Still running: it is waiting for this process to exit before replacing
-    // files. Leaving now avoids the deadlock of each waiting for the other.
-    announce(app, Step::Restarting);
-    app.exit(0);
-    Ok(())
+    let request = HandoffRequest {
+        version: meta.version.clone(),
+        previous_version: state.previous_version.clone(),
+        correlation: state.correlation.clone(),
+        installer: installer.to_string_lossy().to_string(),
+        installer_sha256: digest.to_string(),
+        install_dir: install_dir.to_string_lossy().to_string(),
+        exe: exe.to_string_lossy().to_string(),
+        backup_dir: backup.to_string_lossy().to_string(),
+        update_dir: dir.to_string_lossy().to_string(),
+        parent_pid: std::process::id(),
+    };
+    update_state::write_json(&update_state::request_path(dir), &request)
+        .map_err(|error| UpdateError::new(Stage::Handoff, error))?;
+    let _ = std::fs::remove_file(update_state::ack_path(dir));
+    let _ = std::fs::remove_file(update_state::confirm_path(dir));
+
+    // The helper's own log is the only trace when it fails before its window
+    // exists; the window itself reports everything after that.
+    let log = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("helper.log"))
+        .ok();
+    let mut command = std::process::Command::new(&helper_path);
+    command
+        .arg("--update-helper")
+        .arg(update_state::request_path(dir));
+    command.stdin(std::process::Stdio::null());
+    if let Some(log) = log {
+        let error_log = log
+            .try_clone()
+            .map_err(|error| UpdateError::new(Stage::Launch, error.to_string()))?;
+        command.stdout(log).stderr(error_log);
+    }
+    crate::process_util::detach(&mut command);
+    let child = command
+        .spawn()
+        .map_err(|error| UpdateError::new(Stage::Launch, error.to_string()))?;
+    Ok((request, child))
+}
+
+/// Waits for the helper's acknowledgement. A helper that dies, or never
+/// answers, leaves the application running instead of closing it into nothing.
+async fn await_ack(
+    dir: &Path,
+    request: &HandoffRequest,
+    helper: &mut std::process::Child,
+) -> Result<(), UpdateError> {
+    let deadline = std::time::Instant::now() + HANDOFF_ACK_TIMEOUT;
+    while std::time::Instant::now() < deadline {
+        if let Some(ack) = update_state::read_json::<HandoffAck>(&update_state::ack_path(dir)) {
+            if ack.accepted && ack.correlation == request.correlation {
+                if !crate::process_util::is_alive(ack.helper_pid) {
+                    return Err(UpdateError::new(Stage::Handoff, "helper exited"));
+                }
+                return Ok(());
+            }
+        }
+        if matches!(helper.try_wait(), Ok(Some(_))) {
+            return Err(UpdateError::new(Stage::Handoff, "helper exited early"));
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    let _ = helper.kill();
+    Err(UpdateError::new(Stage::Handoff, "no acknowledgement"))
 }
 
 #[tauri::command]
@@ -859,9 +1117,160 @@ pub async fn update_check() -> Result<Option<UpdateInfo>, String> {
     check().await
 }
 
+/// Starts the update and resolves only when the helper owns it. The window is
+/// closed by the caller after it has shown that message.
 #[tauri::command]
-pub async fn update_install(app: AppHandle, version: String) -> Result<(), String> {
-    install(&app, &version).await
+pub async fn update_install(app: AppHandle, version: String) -> Result<Handoff, String> {
+    let handoff = install(&app, &version).await?;
+    // Give the window the moment it needs to paint the handoff, then leave so
+    // the installer can replace files. Cleanup on exit still runs normally.
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        handle.exit(0);
+    });
+    Ok(handoff)
+}
+
+/// The last recorded attempt, for the window to report after a restart.
+#[tauri::command]
+pub fn update_status() -> UpdateSnapshot {
+    snapshot()
+}
+
+/// Marks a finished attempt as shown, so the notice appears exactly once.
+#[tauri::command]
+pub fn update_acknowledge() {
+    let dir = update_state::default_dir();
+    let mut state = update_state::load_at(&dir);
+    state.acknowledge(update_state::now_secs());
+    let _ = update_state::save_at(&dir, &state);
+}
+
+/// `--after-update <version>` is passed by the installer when it restarts the
+/// application, so the window knows it is the result of an update.
+pub fn launched_after_update() -> Option<String> {
+    let mut arguments = std::env::args().skip(1);
+    while let Some(argument) = arguments.next() {
+        if argument == "--after-update" {
+            return arguments.next();
+        }
+        if let Some(version) = argument.strip_prefix("--after-update=") {
+            return Some(version.to_string());
+        }
+    }
+    None
+}
+
+/// What the restarted application concludes about itself.
+struct InstallHealth {
+    version_ok: bool,
+    problem: Option<String>,
+}
+
+/// Checks that the version that is running is the one that was installed, that
+/// the protection service came back, and that it answers on the pipe.
+async fn verify_running_install(version: &str) -> InstallHealth {
+    if running_version() != version {
+        return InstallHealth {
+            version_ok: false,
+            problem: Some(
+                "Обновление установилось не полностью. Установите приложение заново.".to_string(),
+            ),
+        };
+    }
+    let health = crate::service_health::ensure_running(Duration::from_secs(25));
+    if !health.state.is_usable() {
+        return InstallHealth {
+            version_ok: true,
+            problem: Some(health.message),
+        };
+    }
+    if crate::vpn_engine::status().await.is_err() {
+        return InstallHealth {
+            version_ok: true,
+            problem: Some("Служба защиты не отвечает. Перезапустите приложение.".to_string()),
+        };
+    }
+    InstallHealth {
+        version_ok: true,
+        problem: None,
+    }
+}
+
+/// Runs once the window is up.
+///
+/// It is the only place that turns "an update was in flight" into a result the
+/// user sees, and it is deliberately stricter than the installer's exit code:
+/// the running version, the service and the pipe all have to agree before the
+/// update is called successful.
+pub async fn startup_recovery(app: &AppHandle) -> Option<UpdateSnapshot> {
+    let dir = update_state::default_dir();
+    let mut state = update_state::load_at(&dir);
+    let installed = crate::process_util::installed_version(PRODUCT_NAME)
+        .unwrap_or_else(|| running_version().to_string());
+    let recovery = update_state::recover(&state, &installed);
+    let launched = launched_after_update();
+    let now = update_state::now_secs();
+    match recovery {
+        Recovery::Nothing => return None,
+        Recovery::Installed { version } => {
+            // The installer names the version it restarted. A different one
+            // means the files and the request disagree, and that must be
+            // reported rather than called a success.
+            if let Some(launched) = launched.as_deref() {
+                if launched != version {
+                    state.fail(
+                        "UPDATE_VERIFY_FAILED",
+                        "Установленная версия не совпадает с обновлением. Установите приложение заново.",
+                        now,
+                    );
+                    let _ = update_state::save_at(&dir, &state);
+                    let snapshot = snapshot_of(&state);
+                    let _ = app.emit("update-state", &snapshot);
+                    return Some(snapshot);
+                }
+            }
+            let health = verify_running_install(&version).await;
+            if health.version_ok {
+                // The helper may still be waiting for proof that this window
+                // works; its own timeout expires on its own if it is gone.
+                let confirmation = Confirmation {
+                    correlation: state.correlation.clone(),
+                    version: version.clone(),
+                };
+                let _ = update_state::write_json(&update_state::confirm_path(&dir), &confirmation);
+            }
+            match health.problem {
+                Some(problem) => state.fail("UPDATE_VERIFY_FAILED", &problem, now),
+                None => {
+                    state.succeed(now);
+                    state.confirmed = true;
+                }
+            }
+            let _ = update_state::save_at(&dir, &state);
+        }
+        Recovery::Interrupted { .. } => {
+            state.fail(
+                "UPDATE_INTERRUPTED",
+                "Обновление прервалось. Приложение работает на прежней версии.",
+                now,
+            );
+            let _ = update_state::save_at(&dir, &state);
+        }
+        Recovery::Unknown { .. } => {
+            state.fail(
+                "UPDATE_VERIFY_FAILED",
+                "Установлена неизвестная версия приложения. Установите обновление снова.",
+                now,
+            );
+            let _ = update_state::save_at(&dir, &state);
+        }
+        Recovery::Failed { .. } | Recovery::RolledBack { .. } => {}
+    }
+    let snapshot = snapshot_of(&state);
+    let _ = app.emit("update-state", &snapshot);
+    Some(snapshot)
 }
 
 #[cfg(test)]
@@ -1141,6 +1550,7 @@ mod tests {
             Stage::Disk,
             Stage::Launch,
             Stage::NotNewer,
+            Stage::Handoff,
         ] {
             let message = UpdateError::new(stage, "x").message();
             assert!(message.ends_with('.'), "{message}");

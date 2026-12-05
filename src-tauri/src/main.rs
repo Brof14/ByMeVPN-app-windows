@@ -4,11 +4,16 @@ mod api_transport;
 mod egress;
 mod google_desktop;
 mod installed_apps;
+mod latency;
 mod net_watch;
+mod process_util;
 mod protection;
 mod service;
+mod service_health;
 mod tun_health;
+mod update_state;
 mod updater;
+mod updater_helper;
 mod vpn_engine;
 mod window_layout;
 
@@ -21,10 +26,28 @@ use tauri::{
 use tauri_plugin_deep_link::DeepLinkExt;
 
 fn main() {
+    // The elevated copy that restores a previous version does one job and ends.
+    if let Some(request) = updater_helper::rollback_request() {
+        std::process::exit(updater_helper::run_rollback(request));
+    }
     tauri::Builder::default()
         .manage(service::AppState::default())
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
+            // Update helper mode: this process installs an update whose window
+            // has already closed. It shows the progress window and drives the
+            // installation, and none of the VPN window's machinery runs here.
+            if let Some(request) = updater_helper::helper_request() {
+                if let Some(main_window) = app.get_webview_window("main") {
+                    let _ = main_window.hide();
+                }
+                updater_helper::start(app.handle(), request);
+                return Ok(());
+            }
+            // The update helper's window belongs to the helper process only.
+            if let Some(updater_window) = app.get_webview_window("updater") {
+                let _ = updater_window.hide();
+            }
             // A previous process may have been killed with a tunnel running.
             // The service, not this process, is what can repair routes and DNS,
             // and it does so without any elevated rights in the app.
@@ -39,6 +62,10 @@ fn main() {
             }
             if let Some(window) = app.get_webview_window("main") {
                 window_layout::fit_to_monitor(&window)?;
+                // The window starts hidden so the update helper, which builds
+                // the same configuration, never flashes a VPN window before its
+                // own progress window appears.
+                let _ = window.show();
             }
             let open = MenuItem::with_id(app, "open", "Открыть ByMeVPN", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
@@ -71,6 +98,12 @@ fn main() {
             // The service supervises the core and repairs the adapter; this
             // loop only reacts to a physical link change and to a tunnel that
             // went down, and it never spawns a privileged command itself.
+            // Finish what an update started: confirm the running version, the
+            // service and the pipe, then report the outcome once.
+            let recovery = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let _ = crate::updater::startup_recovery(&recovery).await;
+            });
             let watchdog = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
@@ -166,7 +199,13 @@ fn main() {
             service::open_support_email,
             updater::update_check,
             updater::update_install,
+            updater::update_status,
+            updater::update_acknowledge,
+            updater_helper::helper_progress,
+            updater_helper::helper_close,
             protection::kill_switch_status,
+            protection::service_health,
+            protection::service_logs,
             protection::kill_switch_set,
             protection::service_status,
             protection::diagnostics_report

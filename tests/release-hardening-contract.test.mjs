@@ -54,46 +54,42 @@ test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and 
   assert.match(main, /interval\(std::time::Duration::from_secs\(2\)\)/);
 });
 
-test('catalogue latency is one TCP handshake and never starts Xray per row', () => {
-  assert.match(native, /async fn measure_tcp_rtt\(/);
-  // The name is resolved first and the clock starts on the handshake, so a slow
-  // resolver never shows up as server latency.
-  assert.match(native, /tokio::net::lookup_host\(\(host, port\)\)/);
-  assert.match(native, /tokio::net::TcpStream::connect\(addr\)/);
-  // One slot per row: a fixed cap left the servers past it unmeasured.
-  assert.match(native, /Semaphore::new\(rtt_targets\.len\(\)\.min\(32\)\)/);
-  assert.match(native, /rtt_targets\.push\(/);
-  assert.match(native, /JoinSet::new\(\)/);
+test('catalogue latency is a median of several handshakes, never the minimum', () => {
+  const latency = read('src-tauri/src/latency.rs');
+  // One discarded warm-up, several timed samples, median reported.
+  assert.match(latency, /const SAMPLES: usize = 3;/);
+  assert.match(latency, /pub fn summarize\(samples: &\[u32\]\) -> Option<\(u32, u32, u32\)>/);
+  assert.match(latency, /median/);
+  assert.match(latency, /loss_percent/);
+  assert.match(latency, /pub struct Latency/);
+  // The service uses it for every row and labels what the number is.
+  assert.match(native, /crate::latency::probe\(/);
   assert.match(native, /"ping_method": "tcp_rtt"/);
-  // The measured round trip travels back with the catalogue, so the list paints
-  // its values instead of waiting for a later event.
-  assert.match(native, /server\["rtt_ms"\] = json!\(rtt\)/);
-  // A live tunnel is not a reason to skip the probe: the handshake uses the
-  // same path the client does, so latency stays readable while connected.
-  const probeGate = native.split('let should_probe =')[1].split(';')[0];
-  assert.doesNotMatch(probeGate, /tunnel/);
-  // A fresh connect reports the endpoint round trip, not the HTTPS time of a
-  // cold tunnel, so the displayed ping stays truthful.
+  assert.match(native, /rtt_min_ms/);
+  assert.match(native, /rtt_max_ms/);
+  assert.match(native, /rtt_loss_percent/);
+  // The old "take the smaller of two handshakes" shortcut is gone: a lucky
+  // number must not be presented as the server distance.
+  assert.doesNotMatch(native, /RTT_RECHECK_ABOVE_MS/);
+  assert.doesNotMatch(native, /fn race_handshakes/);
+  assert.doesNotMatch(native, /map_or\(first, \|second\| second\.min\(first\)\)/);
+  // One slot per row, and the catalogue never waits longer than the probes.
+  assert.match(native, /Semaphore::new\(rtt_targets\.len\(\)\.min\(32\)\)/);
+  assert.match(native, /JoinSet::new\(\)/);
+  assert.match(native, /server\["rtt_ms"\] = json!\(latency\.median\)/);
+  assert.match(native, /timeout\(rtt_budget \+ Duration::from_millis\(250\), collect\)/);
+  // A live tunnel skips the direct probe: connect() there is answered locally,
+  // which would read as a one-millisecond server.
+  assert.match(native, /if supported && valid_endpoint && active_tunnel\.is_none\(\) \{/);
+  // The connect path reports the same median of the endpoint round trip.
   assert.match(
     native,
-    /measure_tcp_rtt\(&latency_host, endpoint_port, Duration::from_millis\(900\)\)/,
+    /crate::latency::probe\(&latency_host, endpoint_port, Duration::from_millis\(900\)\)/,
   );
-  // The handshake is measured before any route changes: once the TUN owns the
-  // default route, Xray's own stack answers it locally and every server reads
-  // "1 ms". It therefore starts before the preflight, not inside the tunnel.
   assert.ok(
     native.indexOf('let latency_task') <
       native.indexOf('crate::vpn_engine::start(spec)'),
   );
-  assert.ok(
-    native.indexOf('let latency_task') <
-      native.indexOf('let proof = if crate::egress::wait_for_attestation_listener('),
-  );
-  // While connected the catalogue must not measure a tunnel-local handshake:
-  // the probe is skipped and the pre-tunnel round trip is shown instead.
-  assert.match(native, /let active_tunnel = state[\s\S]{0,200}tunnel\.lock\(\)/);
-  assert.match(native, /active_tunnel\.is_none\(\)/);
-  assert.match(native, /if let Some\(\(node_code, cached_ping, port, password\)\) = active_tunnel/);
 });
 
 test('preview builds stay drafts while a tagged release is published', () => {

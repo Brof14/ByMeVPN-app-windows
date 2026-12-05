@@ -106,7 +106,7 @@ test('the restarted application verifies itself before claiming success', () => 
   assert.match(updater, /if running_version\(\) != version \{/);
   assert.match(updater, /crate::service_health::ensure_running\(Duration::from_secs\(25\)\)/);
   assert.match(updater, /crate::vpn_engine::status\(\)\.await\.is_err\(\)/);
-  assert.match(updater, /update_state::write_json\(\n                    &update_state::confirm_path\(&dir\),/);
+  assert.match(updater, /update_state::write_json\(&update_state::confirm_path\(&dir\), &confirmation\)/);
   assert.match(updater, /fn launched_after_update\(\) -> Option<String>/);
   // The native task runs at startup, before the window is used.
   assert.match(main, /crate::updater::startup_recovery\(&recovery\)\.await/);

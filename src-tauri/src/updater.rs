@@ -17,7 +17,6 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -680,10 +679,6 @@ fn is_newer(candidate: &str, running: &str) -> bool {
     }
 }
 
-fn running_version() -> &'static str {
-    env!("CARGO_PKG_VERSION")
-}
-
 /// The digest published for exactly `installer_name`.
 ///
 /// CRLF files, `sha256sum`'s `*` binary marker and blank lines are all normal,
@@ -1061,7 +1056,8 @@ fn stage_handoff(
         update_dir: dir.to_string_lossy().to_string(),
         parent_pid: std::process::id(),
     };
-    update_state::write_json(&update_state::request_path(dir), &request)?;
+    update_state::write_json(&update_state::request_path(dir), &request)
+        .map_err(|error| UpdateError::new(Stage::Handoff, error))?;
     let _ = std::fs::remove_file(update_state::ack_path(dir));
     let _ = std::fs::remove_file(update_state::confirm_path(dir));
 

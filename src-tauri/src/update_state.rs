@@ -245,7 +245,7 @@ pub fn recover(state: &UpdateState, installed: &str) -> Recovery {
                 Some(target) if target == installed => Recovery::Installed {
                     version: target.to_string(),
                 },
-                Some(target) if state.previous_version == installed => Recovery::Interrupted {
+                Some(_target) if state.previous_version == installed => Recovery::Interrupted {
                     version: installed.to_string(),
                 },
                 Some(target) => Recovery::Unknown {

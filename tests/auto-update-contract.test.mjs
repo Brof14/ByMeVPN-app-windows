@@ -39,7 +39,7 @@ test('the window never closes before a helper owns the installation', () => {
   // No acknowledgement means no exit: the application keeps working.
   assert.match(updater, /Stage::Handoff, "no acknowledgement"/);
   // The command exits only after the handoff resolved.
-  const command = updater.split('pub async fn update_install(')[1].split('\n}\n')[0];
+  const command = updater.split('pub async fn update_install(')[1].split(/\r?\n}\r?\n/)[0];
   assert.match(command, /let handoff = install\(&app, &version\)\.await\?;/);
   assert.match(command, /handle\.exit\(0\);/);
 });
@@ -91,7 +91,10 @@ test('the update state survives a restart and refuses a second attempt', () => {
     assert.match(state, new RegExp(`^    ${phase},`, 'm'), phase);
   }
   assert.match(state, /pub const STALE_AFTER_SECS: u64 = 45 \* 60;/);
-  assert.match(state, /if self\.phase\.is_active\(\) && !self\.is_stale\(now\) \{\n            return Err\(Busy::Running\);/);
+  assert.match(
+    state,
+    /if self\.phase\.is_active\(\) && !self\.is_stale\(now\) \{\r?\n\s*return Err\(Busy::Running\);/,
+  );
   assert.match(state, /pub fn recover\(state: &UpdateState, installed: &str\) -> Recovery/);
   assert.match(state, /std::fs::rename\(&temporary, &target\)/);
   // A record from before a reboot is resolved against the running version.

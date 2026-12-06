@@ -54,8 +54,17 @@ test('the helper installs, verifies, restarts and can roll back', () => {
   // The file the application verified is verified again before it runs.
   assert.match(helper, /crate::updater::hash_file\(&installer\)/);
   assert.match(helper, /if digest != request\.installer_sha256 \{/);
-  // The installer runs silently and restarts the app as the signed-in user.
-  assert.match(helper, /\.arg\("\/S"\)\.arg\("\/R"\)\.arg\("\/ARGS"\)/);
+  // The installer runs silently but elevated: a per-machine package cannot
+  // write into Program Files from a standard-user helper.
+  assert.match(helper, /crate::process_util::run_elevated\(&installer, &arguments\)/);
+  assert.match(helper, /--after-update \{\}/);
+  // The installer never restarts the app itself (`/R` would relaunch it
+  // elevated); the helper starts it as the signed-in user instead.
+  assert.doesNotMatch(helper, /\.arg\("\/R"\)/);
+  assert.match(helper, /launch_installed_app\(&request\.exe\);\n\s+if let Some\(health\)/);
+  // A dismissed elevation prompt is its own outcome and never a rollback.
+  assert.match(helper, /cancelled: code == crate::process_util::ERROR_CANCELLED/);
+  assert.match(helper, /if problem\.cancelled \{/);
   // Exit codes are not proof: the installed version is read back.
   assert.match(helper, /fn wait_for_installed_version\(version: &str\) -> bool/);
   assert.match(helper, /crate::process_util::installed_version\(PRODUCT_NAME\)/);

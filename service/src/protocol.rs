@@ -122,8 +122,16 @@ pub struct TunnelSpec {
     /// Port the endpoint listens on, used for the kill switch allowlist.
     pub endpoint_port: u16,
     pub bypass_ru: bool,
+    /// Ads and trackers are blocked unless the client explicitly asks for
+    /// them: a missing field means the safe, default-on behaviour.
+    #[serde(default = "default_ad_block")]
     pub ad_block: String,
     pub dns_mode: String,
+    /// Block QUIC (UDP 443) for traffic that would otherwise be proxied, so a
+    /// browser falls back to TCP at once instead of waiting out HTTP/3 inside
+    /// the tunnel. Absent in older clients, which means the safe default.
+    #[serde(default = "default_true")]
+    pub quic_block: bool,
     #[serde(default)]
     pub split_apps: Vec<String>,
     /// Session document exactly as the backend returned it.
@@ -134,6 +142,14 @@ pub struct TunnelSpec {
     pub probe_password: String,
     /// Arm the kernel kill switch before the first packet.
     pub kill_switch: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_ad_block() -> String {
+    "recommended".to_string()
 }
 
 /// A validated, normalised endpoint.

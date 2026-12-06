@@ -28,11 +28,11 @@ fn scratch(name: &str) -> PathBuf {
 fn a_handoff_request_and_its_acknowledgement_round_trip_through_disk() {
     let dir = scratch("handoff");
     let request = HandoffRequest {
-        version: "1.2.47".to_string(),
+        version: "1.2.48".to_string(),
         previous_version: "1.2.46".to_string(),
         correlation: "c0ffee".to_string(),
         installer: dir
-            .join("ByMeVPN_1.2.47_x64-setup.exe")
+            .join("ByMeVPN_1.2.48_x64-setup.exe")
             .to_string_lossy()
             .to_string(),
         installer_sha256: "a".repeat(64),
@@ -72,15 +72,15 @@ fn the_restarted_application_reads_the_outcome_from_the_record() {
     let dir = scratch("recovery");
     let mut state = UpdateState::new("1.2.46");
     state
-        .begin("1.2.47", update_state::now_secs())
+        .begin("1.2.48", update_state::now_secs())
         .expect("begin");
     state.set_phase(Phase::Installing, update_state::now_secs());
     save_at(&dir, &state).expect("save");
     let loaded = load_at(&dir);
     assert_eq!(
-        recover(&loaded, "1.2.47"),
+        recover(&loaded, "1.2.48"),
         Recovery::Installed {
-            version: "1.2.47".to_string()
+            version: "1.2.48".to_string()
         }
     );
     assert_eq!(
@@ -96,18 +96,18 @@ fn a_second_attempt_is_refused_while_one_is_running() {
     let dir = scratch("busy");
     let mut state = UpdateState::new("1.2.46");
     state
-        .begin("1.2.47", update_state::now_secs())
+        .begin("1.2.48", update_state::now_secs())
         .expect("begin");
     save_at(&dir, &state).expect("save");
     let mut loaded = load_at(&dir);
     assert_eq!(
-        loaded.begin("1.2.47", update_state::now_secs() + 1),
+        loaded.begin("1.2.48", update_state::now_secs() + 1),
         Err(Busy::Running)
     );
     // A record abandoned long ago is reclaimed: the update is not blocked for
     // ever by a process that died mid-download.
     assert!(loaded
-        .begin("1.2.47", update_state::now_secs() + STALE_AFTER_SECS + 1)
+        .begin("1.2.48", update_state::now_secs() + STALE_AFTER_SECS + 1)
         .is_ok());
 }
 
@@ -116,34 +116,34 @@ fn success_is_only_reported_until_it_is_acknowledged() {
     let dir = scratch("confirmed");
     let mut state = UpdateState::new("1.2.46");
     state
-        .begin("1.2.47", update_state::now_secs())
+        .begin("1.2.48", update_state::now_secs())
         .expect("begin");
     state.succeed(update_state::now_secs());
     save_at(&dir, &state).expect("save");
     let confirmation = Confirmation {
         correlation: state.correlation.clone(),
-        version: "1.2.47".to_string(),
+        version: "1.2.48".to_string(),
     };
     update_state::write_json(&confirm_path(&dir), &confirmation).expect("write confirmation");
     let read_back: Confirmation =
         update_state::read_json(&confirm_path(&dir)).expect("confirmation readable");
-    assert_eq!(read_back.version, "1.2.47");
+    assert_eq!(read_back.version, "1.2.48");
     assert_eq!(read_back.correlation, state.correlation);
     let mut loaded = load_at(&dir);
     assert_eq!(
-        recover(&loaded, "1.2.47"),
+        recover(&loaded, "1.2.48"),
         Recovery::Installed {
-            version: "1.2.47".to_string()
+            version: "1.2.48".to_string()
         }
     );
     loaded.acknowledge(update_state::now_secs());
-    assert_eq!(recover(&loaded, "1.2.47"), Recovery::Nothing);
+    assert_eq!(recover(&loaded, "1.2.48"), Recovery::Nothing);
 }
 
 #[test]
 fn the_installer_digest_is_read_back_from_the_file_on_disk() {
     let dir = scratch("digest");
-    let installer = dir.join("ByMeVPN_1.2.47_x64-setup.exe");
+    let installer = dir.join("ByMeVPN_1.2.48_x64-setup.exe");
     std::fs::write(&installer, b"fake installer bytes").expect("write installer");
     let digest = hash_file(&installer).expect("hash");
     assert_eq!(digest.len(), 64);

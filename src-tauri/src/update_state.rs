@@ -394,8 +394,8 @@ mod tests {
     #[test]
     fn a_second_click_while_an_attempt_runs_is_refused() {
         let mut state = UpdateState::new("1.2.46");
-        state.begin("1.2.47", T0).expect("first attempt");
-        assert_eq!(state.begin("1.2.47", T0 + 5), Err(Busy::Running));
+        state.begin("1.2.48", T0).expect("first attempt");
+        assert_eq!(state.begin("1.2.48", T0 + 5), Err(Busy::Running));
         // Same phase, same attempt counter: the refused click changed nothing.
         assert_eq!(state.attempt, 1);
         assert_eq!(state.phase, Phase::Downloading);
@@ -404,9 +404,9 @@ mod tests {
     #[test]
     fn an_abandoned_attempt_is_reclaimed_after_it_is_stale() {
         let mut state = UpdateState::new("1.2.46");
-        state.begin("1.2.47", T0).expect("first attempt");
+        state.begin("1.2.48", T0).expect("first attempt");
         let later = T0 + STALE_AFTER_SECS + 1;
-        state.begin("1.2.47", later).expect("reclaimed");
+        state.begin("1.2.48", later).expect("reclaimed");
         assert_eq!(state.attempt, 2);
         assert_eq!(state.phase, Phase::Downloading);
     }
@@ -414,21 +414,21 @@ mod tests {
     #[test]
     fn each_attempt_gets_its_own_correlation_id() {
         let mut state = UpdateState::new("1.2.46");
-        state.begin("1.2.47", T0).expect("first");
+        state.begin("1.2.48", T0).expect("first");
         let first = state.correlation.clone();
         assert_eq!(first.len(), 32);
         state.set_phase(Phase::Failed, T0 + 1);
-        state.begin("1.2.47", T0 + 2).expect("second");
+        state.begin("1.2.48", T0 + 2).expect("second");
         assert_ne!(first, state.correlation);
     }
 
     #[test]
     fn a_finished_attempt_never_keeps_an_error() {
         let mut state = UpdateState::new("1.2.46");
-        state.begin("1.2.47", T0).expect("first");
+        state.begin("1.2.48", T0).expect("first");
         state.fail("UPDATE_INTEGRITY_FAILED", "bad digest", T0 + 1);
         assert_eq!(state.phase, Phase::Failed);
-        state.begin("1.2.47", T0 + 2).expect("retry");
+        state.begin("1.2.48", T0 + 2).expect("retry");
         assert_eq!(state.code, None);
         assert_eq!(state.message, None);
         state.succeed(T0 + 3);
@@ -438,12 +438,12 @@ mod tests {
     #[test]
     fn a_reboot_during_install_is_reported_as_the_new_version() {
         let mut state = UpdateState::new("1.2.46");
-        state.begin("1.2.47", T0).expect("first");
+        state.begin("1.2.48", T0).expect("first");
         state.set_phase(Phase::Installing, T0 + 1);
         assert_eq!(
-            recover(&state, "1.2.47"),
+            recover(&state, "1.2.48"),
             Recovery::Installed {
-                version: "1.2.47".to_string()
+                version: "1.2.48".to_string()
             }
         );
         // The installer never replaced anything: the old version is intact.
@@ -458,7 +458,7 @@ mod tests {
             recover(&state, "1.2.50"),
             Recovery::Unknown {
                 current: "1.2.50".to_string(),
-                target: "1.2.47".to_string()
+                target: "1.2.48".to_string()
             }
         );
     }
@@ -466,7 +466,7 @@ mod tests {
     #[test]
     fn a_record_left_by_an_interrupted_download_does_not_claim_success() {
         let mut state = UpdateState::new("1.2.46");
-        state.begin("1.2.47", T0).expect("first");
+        state.begin("1.2.48", T0).expect("first");
         state.set_phase(Phase::Verifying, T0 + 1);
         assert_eq!(
             recover(&state, "1.2.46"),
@@ -479,7 +479,7 @@ mod tests {
     #[test]
     fn pending_failures_and_rollbacks_are_reported_once() {
         let mut state = UpdateState::new("1.2.46");
-        state.begin("1.2.47", T0).expect("first");
+        state.begin("1.2.48", T0).expect("first");
         state.fail("UPDATE_DOWNLOAD_FAILED", "нет сети", T0 + 1);
         assert_eq!(
             recover(&state, "1.2.46"),
@@ -496,16 +496,16 @@ mod tests {
     #[test]
     fn success_is_reported_until_the_application_confirms_it() {
         let mut state = UpdateState::new("1.2.46");
-        state.begin("1.2.47", T0).expect("first");
+        state.begin("1.2.48", T0).expect("first");
         state.succeed(T0 + 1);
         assert_eq!(
-            recover(&state, "1.2.47"),
+            recover(&state, "1.2.48"),
             Recovery::Installed {
-                version: "1.2.47".to_string()
+                version: "1.2.48".to_string()
             }
         );
         state.acknowledge(T0 + 2);
-        assert_eq!(recover(&state, "1.2.47"), Recovery::Nothing);
+        assert_eq!(recover(&state, "1.2.48"), Recovery::Nothing);
     }
 
     #[test]
@@ -513,11 +513,11 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("bymevpn-update-state-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut state = UpdateState::new("1.2.46");
-        state.begin("1.2.47", T0).expect("first");
+        state.begin("1.2.48", T0).expect("first");
         save_at(&dir, &state).expect("save");
         let loaded = load_at(&dir);
         assert_eq!(loaded.phase, Phase::Downloading);
-        assert_eq!(loaded.target_version.as_deref(), Some("1.2.47"));
+        assert_eq!(loaded.target_version.as_deref(), Some("1.2.48"));
         assert_eq!(loaded.correlation, state.correlation);
         // A corrupt record reads as "nothing in flight" instead of a crash.
         std::fs::write(state_path(&dir), b"{not json").expect("write");

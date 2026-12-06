@@ -17,6 +17,27 @@
   nsExec::ExecToLog '"$SYSDIR\sc.exe" delete ByMeVPNService'
   Pop $0
   Sleep 500
+  ; `sc stop` only means the request was accepted: the service still has to
+  ; end the engine it supervises, and a running image cannot be overwritten.
+  ; Deleting the old service binary is the honest probe for "is it free yet",
+  ; because a sharing violation is exactly what would break the file copy.
+  ; Only the service's own file is touched; the bundle writes a new one.
+  Push $1
+  StrCpy $1 0
+  ${Do}
+    ClearErrors
+    Delete "$INSTDIR\service\ByMeVPNService.exe"
+    ${IfNot} ${Errors}
+      ${ExitDo}
+    ${EndIf}
+    IntOp $1 $1 + 1
+    ${If} $1 > 20
+      DetailPrint "ByMeVPN: файл службы всё ещё занят (попыток: $1)."
+      ${ExitDo}
+    ${EndIf}
+    Sleep 500
+  ${Loop}
+  Pop $1
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL

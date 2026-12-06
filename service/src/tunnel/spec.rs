@@ -31,6 +31,7 @@ pub struct Settings {
     pub ad_block: String,
     pub dns_mode: String,
     pub split_apps: Vec<String>,
+    pub quic_block: bool,
 }
 
 /// A tunnel description that passed every check and has a built configuration.
@@ -95,6 +96,7 @@ pub fn prepare(spec: &TunnelSpec) -> Result<Prepared, String> {
         bypass_ru: spec.bypass_ru,
         ad_block: spec.ad_block.clone(),
         dns_mode: spec.dns_mode.clone(),
+        quic_block: spec.quic_block,
         split_apps: spec
             .split_apps
             .iter()
@@ -110,6 +112,7 @@ pub fn prepare(spec: &TunnelSpec) -> Result<Prepared, String> {
         &settings.ad_block,
         &settings.dns_mode,
         &settings.split_apps,
+        settings.quic_block,
     )?;
     config::enforce_tun_invariants(&built)?;
     config::add_attestation_http_inbound(
@@ -140,6 +143,7 @@ mod tests {
             bypass_ru: true,
             ad_block: "none".to_string(),
             dns_mode: "cloudflare".to_string(),
+            quic_block: true,
             split_apps: Vec::new(),
             session: json!({
                 "protocol": "vless",

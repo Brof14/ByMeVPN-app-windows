@@ -283,7 +283,7 @@ test('default state contains neither imaginary countries nor fake measured bandw
   assert.equal(app.eval('state.selectedServer.code'), 'auto');
 });
 
-test('desktop defaults match Android V2: direct RU traffic, no unimplemented protection', () => {
+test('desktop defaults match Android V2: direct RU traffic, ads blocked everywhere', () => {
   const app = harness();
   const snapshot = JSON.parse(app.eval(`JSON.stringify({
     bypassRu: state.settings.bypassRu,
@@ -295,7 +295,7 @@ test('desktop defaults match Android V2: direct RU traffic, no unimplemented pro
   })`));
   assert.deepEqual(snapshot, {
     bypassRu: true, background: true, killSwitch: false,
-    adBlock: 'none', authBusy: false, verified: false
+    adBlock: 'recommended', authBusy: false, verified: false
   });
 });
 

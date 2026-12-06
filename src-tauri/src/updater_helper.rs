@@ -11,10 +11,12 @@
 //! 1. takes a single-instance lock, so two updates can never run at once;
 //! 2. re-checks the installer's SHA-256 before doing anything with it;
 //! 3. waits for the application to exit (the installer needs its files free);
-//! 4. runs the NSIS package silently and asks it to restart the application;
+//! 4. runs the NSIS package silently through the elevation prompt, because the
+//!    package installs per machine and only an elevated process may write there;
 //! 5. reads the installed version back from Windows' uninstall record;
 //! 6. makes sure the protection service is registered and running;
-//! 7. waits for the restarted application to report that it verified itself;
+//! 7. starts the new application as the signed-in user and waits for it to
+//!    report that it verified itself;
 //! 8. on a failed install, restores the binaries copied before the update.
 //!
 //! Every step is shown in a small branded window of its own, so a user never
@@ -37,8 +39,11 @@ pub const ROLLBACK_FLAG: &str = "--update-rollback";
 
 const INSTALLER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const PARENT_EXIT_TIMEOUT: Duration = Duration::from_secs(90);
-const INSTALL_VERIFY_TIMEOUT: Duration = Duration::from_secs(60);
-const SERVICE_TIMEOUT: Duration = Duration::from_secs(30);
+/// A new, unsigned executable is scanned by Defender on its first run, which
+/// takes seconds on a slow disk; a one-minute window called a finished install
+/// a failure. The wait is only spent when the record never changes.
+const INSTALL_VERIFY_TIMEOUT: Duration = Duration::from_secs(180);
+const SERVICE_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long the restarted application has to prove it works.
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(150);
 /// The window stays up briefly after the outcome, so the result is readable.
@@ -312,41 +317,52 @@ async fn drive(app: AppHandle, request: HandoffRequest) {
         &format!("Устанавливаем ByMeVPN {version}…"),
         &format!("Installing ByMeVPN {version}…"),
     );
-    match run_installer(&request).await {
-        Ok(0) => {}
-        Ok(code) => {
-            let message = "Установщик завершился с ошибкой.";
-            let restored = roll_back(&app, &request).await;
-            if restored {
-                record(&app, &request, Phase::RolledBack, Some(message));
-                stop(
-                    &app,
-                    &version,
-                    "Обновление не установилось. Предыдущая версия восстановлена.".to_string(),
-                    "The update failed. The previous version was restored.",
-                );
-            } else {
-                record(&app, &request, Phase::Failed, Some(message));
-                stop(
-                    &app,
-                    &version,
-                    format!("Установщик завершился с ошибкой (код {code})."),
-                    "The installer failed.",
-                );
-            }
-            return;
-        }
-        Err(problem) => {
-            let message = "Не удалось запустить установщик.";
-            record(&app, &request, Phase::Failed, Some(&problem));
+    if let Err(problem) = run_installer(&request).await {
+        record(
+            &app,
+            &request,
+            Phase::Failed,
+            Some(problem.message.as_str()),
+        );
+        if problem.cancelled {
+            // Nothing was written: no rollback and no second prompt. The old
+            // version is still installed and healthy, so start it again instead
+            // of leaving the desktop without the application.
             stop(
                 &app,
                 &version,
-                message.to_string(),
-                "The installer could not be started.",
+                "Обновление отменено. ByMeVPN запущен в прежней версии.".to_string(),
+                "The update was cancelled. ByMeVPN is running the previous version.",
             );
+            launch_installed_app(&request.exe);
             return;
         }
+        let restored = roll_back(&app, &request).await;
+        if restored {
+            record(
+                &app,
+                &request,
+                Phase::RolledBack,
+                Some(problem.message.as_str()),
+            );
+            stop(
+                &app,
+                &version,
+                "Обновление не установилось. Предыдущая версия восстановлена.".to_string(),
+                "The update failed. The previous version was restored.",
+            );
+        } else {
+            stop(
+                &app,
+                &version,
+                format!(
+                    "{} Установите приложение заново или напишите в поддержку.",
+                    problem.message
+                ),
+                "The installer failed.",
+            );
+        }
+        return;
     }
 
     record(&app, &request, Phase::VerifyingInstall, None);
@@ -428,8 +444,10 @@ async fn drive(app: AppHandle, request: HandoffRequest) {
         "Запускаем ByMeVPN…",
         "Starting ByMeVPN…",
     );
-    // The installer restarts the app itself (`/R`), which is what runs it as
-    // the signed-in user rather than as the elevated installer.
+    // The installer ran elevated, so it must not restart the app: that would
+    // launch the VPN window as administrator. Starting the installed executable
+    // here, from this standard-user process, keeps the normal user context.
+    launch_installed_app(&request.exe);
     if let Some(health) = service.as_ref() {
         if !health.state.is_usable() {
             // The app still starts and reports the service state itself; the
@@ -481,24 +499,66 @@ fn cleanup_after_success(request: &HandoffRequest) {
     let _ = std::fs::remove_dir_all(&request.backup_dir);
 }
 
-/// Runs the silent installer, asking it to start the app afterwards.
-async fn run_installer(request: &HandoffRequest) -> Result<i32, String> {
+/// Why the installer did not finish, in a form the window can show.
+struct InstallerProblem {
+    /// Plain-language explanation, with the Windows code that produced it.
+    message: String,
+    /// Nothing was written because the user dismissed the elevation prompt.
+    cancelled: bool,
+}
+
+/// Names the usual Windows failures instead of showing a bare number.
+fn installer_problem(code: u32) -> InstallerProblem {
+    let reason = match code {
+        crate::process_util::ERROR_CANCELLED => "запрос на права администратора отклонён",
+        5 => "Windows не дала прав на запись в папку программы",
+        32 => "файлы приложения заняты другой программой",
+        2 | 3 => "установщик не найден или повреждён",
+        _ => "установка не завершилась",
+    };
+    InstallerProblem {
+        message: format!("Обновление не установлено: {reason} (код Windows {code})."),
+        cancelled: code == crate::process_util::ERROR_CANCELLED,
+    }
+}
+
+/// Runs the silent installer **elevated** and keeps the rest of the work here.
+///
+/// The package installs per machine into `Program Files`, so a silent run
+/// started by this standard-user helper cannot write a single file: NSIS exits
+/// with an access-denied code after doing nothing, and the old code reported it
+/// as a generic installer failure with no way to tell it from a broken release.
+/// The installer therefore goes through the standard elevation prompt, and a
+/// dismissed prompt is reported as its own outcome instead of a failed install.
+///
+/// `/R` is deliberately not passed: the installer runs elevated, so a restart it
+/// performed would launch the VPN window as administrator. The application is
+/// started here instead, as the signed-in user, once the files are in place.
+async fn run_installer(request: &HandoffRequest) -> Result<(), InstallerProblem> {
     let installer = PathBuf::from(&request.installer);
     if !installer.exists() {
-        return Err("installer missing".to_string());
+        return Err(InstallerProblem {
+            message: "Файл обновления не найден. Скачайте обновление ещё раз.".to_string(),
+            cancelled: false,
+        });
     }
-    let arguments = format!("--after-update {}", request.version);
+    // Every path the installer receives is quoted: the staging directory lives
+    // under a user profile that may contain spaces or Cyrillic characters.
+    let arguments = format!("\"/S\" \"/ARGS\" \"--after-update {}\"", request.version);
     let run = tokio::task::spawn_blocking(move || {
-        let mut command = std::process::Command::new(&installer);
-        command.arg("/S").arg("/R").arg("/ARGS").arg(&arguments);
-        crate::process_util::detach(&mut command);
-        command.status()
+        crate::process_util::run_elevated(&installer, &arguments)
     });
     match tokio::time::timeout(INSTALLER_TIMEOUT, run).await {
-        Ok(Ok(Ok(status))) => Ok(status.code().unwrap_or(-1)),
-        Ok(Ok(Err(error))) => Err(error.to_string()),
-        Ok(Err(_)) => Err("installer task failed".to_string()),
-        Err(_) => Err("installer timed out".to_string()),
+        Ok(Ok(Ok(0))) => Ok(()),
+        Ok(Ok(Ok(code))) | Ok(Ok(Err(code))) => Err(installer_problem(code)),
+        Ok(Err(_)) => Err(InstallerProblem {
+            message: "Не удалось запустить установщик обновления.".to_string(),
+            cancelled: false,
+        }),
+        Err(_) => Err(InstallerProblem {
+            message: "Установка заняла слишком много времени и была прервана.".to_string(),
+            cancelled: false,
+        }),
     }
 }
 
@@ -561,9 +621,8 @@ async fn roll_back(app: &AppHandle, request: &HandoffRequest) -> bool {
     let copied =
         tokio::task::spawn_blocking(move || crate::process_util::run_elevated(&exe, &arguments))
             .await
-            .ok()
-            .flatten();
-    if copied != Some(0) {
+            .ok();
+    if !matches!(copied, Some(Ok(0))) {
         return false;
     }
     // The old service binary is registered again; ask Windows to start it.

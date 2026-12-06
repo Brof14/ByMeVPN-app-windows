@@ -1901,7 +1901,9 @@ fn default_settings() -> Value {
         "bypassRu": true,
         "splitTunneling": false,
         "splitTunnelingApps": [],
-        "adBlock": "none",
+        // Ads are blocked on every profile and in every country unless the
+        // user turns the switch off to open a referral or cashback link.
+        "adBlock": "recommended",
         "dnsMode": "cloudflare",
         "killSwitch": false,
         "language": "system",
@@ -2153,7 +2155,7 @@ async fn vpn_start_inner(
     let ad_block = settings
         .get("adBlock")
         .and_then(Value::as_str)
-        .unwrap_or("none");
+        .unwrap_or("recommended");
     let dns_mode = settings
         .get("dnsMode")
         .and_then(Value::as_str)
@@ -2269,6 +2271,10 @@ async fn vpn_start_inner(
             bypass_ru,
             ad_block: ad_block.to_string(),
             dns_mode: dns_mode.to_string(),
+            // Browsers on Windows prefer HTTP/3; a proxied QUIC datagram that
+            // the exit drops is what makes Instagram and YouTube hang, so the
+            // tunnel blocks it and the browser retries over TCP immediately.
+            quic_block: true,
             split_apps: split_apps.clone(),
             session: session.clone(),
             probe_port,

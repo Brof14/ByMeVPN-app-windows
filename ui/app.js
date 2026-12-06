@@ -96,7 +96,7 @@ const state = {
     bypassRu: true,
     splitTunneling: false,
     splitTunnelingApps: [],
-    adBlock: 'none',
+    adBlock: 'recommended',
     dnsMode: 'cloudflare',
     killSwitch: false,
     language: 'system'
@@ -477,8 +477,13 @@ const I18N = {
     terms_agreement: 'Нажимая «Оплатить», вы соглашаетесь с Условиями использования и Политикой конфиденциальности.',
     back: 'Назад',
     server_auto: 'Автоматически',
-    server_auto_desc: 'Подберём сервер',
-    available_servers: 'ДОСТУПНЫЕ СЕРВЕРЫ',
+    server_auto_desc: 'Подберём сервер с наименьшей задержкой',
+    profile_fastest: 'Авто · Самый быстрый',
+    profile_mobile: 'Авто · Мобильный интернет',
+    profile_mobile_desc: 'Устойчивее при раздаче с телефона',
+    ad_block_title: 'Блокировка рекламы',
+    ad_block_desc: 'Убирает рекламу и трекеры на всех серверах',
+    available_servers: 'СТРАНЫ',
     autorenew_on: 'Статус автопродления',
     renew: 'Продлить',
     manage_subscription: 'Управлять подпиской',
@@ -900,8 +905,13 @@ const I18N = {
     terms_agreement: 'By clicking "Pay", you agree to Terms of Service and Privacy Policy.',
     back: 'Back',
     server_auto: 'Automatic',
-    server_auto_desc: 'We will choose a server',
-    available_servers: 'AVAILABLE SERVERS',
+    server_auto_desc: 'We pick the server with the lowest delay',
+    profile_fastest: 'Auto · Fastest',
+    profile_mobile: 'Auto · Mobile data',
+    profile_mobile_desc: 'Steadier when tethering from a phone',
+    ad_block_title: 'Ad blocking',
+    ad_block_desc: 'Removes ads and trackers on every server',
+    available_servers: 'COUNTRIES',
     autorenew_on: 'Auto-renewal status',
     renew: 'Extend',
     manage_subscription: 'Manage subscription',
@@ -1116,7 +1126,8 @@ async function loadAvailableServersOnce(options, epoch) {
     }
     state.serversStale = false;
     saveServerCatalogCache(state.servers);
-    const preferred = state.servers.find(s => s.code === state.preferredServerCode && s.supported !== false);
+    const preferred = state.servers.find(s => s.code === state.preferredServerCode && s.supported !== false) ||
+      profileSelection(state.preferredServerCode);
     // Never relabel a live tunnel when the server catalog refreshes.
     // The selected endpoint changes only after a successful stop/switch flow.
     if (!state.vpnConnected && !state.connectionBusy) {
@@ -1126,9 +1137,7 @@ async function loadAvailableServersOnce(options, epoch) {
       state.autoSelectedServer = state.selectedServer.code === 'auto'
         ? chooseAutomaticServer(state.servers) : null;
     }
-    const autoButton = document.getElementById('recommended-server-auto');
-    autoButton?.classList.toggle('selected', state.selectedServer.code === 'auto');
-    autoButton?.setAttribute('aria-pressed', String(state.selectedServer.code === 'auto'));
+    syncProfileButtons();
     renderServersList();
     updateVpnUi();
     const hasSupportedServer = state.servers.some(server => server.supported !== false);
@@ -1140,14 +1149,15 @@ async function loadAvailableServersOnce(options, epoch) {
     if (!state.servers.length) state.servers = readServerCatalogCache();
     state.serversStale = state.servers.length > 0;
     if (!state.vpnConnected && !state.connectionBusy) {
-      const preferred = state.servers.find(s => s.code === state.preferredServerCode && s.supported !== false);
+      const preferred = state.servers.find(s => s.code === state.preferredServerCode && s.supported !== false) ||
+        profileSelection(state.preferredServerCode);
       state.selectedServer = preferred || {
         code: 'auto', name: 'Автоматически', country: '', flag: '🌐', ping: 0
       };
       state.autoSelectedServer = state.selectedServer.code === 'auto'
         ? chooseAutomaticServer(state.servers) : null;
     }
-    renderServersList();
+    syncProfileButtons();
     if (!options.automaticRetry) {
       showToast(state.serversStale
         ? uiText('Не удалось обновить серверы. Показаны последние сохранённые локации; для подключения нужна сеть.',
@@ -1826,6 +1836,10 @@ function setupEventListeners() {
     state.autoSelectedServer = chooseAutomaticServer(state.servers);
     void selectServer({ code: 'auto', name: 'Автоматически', country: '', flag: '🌐', ping: 0 });
   });
+  document.getElementById('recommended-server-mobile')?.addEventListener('click', () => {
+    state.autoSelectedServer = mobileCandidates(state.servers)[0] || null;
+    void selectServer(profileSelection(MOBILE_PROFILE));
+  });
   // The quick bypass strip must not be a dead end: Android exposes the
   // corresponding switch under Settings > Connection.
   document.getElementById('btn-toggle-bypass-quick')?.addEventListener('click', () =>
@@ -1949,6 +1963,10 @@ function setupEventListeners() {
   document.getElementById('set-autoreconnect')?.addEventListener('change', e => handleSettingChange('autoReconnect', e.target.checked));
   document.getElementById('set-background')?.addEventListener('change', (e) => handleSettingChange('stayConnectedInBackground', e.target.checked));
   document.getElementById('set-background-updates')?.addEventListener('change', (e) => handleSettingChange('backgroundUpdates', e.target.checked));
+  // Ads are blocked on every profile by default; the switch exists only for a
+  // customer who needs a referral or cashback link to open.
+  document.getElementById('set-adblock')?.addEventListener('change', (e) =>
+    handleSettingChange('adBlock', e.target.checked ? 'recommended' : 'none'));
   document.getElementById('btn-check-updates')?.addEventListener('click', () => void checkForUpdates({ manual: true }));
   document.getElementById('btn-update-install')?.addEventListener('click', () => void installAvailableUpdate());
   document.getElementById('btn-update-later')?.addEventListener('click', dismissUpdateBanner);
@@ -2697,11 +2715,17 @@ async function toggleVpn(allowServerSwitch = false) {
       const autoTarget = state.selectedServer.code === 'auto' && !state.serversStale
         ? (chooseAutomaticServer(state.servers) || automaticFallbackCandidates(state.servers)[0] || null)
         : null;
-      state.autoSelectedServer = autoTarget || null;
+      // The mobile mode is automatic too, but only over XHTTP nodes: that is
+      // where the mux keep-alive and the QUIC filter pay off on a tethered link.
+      const mobileTarget = state.selectedServer.code === MOBILE_PROFILE
+        ? (mobileCandidates(state.servers)[0] || null) : null;
+      state.autoSelectedServer = autoTarget || mobileTarget || null;
       updateVpnUi();
       const code = state.selectedServer.code === 'auto'
         ? (autoTarget?.code || null)
-        : state.selectedServer.code;
+        : state.selectedServer.code === MOBILE_PROFILE
+          ? (mobileTarget?.code || null)
+          : state.selectedServer.code;
       const metrics = await startVpnWithAutomaticFallback(code);
       state.vpnConnected = metrics?.connected === true;
       if (!state.vpnConnected) throw new Error('Движок не подтвердил соединение');
@@ -3304,6 +3328,8 @@ function updateVpnUi() {
   const homeFlag = document.getElementById('home-server-flag');
   const homeCountry = document.getElementById('home-server-country');
   const homeCity = document.getElementById('home-server-city');
+  const homeModeHint = document.getElementById('home-mode-hint');
+  if (homeModeHint) homeModeHint.textContent = modeHintText();
   const automaticConnected = isConn && s.code === 'auto' && !!state.metrics?.server_name;
   const automaticSubtitle = document.querySelector('#recommended-server-auto .rec-server-info span');
   if (automaticSubtitle) automaticSubtitle.textContent = automaticServerSubtitle();
@@ -4006,9 +4032,102 @@ function updatePricingMatrixUi() {
   });
 }
 
+// Exactly five choices on Home: two automatic modes and the three main
+// countries. XHTTP nodes are never listed on their own — the mobile mode picks
+// the fastest of them under the hood — so the list stays short and every row
+// means something a customer can choose.
+const MOBILE_PROFILE = 'mobile';
+const COUNTRY_PROFILES = [
+  { code: 'DE', name: 'Германия', name_en: 'Germany' },
+  { code: 'PL', name: 'Польша', name_en: 'Poland' },
+  { code: 'ES', name: 'Испания', name_en: 'Spain' }
+];
+
+function isMobileNode(server) {
+  return String(server?.network || '').toLowerCase() === 'xhttp';
+}
+
+// The regular nodes, unless the subscription only offers mobile ones.
+function desktopServers(servers) {
+  const supported = Array.isArray(servers) ? servers.filter(s => s && s.supported !== false) : [];
+  const main = supported.filter(server => !isMobileNode(server));
+  return main.length ? main : supported;
+}
+
+function rankCandidates(list) {
+  const latency = server => Number(server.ping) > 0
+    ? Number(server.ping) : Number.POSITIVE_INFINITY;
+  return [...(Array.isArray(list) ? list : [])].sort((a, b) =>
+    latency(a) - latency(b) || automaticServerProtocolRank(a) - automaticServerProtocolRank(b));
+}
+
+function mobileCandidates(servers) {
+  return rankCandidates((Array.isArray(servers) ? servers : [])
+    .filter(server => server && server.supported !== false && isMobileNode(server)));
+}
+
+// The saved choice may name a profile instead of a catalog node, so restoring
+// it must not depend on the catalog still containing that code.
+function profileSelection(code) {
+  if (code !== MOBILE_PROFILE) return null;
+  return {
+    code: MOBILE_PROFILE, name: 'Авто · Мобильный интернет',
+    name_en: 'Auto · Mobile data', country: '', country_en: '',
+    flag: '📶', ping: 0, protocol: 'vless', security: '', network: 'xhttp'
+  };
+}
+
+function syncProfileButtons() {
+  const code = state.selectedServer?.code;
+  for (const [id, profile] of [
+    ['recommended-server-auto', 'auto'],
+    ['recommended-server-mobile', MOBILE_PROFILE]
+  ]) {
+    const button = document.getElementById(id);
+    button?.classList.toggle('selected', code === profile);
+    button?.setAttribute('aria-pressed', String(code === profile));
+  }
+}
+
+function modeHintText() {
+  const code = state.selectedServer?.code;
+  if (code === MOBILE_PROFILE) {
+    return uiText('Для раздачи с телефона — устойчивее на слабой сети.',
+      'For phone tethering — steadier on a weak network.');
+  }
+  if (code === 'auto') {
+    return uiText('Подбираем сервер с наименьшей задержкой.',
+      'We pick the server with the lowest delay.');
+  }
+  return uiText('Постоянный сервер выбранной страны.',
+    'A fixed server in the chosen country.');
+}
+
+// One row per country, backed by its best reachable server. The row is a real
+// catalog node, so connecting, reconnecting and failover keep their existing
+// meaning; only the label shows the country instead of a node name.
+function countryProfileServer(profile) {
+  const matches = desktopServers(state.servers)
+    .filter(server => String(server.country_code || '').toUpperCase() === profile.code);
+  if (!matches.length) return null;
+  return {
+    ...rankCandidates(matches)[0],
+    name: profile.name,
+    name_en: profile.name_en,
+    country: profile.name,
+    country_en: profile.name_en,
+    country_code: profile.code,
+    profile: 'country'
+  };
+}
+
 // Render Servers
 function serverDisplayName(server) {
   if (!server || server.code === 'auto') return uiText('Автоматически', 'Automatic');
+  // A country row is labelled by its country, never by a node name.
+  if (server.profile === 'country') {
+    return (effectiveLanguage() === 'en' ? server.name_en : server.name) || server.code;
+  }
   if (effectiveLanguage() !== 'en') return server.name || server.code;
   if (server.name_en && server.name_en !== server.country_en) return server.name_en;
   const country = server.country_en || server.name || server.code;
@@ -4046,9 +4165,13 @@ function friendlyServerLabel(value) {
 }
 
 function automaticServerSubtitle() {
-  const rawName = state.vpnConnected && state.selectedServer.code === 'auto'
-    ? String(state.metrics?.server_name || '').trim()
-    : String(state.autoSelectedServer?.name || '').trim();
+  // Only the automatic mode owns this line: while a country or the mobile mode
+  // is chosen, the auto card must not claim the node that choice picked.
+  const autoChosen = state.selectedServer.code === 'auto';
+  const rawName = !autoChosen ? ''
+    : String(state.vpnConnected
+      ? (state.metrics?.server_name || '')
+      : (state.autoSelectedServer?.name || '')).trim();
   const selectedName = friendlyServerLabel(rawName) || (state.vpnConnected && state.selectedServer.code === 'auto' ? String(state.metrics?.country || '').trim() : '');
   if (!selectedName) return uiText('Подберём сервер', 'We will choose a server');
   const ping = Number(state.autoSelectedServer?.ping) || Number(state.autoSelectedServer?.rtt_ms) || 0;
@@ -4124,14 +4247,27 @@ function scheduleVpnUiUpdate() {
 function renderServersList(filter = state.serverSearchQuery) {
   const autoSubtitle = document.querySelector('#recommended-server-auto .rec-server-info span');
   if (autoSubtitle) autoSubtitle.textContent = automaticServerSubtitle();
+  const mobileSubtitle = document.querySelector('#recommended-server-mobile .rec-server-info span');
+  if (mobileSubtitle) {
+    const best = mobileCandidates(state.servers)[0];
+    const name = best
+      ? (friendlyServerLabel(effectiveLanguage() === 'en' ? best.name_en : best.name)
+        || (effectiveLanguage() === 'en' ? best.country_en : best.country) || '')
+      : '';
+    mobileSubtitle.textContent = name
+      ? uiText(`Выбран сервер: ${name}`, `Selected server: ${name}`)
+      : uiText('Устойчивее при раздаче с телефона', 'Steadier when tethering from a phone');
+  }
+  syncProfileButtons();
   const container = document.getElementById('servers-dynamic-list');
   if (!container) return;
   container.replaceChildren();
   const q = String(filter ?? '').toLocaleLowerCase().trim();
-  const list = state.servers.filter(s =>
-    !q || [s.name, s.name_en, s.country, s.country_en, s.city, s.city_en, s.code]
-      .some(value => String(value || '').toLocaleLowerCase().includes(q))
-  );
+  const list = COUNTRY_PROFILES
+    .map(countryProfileServer)
+    .filter(Boolean)
+    .filter(s => !q || [s.name, s.name_en, s.country, s.country_en, s.city, s.city_en]
+      .some(value => String(value || '').toLocaleLowerCase().includes(q)));
   if (!list.length) {
     const empty = document.createElement('p');
     empty.className = 'server-empty-message';
@@ -4158,8 +4294,8 @@ function renderServersList(filter = state.serverSearchQuery) {
     const subtitle = document.createElement('span');
     subtitle.textContent = srv.supported === false ?
       uiText('Этот протокол пока не поддерживается', 'This protocol is not yet supported') :
-      ((effectiveLanguage() === 'en' ? srv.country_en : srv.country) ||
-        uiText('Доступная локация', 'Available location'));
+      ((effectiveLanguage() === 'en' ? srv.city_en : srv.city) ||
+        uiText('Основной сервер', 'Main server'));
     details.append(title, subtitle);
     const ping = document.createElement('span');
     const latencyInfo = serverLatencyPresentation(srv);
@@ -4225,9 +4361,7 @@ async function selectServer(server) {
     state.preferredServerCode = server.code;
     state.selectedServer = server;
     state.autoSelectedServer = null;
-    const autoButton = document.getElementById('recommended-server-auto');
-    autoButton?.classList.toggle('selected', server.code === 'auto');
-    autoButton?.setAttribute('aria-pressed', String(server.code === 'auto'));
+    syncProfileButtons();
     renderServersList();
     updateVpnUi();
     switchTab('tab-home');
@@ -4271,21 +4405,17 @@ function excludeFailedServer(servers) {
 }
 
 function automaticServerCandidates(servers) {
-  const supported = (Array.isArray(servers) ? servers : [])
-    .filter(server => server && server.supported !== false && Number(server.ping) !== -2);
-  const candidates = excludeFailedServer(supported);
-  const latency = server => Number(server.ping) > 0
-    ? Number(server.ping) : Number.POSITIVE_INFINITY;
-  return candidates.sort((a, b) =>
-    latency(a) - latency(b) || automaticServerProtocolRank(a) - automaticServerProtocolRank(b));
+  const supported = desktopServers(servers)
+    .filter(server => server && Number(server.ping) !== -2);
+  return rankCandidates(excludeFailedServer(supported));
 }
 
 // Connection fallback must still work when every latency probe failed. The
 // measured-success list is tried first, then nodes whose probe failed, so an
 // all-“could not measure” catalog no longer disables automatic failover.
 function automaticFallbackCandidates(servers) {
-  const usable = excludeFailedServer((Array.isArray(servers) ? servers : [])
-    .filter(server => server && server.supported !== false && ![-3, -4].includes(Number(server.ping))));
+  const usable = excludeFailedServer(desktopServers(servers)
+    .filter(server => server && ![-3, -4].includes(Number(server.ping))));
   const measured = usable
     .filter(serverHasFreshMeasurement)
     .sort((a, b) => Number(a.ping) - Number(b.ping) ||
@@ -4329,12 +4459,16 @@ async function startVpnWithAutomaticFallback(code) {
     return await invoke('vpn_start', { nodeCode: code });
   } catch (firstError) {
     // Отмена — решение пользователя, а не повод пробовать другие страны.
-    if (state.cancelRequested || state.selectedServer.code !== 'auto' ||
+    if (state.cancelRequested ||
+        !['auto', MOBILE_PROFILE].includes(state.selectedServer.code) ||
         !isRetryableAutomaticServerFailure(firstError)) {
       throw firstError;
     }
     const attempted = new Set(code ? [code] : []);
-    const fallbacks = automaticFallbackCandidates(state.servers)
+    const pool = state.selectedServer.code === MOBILE_PROFILE
+      ? [...mobileCandidates(state.servers), ...automaticFallbackCandidates(state.servers)]
+      : automaticFallbackCandidates(state.servers);
+    const fallbacks = pool
       .filter(server => !attempted.has(server.code))
       .slice(0, 2);
     let lastError = firstError;
@@ -4977,6 +5111,7 @@ function applySettingsToUi() {
   const setBackgroundUpdates = document.getElementById('set-background-updates');
   const setBypass = document.getElementById('set-bypass');
   const setDnsMode = document.getElementById('set-dns-mode');
+  const setAdBlock = document.getElementById('set-adblock');
   const setSplitTunnel = document.getElementById('set-split-tunnel');
   if (setSplitTunnel) setSplitTunnel.checked = s.splitTunneling === true;
   updateSplitTunnelSummary();
@@ -4988,6 +5123,7 @@ function applySettingsToUi() {
   if (setBg) setBg.checked = !!s.stayConnectedInBackground;
   if (setBackgroundUpdates) setBackgroundUpdates.checked = s.backgroundUpdates !== false;
   if (setBypass) setBypass.checked = !!s.bypassRu;
+  if (setAdBlock) setAdBlock.checked = (s.adBlock || 'recommended') !== 'none';
   if (setDnsMode) setDnsMode.value = s.dnsMode || 'cloudflare';
 
   applyLanguage(s.language || 'system');

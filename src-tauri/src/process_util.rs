@@ -12,22 +12,41 @@ use std::time::Duration;
 
 /// The installed version from Windows' own uninstall record, which the
 /// installer writes as the last step of the install.
+///
+/// The package installs per machine, but which view of the uninstall key it
+/// lands in depends on the architecture mode Windows ran the 32-bit installer
+/// in: a 64-bit write goes to the native view, and a redirected write to the
+/// WOW6432Node copy. Reading only one of them made a finished install look
+/// like a failure, so each machine hive is read through both views.
 #[cfg(windows)]
 pub fn installed_version(product_name: &str) -> Option<String> {
-    use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
+    use winreg::enums::{
+        HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_32KEY, KEY_WOW64_64KEY,
+    };
     use winreg::RegKey;
 
-    let path = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{product_name}");
+    let uninstall = |prefix: &str| {
+        format!(r"{prefix}Microsoft\Windows\CurrentVersion\Uninstall\{product_name}")
+    };
+    let paths = [
+        uninstall("Software\\"),
+        uninstall("Software\\WOW6432Node\\"),
+    ];
     for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
-        let Ok(key) = RegKey::predef(root).open_subkey_with_flags(&path, KEY_READ) else {
-            continue;
-        };
-        let Ok(version) = key.get_value::<String, _>("DisplayVersion") else {
-            continue;
-        };
-        let version = version.trim().to_string();
-        if !version.is_empty() {
-            return Some(version);
+        for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+            for path in &paths {
+                let Ok(key) = RegKey::predef(root).open_subkey_with_flags(path, KEY_READ | view)
+                else {
+                    continue;
+                };
+                let Ok(version) = key.get_value::<String, _>("DisplayVersion") else {
+                    continue;
+                };
+                let version = version.trim().to_string();
+                if !version.is_empty() {
+                    return Some(version);
+                }
+            }
         }
     }
     None
@@ -118,15 +137,20 @@ pub fn detach(command: &mut Command) {
     }
 }
 
+/// Windows' "the operation was cancelled by the user" code, returned when the
+/// elevation prompt is dismissed.
+pub const ERROR_CANCELLED: u32 = 1223;
+
 /// Runs a program through the standard Windows elevation prompt and waits for
-/// it. Returns its exit code, or `None` when the user dismissed the prompt or
-/// the program could not start.
+/// it. Returns its exit code, or the Windows error that stopped it from
+/// starting (`ERROR_CANCELLED` when the user dismissed the prompt).
 ///
-/// Only the updater's own rollback uses this: replacing files in a protected
-/// install directory is exactly what UAC exists for.
+/// The updater uses this for every write into the install directory: the
+/// package installs per machine, and replacing files there is exactly what
+/// elevation exists for.
 #[cfg(windows)]
-pub fn run_elevated(program: &Path, arguments: &str) -> Option<u32> {
-    use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+pub fn run_elevated(program: &Path, arguments: &str) -> Result<u32, u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, WaitForSingleObject, INFINITE,
     };
@@ -149,8 +173,11 @@ pub fn run_elevated(program: &Path, arguments: &str) -> Option<u32> {
     info.lpParameters = parameters.as_ptr();
     info.nShow = SW_SHOWNORMAL;
     unsafe {
-        if ShellExecuteExW(&mut info) == 0 || info.hProcess.is_null() {
-            return None;
+        if ShellExecuteExW(&mut info) == 0 {
+            return Err(GetLastError());
+        }
+        if info.hProcess.is_null() {
+            return Err(GetLastError());
         }
         let waited = WaitForSingleObject(info.hProcess, INFINITE);
         let mut code = 1u32;
@@ -158,13 +185,13 @@ pub fn run_elevated(program: &Path, arguments: &str) -> Option<u32> {
             let _ = GetExitCodeProcess(info.hProcess, &mut code);
         }
         CloseHandle(info.hProcess);
-        Some(code)
+        Ok(code)
     }
 }
 
 #[cfg(not(windows))]
-pub fn run_elevated(_program: &Path, _arguments: &str) -> Option<u32> {
-    None
+pub fn run_elevated(_program: &Path, _arguments: &str) -> Result<u32, u32> {
+    Err(ERROR_CANCELLED)
 }
 
 #[cfg(test)]

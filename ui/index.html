@@ -398,6 +398,7 @@
                   <div id="btn-open-server-picker" class="mobile-card-chevron" role="button" tabindex="0"
                        data-i18n-title="change_server" aria-label="Сменить сервер">›</div>
                 </div>
+                                <p id="home-mode-hint" class="mobile-mode-hint" role="note"></p>
                 <div id="btn-open-manage-pricing" class="mobile-subscription-card" role="button" tabindex="0">
                   <span class="mobile-subscription-clock" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg>
@@ -552,17 +553,27 @@
                 </div>
                 <p class="server-latency-help" data-i18n="server_latency_help">Задержка — это время ответа самого сервера. VPN включать не нужно.</p>
 
-                <!-- Recommended Auto Card -->
+                <!-- Two automatic modes: the fastest measured server, and the
+                     XHTTP mode for tethering. Both are automatic; the mobile
+                     nodes themselves never appear as separate rows. -->
                 <button type="button" id="recommended-server-auto" class="glass-card recommended-server-card selected" data-server-code="auto" aria-pressed="true">
                   <div class="rec-icon-badge" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2.4 2.35 7.25L21.6 12l-7.25 2.35L12 21.6l-2.35-7.25L2.4 12l7.25-2.35L12 2.4Z"/></svg></div>
                   <div class="rec-server-info">
-                    <strong data-i18n="server_auto">Автоматически</strong>
-                    <span data-i18n="server_auto_desc">Система назначит доступный сервер</span>
+                    <strong data-i18n="profile_fastest">Авто · Самый быстрый</strong>
+                    <span data-i18n="server_auto_desc">Подберём сервер с наименьшей задержкой</span>
+                  </div>
+                  <div class="radio-selection-dot"></div>
+                </button>
+                <button type="button" id="recommended-server-mobile" class="glass-card recommended-server-card" data-server-code="mobile" aria-pressed="false">
+                  <div class="rec-icon-badge" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 18v-3M9 18v-6M14 18V9M19 18V5"/></svg></div>
+                  <div class="rec-server-info">
+                    <strong data-i18n="profile_mobile">Авто · Мобильный интернет</strong>
+                    <span data-i18n="profile_mobile_desc">Устойчивее при раздаче с телефона</span>
                   </div>
                   <div class="radio-selection-dot"></div>
                 </button>
 
-                <div class="section-micro-label" data-i18n="available_servers">ДОСТУПНЫЕ СЕРВЕРЫ</div>
+                <div class="section-micro-label" data-i18n="available_servers">СТРАНЫ</div>
 
                 <!-- Server List -->
                 <div id="servers-dynamic-list" class="servers-cards-stack">
@@ -878,7 +889,7 @@
                 <div class="android-support-card-group">
                   <button type="button" class="android-support-row" id="card-support-about">
                     <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></span>
-                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="1.2.47">Версия 1.2.47</span></span>
+                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="1.2.48">Версия 1.2.48</span></span>
                     <span class="android-support-row-arrow" aria-hidden="true">›</span>
                   </button>
                   <button type="button" class="android-support-row" id="card-support-legal">
@@ -923,6 +934,20 @@
                     </div>
                     <label class="switch-control">
                       <input type="checkbox" id="set-autoreconnect" checked />
+                      <span class="switch-slider"></span>
+                    </label>
+                  </div>
+                  <div class="card-divider-line"></div>
+                  <div class="setting-item-row">
+                  <div class="card-divider-line"></div>
+                  <div class="setting-item-row">
+                    <span class="setting-row-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2 17.8 17.8"/></svg></span>
+                    <div class="setting-copy-column">
+                      <strong data-i18n="ad_block_title">Блокировка рекламы</strong>
+                      <span data-i18n="ad_block_desc">Убирает рекламу и трекеры на всех серверах</span>
+                    </div>
+                    <label class="switch-control">
+                      <input type="checkbox" id="set-adblock" checked />
                       <span class="switch-slider"></span>
                     </label>
                   </div>
@@ -1007,7 +1032,7 @@
                         <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#vShieldGrad)"/>
                       </svg>
                     </div>
-                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="1.2.47">Версия 1.2.47</span></span>
+                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="1.2.48">Версия 1.2.48</span></span>
                   </div>
                 </div>
               </section>

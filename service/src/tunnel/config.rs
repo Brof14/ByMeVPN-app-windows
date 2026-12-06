@@ -6,6 +6,20 @@ use uuid::Uuid;
 /// Russian segment, the government list, the country TLDs and the state
 /// services host. Used both to answer Russian names from a Russian resolver
 /// and to route them direct.
+/// Meta services (Instagram, Facebook, WhatsApp) must reach the tunnel by name.
+///
+/// Part of Meta's address space is announced from Russian ranges, so the
+/// address rule below sent it direct and Instagram stalled on a host that does
+/// not answer there. The names are pinned explicitly as well as by geosite,
+/// because a geosite update can drop an entry and quietly restore the failure.
+const META_DOMAINS: [&str; 5] = [
+    "geosite:instagram",
+    "geosite:facebook",
+    "domain:instagram.com",
+    "domain:cdninstagram.com",
+    "domain:fbcdn.net",
+];
+
 const RU_DOMAINS: [&str; 10] = [
     "geosite:category-ru",
     "geosite:category-gov-ru",
@@ -135,7 +149,46 @@ pub fn build_tun_config_ext(
     ad_block: &str,
     dns_mode: &str,
 ) -> Result<Value, String> {
-    build_tun_config_split(session, bypass_ru, ad_block, dns_mode, &[])
+    build_tun_config_split(session, bypass_ru, ad_block, dns_mode, &[], true)
+}
+
+/// XHTTP multiplexing settings Xray accepts, with the bounds a server may ask
+/// for. Only these names are read from a session, each as a plain integer, so a
+/// session can tune its own multiplexing without ever supplying a document the
+/// core would parse.
+const XMUX_LIMITS: [(&str, u64, u64); 6] = [
+    ("hKeepAlivePeriod", 1, 3600),
+    ("hMaxRequestTimes", 1, 1000),
+    ("hMaxReusableSecs", 1, 3600),
+    ("maxConcurrency", 1, 256),
+    ("maxConnections", 1, 256),
+    ("cMaxReuseTimes", 1, 1000),
+];
+
+/// `xmux` block for an XHTTP transport.
+///
+/// A mobile link tears down idle connections aggressively, so the default
+/// keep-alive is short enough to look idle: 30 seconds keeps the multiplexed
+/// stream warm across a screen lock or a handover between cells. A session may
+/// lower or raise the documented fields, and anything outside its bound is
+/// ignored rather than passed through.
+fn xmux_settings(session: &Value) -> Value {
+    let mut xmux = json!({"hKeepAlivePeriod": 30});
+    let supplied = session
+        .get("transport_extra")
+        .and_then(|extra| extra.get("xmux"))
+        .and_then(Value::as_object);
+    if let Some(supplied) = supplied {
+        for (name, minimum, maximum) in XMUX_LIMITS {
+            let Some(value) = supplied.get(name).and_then(Value::as_u64) else {
+                continue;
+            };
+            if (minimum..=maximum).contains(&value) {
+                xmux[name] = json!(value);
+            }
+        }
+    }
+    xmux
 }
 
 /// Split tunneling rule for excluded Windows applications.
@@ -184,6 +237,7 @@ pub fn build_tun_config_split(
     ad_block: &str,
     dns_mode: &str,
     split_apps: &[String],
+    quic_block: bool,
 ) -> Result<Value, String> {
     let protocol = text(session, &["protocol"])
         .unwrap_or("vless")
@@ -332,6 +386,7 @@ pub fn build_tun_config_split(
                         settings[field] = json!(value);
                     }
                 }
+                settings["xmux"] = xmux_settings(session);
                 stream_settings["xhttpSettings"] = settings;
             }
             if security == "reality" {
@@ -520,6 +575,16 @@ pub fn build_tun_config_split(
         }));
     }
 
+    // Meta before the Russian bypass. Part of Instagram's address space is
+    // announced from Russian ranges, so the address rule below claimed it for
+    // `direct` and the app stalled on a host that does not answer there. A name
+    // rule decides before any address rule, so it is enough to place it here.
+    rules.push(json!({
+        "type": "field",
+        "domain": META_DOMAINS,
+        "outboundTag": "proxy"
+    }));
+
     if bypass_ru {
         // The same two rules the Android client uses, because that is the
         // configuration customers confirm works. TUN carries addresses, not
@@ -540,6 +605,29 @@ pub fn build_tun_config_split(
             "outboundTag": "direct"
         }));
     }
+
+    // QUIC is blocked only for traffic that would otherwise be proxied: it sits
+    // after every bypass rule so a direct site keeps its own transport. Inside
+    // the tunnel Chrome, Edge and Yandex fall back to HTTP/3 on UDP 443, which
+    // many exits drop or rate-limit; the browser then waits for the QUIC
+    // timeout before retrying over TCP, and a page that should open at once
+    // stalls for seconds (Instagram and YouTube are the visible cases).
+    // Blocking the datagram makes the fallback immediate.
+    if quic_block {
+        rules.push(json!({
+            "type": "field",
+            "network": "udp",
+            "port": "443",
+            "outboundTag": "block"
+        }));
+    }
+    // Explicit catch-all, so the QUIC rule provably sits ahead of the outbound
+    // every other connection uses instead of relying on the default outbound.
+    rules.push(json!({
+        "type": "field",
+        "network": "tcp,udp",
+        "outboundTag": "proxy"
+    }));
 
     Ok(json!({
         "log": {"loglevel": "warning"},
@@ -1465,7 +1553,8 @@ mod tests {
             "C:\\Program Files\\Steam\\steam.exe".to_string(),
         ];
         let config =
-            build_tun_config_split(&session(), true, "recommended", "cloudflare", &apps).unwrap();
+            build_tun_config_split(&session(), true, "recommended", "cloudflare", &apps, true)
+                .unwrap();
         let rules = config["routing"]["rules"].as_array().unwrap();
         assert_eq!(rules[0]["type"], "field");
         assert_eq!(rules[0]["outboundTag"], "direct");
@@ -1518,7 +1607,7 @@ mod tests {
             "  C:\\Apps\\Two.exe  ".to_string(),
         ];
         let config =
-            build_tun_config_split(&session(), false, "none", "cloudflare", &apps).unwrap();
+            build_tun_config_split(&session(), false, "none", "cloudflare", &apps, true).unwrap();
         assert_eq!(
             config["routing"]["rules"][0]["process"],
             json!(["C:\\Apps\\One.exe", "C:\\Apps\\Two.exe"])
@@ -1527,12 +1616,137 @@ mod tests {
 
     #[test]
     fn empty_split_tunnel_keeps_the_dns_rule_first() {
-        let config = build_tun_config_split(&session(), false, "none", "cloudflare", &[]).unwrap();
+        let config =
+            build_tun_config_split(&session(), false, "none", "cloudflare", &[], true).unwrap();
         assert_eq!(config["routing"]["rules"][0]["port"], "53");
         assert!(config["routing"]["rules"][0]["process"].is_null());
         assert_eq!(
             build_tun_config_ext(&session(), false, "none", "cloudflare").unwrap(),
             config
         );
+    }
+
+    fn rule_index(config: &Value, predicate: impl Fn(&Value) -> bool) -> Option<usize> {
+        config["routing"]["rules"]
+            .as_array()?
+            .iter()
+            .position(|rule| predicate(rule))
+    }
+
+    #[test]
+    fn meta_traffic_is_proxied_before_the_russian_address_bypass() {
+        let config = build_tun_config_ext(&session(), true, "none", "cloudflare").unwrap();
+        let rules = config["routing"]["rules"].as_array().unwrap();
+        let meta = rule_index(&config, |rule| {
+            rule["domain"]
+                .as_array()
+                .is_some_and(|names| names.iter().any(|name| name == "geosite:instagram"))
+        })
+        .expect("a Meta routing rule must exist");
+        let russian_ip = rule_index(&config, |rule| {
+            rule["ip"]
+                .as_array()
+                .is_some_and(|ips| ips.iter().any(|ip| ip == "geoip:ru"))
+        })
+        .expect("the Russian bypass rule must exist");
+        assert!(meta < russian_ip);
+        assert_eq!(rules[meta]["outboundTag"], "proxy");
+        assert_eq!(
+            rules[meta]["domain"],
+            json!([
+                "geosite:instagram",
+                "geosite:facebook",
+                "domain:instagram.com",
+                "domain:cdninstagram.com",
+                "domain:fbcdn.net"
+            ])
+        );
+    }
+
+    #[test]
+    fn quic_is_blocked_ahead_of_the_proxy_catch_all() {
+        let config = build_tun_config_ext(&session(), true, "none", "cloudflare").unwrap();
+        let rules = config["routing"]["rules"].as_array().unwrap();
+        let quic = rule_index(&config, |rule| {
+            rule["network"] == "udp" && rule["port"] == "443"
+        })
+        .expect("QUIC must be blocked");
+        let catch_all = rule_index(&config, |rule| {
+            rule["network"] == "tcp,udp" && rule["outboundTag"] == "proxy"
+        })
+        .expect("the proxy catch-all must be explicit");
+        assert!(quic < catch_all);
+        assert_eq!(rules[quic]["outboundTag"], "block");
+        // Every bypass rule stays ahead of the block, so a site that leaves
+        // directly keeps its own transport.
+        let russian_ip = rule_index(&config, |rule| {
+            rule["ip"]
+                .as_array()
+                .is_some_and(|ips| ips.iter().any(|ip| ip == "geoip:ru"))
+        })
+        .unwrap();
+        assert!(russian_ip < quic);
+
+        let without_quic =
+            build_tun_config_split(&session(), true, "none", "cloudflare", &[], false).unwrap();
+        assert!(rule_index(&without_quic, |rule| {
+            rule["network"] == "udp" && rule["port"] == "443"
+        })
+        .is_none());
+    }
+
+    #[test]
+    fn ads_are_blocked_on_every_profile_by_default() {
+        for country in ["cloudflare", "adguard", "google"] {
+            let config = build_tun_config_ext(&session(), true, "recommended", country).unwrap();
+            let ads = rule_index(&config, |rule| {
+                rule["domain"].as_array().is_some_and(|names| {
+                    names.iter().any(|name| name == "geosite:category-ads-all")
+                })
+            })
+            .expect("ad blocking must be on by default");
+            assert_eq!(config["routing"]["rules"][ads]["outboundTag"], "block");
+        }
+        let off = build_tun_config_ext(&session(), true, "none", "cloudflare").unwrap();
+        assert!(rule_index(&off, |rule| {
+            rule["domain"]
+                .as_array()
+                .is_some_and(|names| names.iter().any(|name| name == "geosite:category-ads-all"))
+        })
+        .is_none());
+    }
+
+    #[test]
+    fn xhttp_carries_mux_keepalive_and_only_bounded_session_overrides() {
+        let mut xhttp = session();
+        xhttp["security"] = json!("tls");
+        xhttp["public_key"] = json!(null);
+        xhttp["network"] = json!("xhttp");
+        let config = build_tun_config(&xhttp).unwrap();
+        assert_eq!(
+            config["outbounds"][0]["streamSettings"]["xhttpSettings"]["xmux"],
+            json!({"hKeepAlivePeriod": 30})
+        );
+
+        xhttp["transport_extra"] = json!({
+            "xmux": {
+                "hKeepAlivePeriod": 45,
+                "maxConcurrency": 4,
+                // Out of range and unknown fields never reach the core.
+                "maxConnections": 100000,
+                "downloadSettings": {"xver": 1}
+            },
+            "arbitrary": "ignored"
+        });
+        let config = build_tun_config(&xhttp).unwrap();
+        assert_eq!(
+            config["outbounds"][0]["streamSettings"]["xhttpSettings"]["xmux"],
+            json!({"hKeepAlivePeriod": 45, "maxConcurrency": 4})
+        );
+        // A non-XHTTP transport never gains mux settings.
+        let tcp = build_tun_config(&session()).unwrap();
+        assert!(tcp["outbounds"][0]["streamSettings"]
+            .get("xhttpSettings")
+            .is_none());
     }
 }

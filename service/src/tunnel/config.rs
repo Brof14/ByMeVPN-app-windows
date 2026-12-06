@@ -319,24 +319,6 @@ pub fn build_tun_config_split(
                 "network": transport,
                 "security": security,
             });
-            // Windows may advertise a small TCP receive window under loss or
-            // congestion, which can cap a high-RTT VLESS connection. Scope the
-            // 2 MiB buffer to Xray's own TCP sockets; this does not change
-            // Windows-wide networking and has no effect on UDP/Hysteria2.
-            stream_settings["sockopt"] = json!({
-                "customSockopt": [{
-                    "system": "windows",
-                    "network": "tcp",
-                    "type": "int",
-                    "level": "65535",
-                    "opt": "4098",
-                    "value": "2097152"
-                }],
-                // Send the first TLS record with the SYN: every new connection
-                // to the server saves a full round trip, which is what a page
-                // load with many connections actually waits for.
-                "tcpFastOpen": true
-            });
             if transport == "grpc" {
                 let mut grpc = json!({"serviceName": text(session, &["serviceName", "service_name", "transport_path", "path"]).unwrap_or("")});
                 if text(session, &["mode", "transport_mode"])
@@ -923,18 +905,12 @@ mod tests {
     }
 
     #[test]
-    fn windows_vless_tcp_uses_larger_receive_buffer_without_affecting_hysteria() {
+    fn vless_tcp_does_not_add_experimental_socket_options() {
         let tcp = build_tun_config(&session()).unwrap();
-        assert_eq!(
-            tcp["outbounds"][0]["streamSettings"]["sockopt"]["customSockopt"],
-            json!([{
-                "system": "windows",
-                "network": "tcp",
-                "type": "int",
-                "level": "65535",
-                "opt": "4098",
-                "value": "2097152"
-            }])
+        assert!(
+            tcp["outbounds"][0]["streamSettings"]
+                .get("sockopt")
+                .is_none()
         );
 
         let mut hysteria = session();

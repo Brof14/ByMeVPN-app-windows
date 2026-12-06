@@ -3182,7 +3182,7 @@ mod tests {
         assert_eq!(default_settings()["bypassRu"], true);
         assert_eq!(default_settings()["autoReconnect"], true);
         assert_eq!(default_settings()["stayConnectedInBackground"], true);
-        assert_eq!(default_settings()["adBlock"], "none");
+        assert_eq!(default_settings()["adBlock"], "recommended");
     }
 
     #[test]

@@ -7,6 +7,15 @@
 ; service itself is what keeps the kernel kill switch honest, and the app
 ; reports "Служба защиты недоступна" instead of pretending protection exists.
 
+; The tray keeps the previous client alive after its window is closed. A
+; silent update or uninstall must end that process first, otherwise the old
+; executable keeps running from a directory that is being replaced.
+!macro ByMeVPNStopClient
+  nsExec::ExecToLog 'taskkill /F /IM ByMeVPN.exe /T'
+  Pop $0
+  Sleep 500
+!macroend
+
 !macro ByMeVPNRestartService
   ; Existing registration from an earlier install or upgrade is removed first,
   ; otherwise `sc create` fails with a duplicate name and the old binary keeps
@@ -41,6 +50,7 @@
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
+  !insertmacro ByMeVPNStopClient
   !insertmacro ByMeVPNRestartService
 !macroend
 
@@ -62,6 +72,9 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ; End the tray client before removing files; otherwise Windows keeps the old
+  ; image running after the user believes the app is gone.
+  !insertmacro ByMeVPNStopClient
   ; Remove our own kernel filters before deleting the service, so an uninstall
   ; never leaves the machine without internet.
   ${If} ${FileExists} "$INSTDIR\service\ByMeVPNService.exe"

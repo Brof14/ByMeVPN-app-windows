@@ -254,22 +254,32 @@ pub async fn restore_routes_and_dns_on_failure() -> Result<(), String> {
 pub fn cleanup_bymevpn_routes_after_exit_sync() -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const SCRIPT: &str = r#"
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 $a = Get-NetAdapter -Name 'ByMeVPN' -ErrorAction SilentlyContinue
 if ($null -eq $a) { exit 0 }
 $prefixes = @('0.0.0.0/0', '0.0.0.0/1', '128.0.0.0/1', '::/0', '::/1', '8000::/1')
-$stale = @(Get-NetRoute -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue |
-    Where-Object { $prefixes -contains $_.DestinationPrefix })
-foreach ($route in $stale) {
-    Remove-NetRoute -InputObject $route -Confirm:$false -ErrorAction Stop
+foreach ($attempt in 1..2) {
+    $stale = @(Get-NetRoute -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue |
+        Where-Object { $prefixes -contains $_.DestinationPrefix })
+    if ($stale.Count -eq 0) { break }
+    foreach ($route in $stale) {
+        # A route can disappear between enumeration and deletion. That is
+        # success, not a reason to leave the client permanently blocked.
+        try { Remove-NetRoute -InputObject $route -Confirm:$false -ErrorAction Stop } catch {}
+    }
+    Start-Sleep -Milliseconds 150
 }
+$remaining = @(Get-NetRoute -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue |
+    Where-Object { $prefixes -contains $_.DestinationPrefix })
+if ($remaining.Count -gt 0) { exit 2 }
 # A clean disconnect already removes these settings. Don't demand elevated
 # permissions to do a needless DNS reset when the TUN has no DNS configured.
 $dns = @(Get-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue |
     ForEach-Object { $_.ServerAddresses } | Where-Object { $_ })
 if ($dns.Count -gt 0) {
-    Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses -ErrorAction Stop
+    try { Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses -ErrorAction Stop } catch {}
 }
+exit 0
 "#;
     let output = std::process::Command::new("powershell.exe")
         .args([

@@ -2110,9 +2110,13 @@ async fn vpn_start_inner(
         .map(|required| *required)
         .unwrap_or(true);
     if recovery_required {
-        crate::tun_health::cleanup_bymevpn_routes_after_exit()
-            .await
-            .map_err(|error| format!("Сначала восстановите сеть Windows: {error}"))?;
+        crate::protection::network_recover().await.map_err(|error| {
+            if error.contains("Служба VPN") {
+                error
+            } else {
+                "Windows не удалось восстановить сеть после прошлого подключения. Перезапустите компьютер и попробуйте снова.".to_string()
+            }
+        })?;
         if let Ok(mut required) = state.network_recovery_required.lock() {
             *required = false;
         }

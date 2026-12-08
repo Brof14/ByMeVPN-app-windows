@@ -78,6 +78,15 @@ pub fn network_recover_blocking() -> Result<(), String> {
     Ok(())
 }
 
+/// Async form for the connect path. Cleanup must run in the SYSTEM service:
+/// the desktop client is not elevated and Windows rejects route deletion from
+/// it, which used to surface as a permanent "restore the network" error.
+pub async fn network_recover() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(network_recover_blocking)
+        .await
+        .map_err(|_| "Не удалось завершить восстановление сети Windows.".to_string())?
+}
+
 /// Releases protection from the exit path, where the process may not live long
 /// enough to schedule another task.
 pub fn disarm_blocking() {

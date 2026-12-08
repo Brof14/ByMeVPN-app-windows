@@ -316,12 +316,15 @@ impl Protector {
         }
     }
 
-    /// Removes ByMeVPN routes and resets adapter DNS.
-    pub fn network_recover(&self) -> (u32, bool) {
-        let routes = netcfg::remove_adapter_routes().unwrap_or(0);
+    /// Removes ByMeVPN routes and resets adapter DNS. Runs in the privileged
+    /// service because the desktop client is intentionally not elevated.
+    pub fn network_recover(&self) -> Result<(), String> {
+        let routes = netcfg::remove_adapter_routes()?;
+        // A vanished adapter already has no DNS or routes; a reset failure
+        // there is not a reason to keep the client from connecting.
         let dns = netcfg::reset_adapter_dns().is_ok();
         crate::audit::line(&format!("network recover: routes={routes} dns_ok={dns}"));
-        (routes, dns)
+        Ok(())
     }
 }
 

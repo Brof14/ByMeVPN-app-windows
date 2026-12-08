@@ -5,11 +5,16 @@
 //! pipe protocol and returns the service's own status. It never spawns a
 //! process, never writes a configuration and never needs administrator rights.
 
-/// The message shown when the privileged service is missing or broken. It says
-/// what repairs the situation and does not suggest an elevated restart.
+/// The sentence used when the pipe could not be reached and the service's own
+/// state could not be read either.
+///
+/// It deliberately makes no claim about the installation: a service that is
+/// still starting, one that is restarting after an update and one that was
+/// never registered all produce the same transport error, and sending every
+/// user to the installer for all three was wrong. `service_health` supplies
+/// the specific sentence whenever it can be read.
 pub fn service_unavailable() -> String {
-    "Служба VPN не установлена или не запущена. Переустановите приложение, чтобы восстановить защиту."
-        .to_string()
+    "Служба защиты не ответила. Нажмите «Повторить».".to_string()
 }
 
 #[cfg(windows)]
@@ -21,11 +26,30 @@ mod platform {
 
     /// Maps a transport error to a plain Russian sentence. The user never sees
     /// a pipe name, a service state or a Windows code.
+    ///
+    /// A pipe that cannot be opened is not a verdict about the installation, so
+    /// the service is measured before anything is said: a service that is still
+    /// starting, stopped after a reboot or restarting after an update is
+    /// described as such instead of being reported as missing.
     pub fn error_text(error: ClientError) -> String {
         match error {
             ClientError::Failed(problem) => problem.to_string(),
-            ClientError::BadHandshake => "Служба VPN не приняла запрос.".to_string(),
-            ClientError::Pipe(_) => service_unavailable(),
+            ClientError::BadHandshake => {
+                "Версии приложения и службы защиты не совпали. Запустите установщик ByMeVPN ещё раз."
+                    .to_string()
+            }
+            ClientError::Pipe(_) => {
+                let health = crate::service_health::probe();
+                let measured = crate::service_health::describe(&health);
+                // A service that measures as running still failed this one
+                // call, so its state is not the explanation and the neutral
+                // sentence is the honest one.
+                if health.state.is_usable() || measured.is_empty() {
+                    service_unavailable()
+                } else {
+                    measured
+                }
+            }
         }
     }
 

@@ -756,7 +756,18 @@ pub async fn check() -> Result<Option<UpdateInfo>, String> {
 }
 
 pub async fn check_with(client: &UpdateClient) -> Result<Option<UpdateInfo>, UpdateError> {
-    let meta = client.release_metadata().await?;
+    // A failed release lookup used to hide an update for the whole interval
+    // between background checks. A transport error is retried once, so one
+    // stalled request (a sleeping laptop, a network that just switched) no
+    // longer means "no updates" until the next half hour.
+    let meta = match client.release_metadata().await {
+        Ok(meta) => meta,
+        Err(error) if error.stage.retryable() => {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            client.release_metadata().await?
+        }
+        Err(error) => return Err(error),
+    };
     if !is_newer(&meta.version, running_version()) {
         return Ok(None);
     }
@@ -953,9 +964,11 @@ async fn install_inner(
     dir: &Path,
     state: &UpdateState,
 ) -> Result<Handoff, UpdateError> {
-    if running_version() == version
-        || crate::process_util::installed_version(PRODUCT_NAME).as_deref() == Some(version)
-    {
+    // Only the binary that is actually running decides this. The uninstall
+    // record can already name the new version after an attempt that was rolled
+    // back, and treating that record as "already installed" made every retry
+    // of that update fail before it started.
+    if running_version() == version {
         return Err(UpdateError::new(Stage::NotNewer, "already installed"));
     }
     let client = UpdateClient::new()?;

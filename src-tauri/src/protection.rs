@@ -31,6 +31,24 @@ pub async fn service_health() -> Result<crate::service_health::Health, String> {
         .map_err(|_| "Не удалось проверить службу защиты.".to_string())
 }
 
+/// Prepares the protection service for a connection.
+///
+/// The client is allowed to start its own service, so a service that is
+/// stopped after a reboot, is still starting after an update or was restarted
+/// by Windows recovery is brought up here instead of failing the attempt with
+/// "reinstall the app". The rejection carries the service's measured state.
+pub async fn ensure_service_ready() -> Result<(), String> {
+    let health = tauri::async_runtime::spawn_blocking(|| {
+        crate::service_health::ensure_running(std::time::Duration::from_secs(20))
+    })
+    .await
+    .map_err(|_| "Не удалось проверить службу защиты.".to_string())?;
+    if health.state.is_usable() {
+        return Ok(());
+    }
+    Err(crate::service_health::describe(&health))
+}
+
 /// The service's own log tail, read through the pipe.
 ///
 /// The application never opens the service's files: they belong to SYSTEM, and

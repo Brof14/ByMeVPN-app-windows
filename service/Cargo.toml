@@ -1,6 +1,6 @@
 [package]
 name = "bymevpn-service"
-version = "1.2.50"
+version = "1.2.51"
 edition = "2021"
 publish = false
 description = "ByMeVPN privileged Windows service: VPN engine, WFP kill switch and network policy"

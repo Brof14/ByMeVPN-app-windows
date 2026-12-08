@@ -98,12 +98,16 @@ is a firewall feature and would risk breaking legitimate replies.
 
 `src-tauri/windows/installer-hooks.nsh`:
 
-* `PREINSTALL`: stop and delete an earlier service registration so upgrade
-  replaces the binary instead of failing on a duplicate name.
+* `PREINSTALL`: end the tray client, stop the earlier service and wait until
+  its binary can be replaced. The registration itself is kept: deleting it
+  first left the new install racing a service that Windows still reported as
+  "marked for deletion", and a failed re-registration left the app with no
+  protection service at all.
 * `POSTINSTALL`: `ByMeVPNService.exe --install --client "$INSTDIR\ByMeVPN.exe"`,
-  then `sc start`, then `sc query`. A failure is written to the install log and
-  the app still installs; the UI then reports that the protection service is
-  unavailable rather than pretending protection exists.
+  retried up to four times, then `sc start` (also retried), then `sc query`. A
+  failure is written to the install log and the app still installs; the UI then
+  reports that the protection service is unavailable rather than pretending
+  protection exists.
 * `PREUNINSTALL`: `--uninstall`, which removes our WFP filters *before*
   deleting the service, so an uninstall cannot leave the machine offline.
 * `POSTUNINSTALL`: confirms the registration is gone.

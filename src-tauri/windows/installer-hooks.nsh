@@ -16,16 +16,15 @@
   Sleep 500
 !macroend
 
-!macro ByMeVPNRestartService
-  ; Existing registration from an earlier install or upgrade is removed first,
-  ; otherwise `sc create` fails with a duplicate name and the old binary keeps
-  ; running from a path the uninstaller is about to delete.
+!macro ByMeVPNStopService
+  ; The service is only stopped here, never unregistered: `--install` in
+  ; POSTINSTALL re-registers it against the same path. Deleting the
+  ; registration first used to leave Windows with a service that was "marked
+  ; for deletion" while the new files were copied, so the re-registration could
+  ; fail and the app started without any protection service.
   nsExec::ExecToLog '"$SYSDIR\sc.exe" stop ByMeVPNService'
   Pop $0
   Sleep 1500
-  nsExec::ExecToLog '"$SYSDIR\sc.exe" delete ByMeVPNService'
-  Pop $0
-  Sleep 500
   ; `sc stop` only means the request was accepted: the service still has to
   ; end the engine it supervises, and a running image cannot be overwritten.
   ; Deleting the old service binary is the honest probe for "is it free yet",
@@ -40,7 +39,7 @@
       ${ExitDo}
     ${EndIf}
     IntOp $1 $1 + 1
-    ${If} $1 > 20
+    ${If} $1 > 40
       DetailPrint "ByMeVPN: файл службы всё ещё занят (попыток: $1)."
       ${ExitDo}
     ${EndIf}
@@ -51,18 +50,48 @@
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro ByMeVPNStopClient
-  !insertmacro ByMeVPNRestartService
+  !insertmacro ByMeVPNStopService
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
   ${If} ${FileExists} "$INSTDIR\service\ByMeVPNService.exe"
-    nsExec::ExecToLog '"$INSTDIR\service\ByMeVPNService.exe" --install --client "$INSTDIR\ByMeVPN.exe" --engine "$INSTDIR\vendor\runtime\windows-x64"'
-    Pop $0
-    ${If} $0 != 0
-      DetailPrint "ByMeVPN: служба защиты не установилась (код $0)."
-    ${EndIf}
-    nsExec::ExecToLog '"$SYSDIR\sc.exe" start ByMeVPNService'
-    Pop $0
+    ; Registering can still be refused for a moment (the previous instance is
+    ; finishing its shutdown, or Windows is recreating the service), so the
+    ; same command the app uses for a repair is retried instead of leaving the
+    ; installation without a service after an otherwise successful update.
+    Push $1
+    StrCpy $1 0
+    ${Do}
+      nsExec::ExecToLog '"$INSTDIR\service\ByMeVPNService.exe" --install --client "$INSTDIR\ByMeVPN.exe" --engine "$INSTDIR\vendor\runtime\windows-x64"'
+      Pop $0
+      ${If} $0 == 0
+        ${ExitDo}
+      ${EndIf}
+      IntOp $1 $1 + 1
+      ${If} $1 >= 4
+        DetailPrint "ByMeVPN: служба защиты не установилась (код $0)."
+        ${ExitDo}
+      ${EndIf}
+      Sleep 2000
+    ${Loop}
+    Pop $1
+    ; Starting is retried for the same reason: a service that is still
+    ; stopping reports "already stopping" rather than starting.
+    Push $1
+    StrCpy $1 0
+    ${Do}
+      nsExec::ExecToLog '"$SYSDIR\sc.exe" start ByMeVPNService'
+      Pop $0
+      ${If} $0 == 0
+        ${ExitDo}
+      ${EndIf}
+      IntOp $1 $1 + 1
+      ${If} $1 >= 3
+        ${ExitDo}
+      ${EndIf}
+      Sleep 1500
+    ${Loop}
+    Pop $1
     ; Confirm the service reached the running state; the app reads this too.
     nsExec::ExecToLog '"$SYSDIR\sc.exe" query ByMeVPNService'
     Pop $0

@@ -2087,6 +2087,11 @@ async fn vpn_start_inner(
     // disconnect raised `network_recovery_required` (checked below); an extra
     // PowerShell pass here delayed every connect by a full process start.
     cancellation_requested()?;
+    // A stopped or restarting service is not a broken installation: the client
+    // is allowed to start it itself, so it is brought up here. This removes
+    // both the failure right after a reboot and the one right after an update,
+    // where the service is still coming back while the user presses connect.
+    crate::protection::ensure_service_ready().await?;
     if automatic {
         let enabled = load_settings(&app)
             .get("autoReconnect")
@@ -3157,10 +3162,12 @@ mod tests {
 
     #[test]
     fn a_missing_service_is_explained_without_internal_details() {
-        // The app has no privileged fallback, so this sentence is what a user
-        // sees when the service is absent or broken.
+        // The fallback sentence is used only when the service's real state
+        // cannot be read, so it must not claim anything about the installation
+        // and must not leak an internal detail.
         let text = crate::vpn_engine::service_unavailable();
-        assert!(text.contains("Переустановите приложение"));
+        assert!(text.contains("Повторить"));
+        assert!(!text.contains("Переустановите"));
         for leak in [".exe", "pipe", "\\", "0x", "service"] {
             assert!(!text.contains(leak), "{text}");
         }

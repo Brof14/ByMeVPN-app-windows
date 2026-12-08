@@ -70,6 +70,19 @@ pub struct Health {
     pub retryable: bool,
 }
 
+/// One sentence a window can show: what the service is, then the next step.
+///
+/// Every caller that has a measurement uses this, so the connection error, the
+/// diagnostics screen and the updater never describe the same service state in
+/// two different ways.
+pub fn describe(health: &Health) -> String {
+    match (health.message.trim().is_empty(), health.hint.trim().is_empty()) {
+        (true, _) => String::new(),
+        (false, true) => health.message.clone(),
+        (false, false) => format!("{} {}", health.message, health.hint),
+    }
+}
+
 impl Health {
     fn new(state: State, code: &'static str) -> Self {
         Self {

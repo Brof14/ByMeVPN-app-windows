@@ -44,10 +44,14 @@ const PARENT_EXIT_TIMEOUT: Duration = Duration::from_secs(90);
 /// a failure. The wait is only spent when the record never changes.
 const INSTALL_VERIFY_TIMEOUT: Duration = Duration::from_secs(180);
 const SERVICE_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long the restarted application has to prove it works.
-const CONFIRM_TIMEOUT: Duration = Duration::from_secs(150);
+/// How long the restarted application has to prove it works. The window is
+/// already hidden when this wait starts, so a short deadline costs nothing.
+const CONFIRM_TIMEOUT: Duration = Duration::from_secs(45);
 /// The window stays up briefly after the outcome, so the result is readable.
-const LINGER: Duration = Duration::from_secs(4);
+const LINGER: Duration = Duration::from_secs(2);
+/// Hard limit for the whole helper. A window that never closes was the reason
+/// users asked why the ByMeVPN installer stayed open after an update.
+const HELPER_WORK_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
 const PRODUCT_NAME: &str = "ByMeVPN";
 const SERVICE_RELATIVE: &str = "service/ByMeVPNService.exe";
@@ -263,8 +267,28 @@ pub fn start(app: &AppHandle, request_path: PathBuf) {
     }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        drive(handle.clone(), request).await;
+        // Every path ends here: the progress window is always taken down, even
+        // when a step hangs. The outcome is recorded in the update state file,
+        // so a late failure still reaches the application.
+        let finished =
+            tokio::time::timeout(HELPER_WORK_TIMEOUT, drive(handle.clone(), request)).await;
+        if finished.is_err() {
+            if let Some(state) = handle.try_state::<HelperState>() {
+                if let Ok(mut progress) = state.0.lock() {
+                    progress.stage = "failed";
+                    progress.ru =
+                        "Обновление заняло слишком много времени. Запустите ByMeVPN заново."
+                            .to_string();
+                    progress.en = "The update took too long.".to_string();
+                    progress.error = Some(progress.ru.clone());
+                    progress.done = true;
+                }
+            }
+        }
         tokio::time::sleep(LINGER).await;
+        if let Some(window) = handle.get_webview_window("updater") {
+            let _ = window.destroy();
+        }
         handle.exit(0);
     });
 }
@@ -462,6 +486,13 @@ async fn drive(app: AppHandle, request: HandoffRequest) {
         }
     }
 
+    // The progress window has done its job: the new version is installed and
+    // starting. Hiding it here is what stops a finished update from leaving an
+    // "Устанавливаем ByMeVPN…" window on the desktop while the new process
+    // proves itself.
+    if let Some(window) = app.get_webview_window("updater") {
+        let _ = window.hide();
+    }
     let confirmed = wait_for_confirmation(&request).await;
     if confirmed {
         record(&app, &request, Phase::Succeeded, None);

@@ -318,8 +318,19 @@ impl Protector {
 
     /// Removes ByMeVPN routes and resets adapter DNS. Runs in the privileged
     /// service because the desktop client is intentionally not elevated.
+    ///
+    /// Housekeeping only: the tunnel start writes its own routes and DNS, so a
+    /// cleanup that cannot finish is logged and still reported as done. It used
+    /// to fail the whole command, and the client turned that into "Windows
+    /// could not restore the network, restart the computer".
     pub fn network_recover(&self) -> Result<(), String> {
-        let routes = netcfg::remove_adapter_routes()?;
+        let routes = match netcfg::remove_adapter_routes() {
+            Ok(removed) => removed.to_string(),
+            Err(error) => {
+                crate::audit::line(&format!("network recover: routes left: {error}"));
+                "left".to_string()
+            }
+        };
         // A vanished adapter already has no DNS or routes; a reset failure
         // there is not a reason to keep the client from connecting.
         let dns = netcfg::reset_adapter_dns().is_ok();

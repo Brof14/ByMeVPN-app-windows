@@ -48,18 +48,6 @@ fn main() {
             if let Some(updater_window) = app.get_webview_window("updater") {
                 let _ = updater_window.hide();
             }
-            // A previous process may have been killed with a tunnel running.
-            // The service, not this process, is what can repair routes and DNS,
-            // and it does so without any elevated rights in the app.
-            if matches!(crate::protection::network_recover_blocking(), Err(_)) {
-                if let Ok(mut required) = app
-                    .state::<service::AppState>()
-                    .network_recovery_required
-                    .lock()
-                {
-                    *required = true;
-                }
-            }
             if let Some(window) = app.get_webview_window("main") {
                 window_layout::fit_to_monitor(&window)?;
                 // The window starts hidden so the update helper, which builds
@@ -67,6 +55,28 @@ fn main() {
                 // own progress window appears.
                 let _ = window.show();
             }
+            // A previous process may have been killed with a tunnel running.
+            // The service, not this process, is what can repair routes and DNS.
+            // This runs after the first frame: it used to be a blocking pipe
+            // call before the window was shown, so every start waited for the
+            // service even when nothing was left to clean.
+            let clean = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let failed = tauri::async_runtime::spawn_blocking(|| {
+                    crate::protection::network_recover_blocking().is_err()
+                })
+                .await
+                .unwrap_or(true);
+                if failed {
+                    if let Ok(mut required) = clean
+                        .state::<service::AppState>()
+                        .network_recovery_required
+                        .lock()
+                    {
+                        *required = true;
+                    }
+                }
+            });
             let open = MenuItem::with_id(app, "open", "Открыть ByMeVPN", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;

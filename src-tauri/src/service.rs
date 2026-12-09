@@ -2109,19 +2109,18 @@ async fn vpn_start_inner(
             return Err("Подключение уже активно.".into());
         }
     }
+    // Routes and DNS left by a process that was killed are cleaned through the
+    // service. This is housekeeping, never a precondition: the tunnel start
+    // writes its own routes, so a cleanup that cannot finish must not stop the
+    // user from connecting and must never ask for a reboot. That sentence was
+    // the most frequent complaint, and it was shown for a pipe hiccup.
     let recovery_required = state
         .network_recovery_required
         .lock()
         .map(|required| *required)
-        .unwrap_or(true);
+        .unwrap_or(false);
     if recovery_required {
-        crate::protection::network_recover().await.map_err(|error| {
-            if error.contains("Служба VPN") {
-                error
-            } else {
-                "Windows не удалось восстановить сеть после прошлого подключения. Перезапустите компьютер и попробуйте снова.".to_string()
-            }
-        })?;
+        let _ = crate::protection::network_recover().await;
         if let Ok(mut required) = state.network_recovery_required.lock() {
             *required = false;
         }

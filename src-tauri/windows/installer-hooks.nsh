@@ -13,7 +13,7 @@
 !macro ByMeVPNStopClient
   nsExec::ExecToLog 'taskkill /F /IM ByMeVPN.exe /T'
   Pop $0
-  Sleep 500
+  Sleep 300
 !macroend
 
 !macro ByMeVPNStopService
@@ -24,7 +24,7 @@
   ; fail and the app started without any protection service.
   nsExec::ExecToLog '"$SYSDIR\sc.exe" stop ByMeVPNService'
   Pop $0
-  Sleep 1500
+  Sleep 500
   ; `sc stop` only means the request was accepted: the service still has to
   ; end the engine it supervises, and a running image cannot be overwritten.
   ; Deleting the old service binary is the honest probe for "is it free yet",
@@ -39,11 +39,11 @@
       ${ExitDo}
     ${EndIf}
     IntOp $1 $1 + 1
-    ${If} $1 > 40
+    ${If} $1 > 30
       DetailPrint "ByMeVPN: файл службы всё ещё занят (попыток: $1)."
       ${ExitDo}
     ${EndIf}
-    Sleep 500
+    Sleep 250
   ${Loop}
   Pop $1
 !macroend
@@ -72,7 +72,7 @@
         DetailPrint "ByMeVPN: служба защиты не установилась (код $0)."
         ${ExitDo}
       ${EndIf}
-      Sleep 2000
+      Sleep 1200
     ${Loop}
     Pop $1
     ; Starting is retried for the same reason: a service that is still
@@ -89,7 +89,7 @@
       ${If} $1 >= 3
         ${ExitDo}
       ${EndIf}
-      Sleep 1500
+      Sleep 700
     ${Loop}
     Pop $1
     ; Confirm the service reached the running state; the app reads this too.

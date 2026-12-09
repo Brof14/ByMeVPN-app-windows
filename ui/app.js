@@ -983,8 +983,21 @@ const I18N = {
   }
 };
 
+// The boot screen is plain HTML in index.html, so it paints before this module
+// runs. It is removed by the first real screen, and by this deadline, so a slow
+// network can never trap the user behind it.
+const BOOT_SPLASH_DEADLINE_MS = 4000;
+
+function hideBootSplash() {
+  const splash = document.getElementById('boot-splash');
+  if (!splash || splash.classList.contains('boot-splash-done')) return;
+  splash.classList.add('boot-splash-done');
+  setTimeout(() => splash.remove(), 320);
+}
+
 // Application Initialization
 document.addEventListener('DOMContentLoaded', async () => {
+  setTimeout(hideBootSplash, BOOT_SPLASH_DEADLINE_MS);
   setupWindowControls();
   setupEventListeners();
   await loadInitialData();
@@ -1026,6 +1039,13 @@ function sessionRestoreErrorMessage(error) {
 
 async function loadInitialData() {
   const epoch = state.sessionEpoch;
+  // Settings and the saved session do not depend on each other: the session
+  // request starts first, so its network round trip overlaps the settings read
+  // instead of running after it.
+  const sessionTask = invoke('restore_session').then(
+    value => ({ ok: true, value }),
+    error => ({ ok: false, error })
+  );
   // Autostart is owned by the Windows Run registry key, not by settings.json.
   // Read both without delaying startup with sequential calls; never report a
   // stale enabled switch when Windows has disabled that executable.
@@ -1050,23 +1070,22 @@ async function loadInitialData() {
   let session = null;
   let restoreFailed = false;
   let restoreError = null;
-  try {
-    session = await invoke('restore_session');
-  } catch (error) {
+  let restored = await sessionTask;
+  if (!restored.ok) {
     restoreFailed = true;
-    restoreError = error;
-    if (isTransientSessionRestoreError(error)) {
+    restoreError = restored.error;
+    if (isTransientSessionRestoreError(restoreError)) {
       await new Promise(resolve => setTimeout(resolve, 450));
       if (epoch !== state.sessionEpoch) return;
-      try {
-        session = await invoke('restore_session');
-        restoreFailed = false;
-        restoreError = null;
-      } catch (retryError) {
-        restoreError = retryError;
-      }
+      restored = await invoke('restore_session').then(
+        value => ({ ok: true, value }),
+        error => ({ ok: false, error })
+      );
+      restoreFailed = !restored.ok;
+      restoreError = restored.ok ? null : restored.error;
     }
   }
+  if (restored.ok) session = restored.value;
   if (epoch !== state.sessionEpoch) return;
   if (session?.user) {
     state.user = session.user;
@@ -1084,6 +1103,8 @@ async function loadInitialData() {
       ? sessionRestoreErrorMessage(restoreError) : '';
     if (restoreFailed) showToast(sessionRestoreErrorMessage(restoreError), true);
   }
+  // The first real screen is on display: the boot screen has done its job.
+  hideBootSplash();
   await checkVpnStatus();
   if (state.user && state.settings.autoConnect && !state.vpnConnected) {
     await loadAvailableServers();
@@ -2814,16 +2835,25 @@ async function handleServerDrop(proof) {
   state.vpnVerified = false;
   state.reconnectPending = false;
   if (proof === 'network_recovery_required') {
-    // Сеть Windows осталась в состоянии туннеля: только перезагрузка вернёт
-    // обычный интернет, поэтому говорим прямо об этом.
+    // Сеть Windows осталась в состоянии туннеля. Это не повод просить
+    // перезагрузку: служба снимает оставшиеся маршруты и DNS сама, а клиент
+    // сразу подключается заново. Пользователь не видит ни ошибки, ни отказа.
     if (state.pollInterval) {
       clearInterval(state.pollInterval);
       state.pollInterval = null;
     }
-    state.vpnPhase = 'idle';
-    state.connectionError = uiText('Перезагрузите компьютер, чтобы интернет снова заработал.',
-      'Restart your computer to restore the internet.');
+    state.connectionError = null;
+    state.vpnPhase = 'reconnecting';
     updateVpnUi();
+    void (async () => {
+      await invoke('vpn_stop').catch(() => {});
+      if (!state.connectionBusy && !state.vpnConnected) await toggleVpn(true);
+    })().finally(() => {
+      if (!state.vpnConnected && !state.connectionBusy) {
+        state.vpnPhase = 'idle';
+        updateVpnUi();
+      }
+    });
     return;
   }
   if (state.settings.autoReconnect !== true) {

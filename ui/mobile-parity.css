@@ -343,7 +343,9 @@ html, body, .app-root, .app-shell-layout {
   margin-top: 10px;
   width: 100%;
   min-height: 44px;
-  max-width: 320px;
+  /* The same width as the error panel above it, so the pair reads as one
+     centered block instead of a wide card and a narrow button. */
+  max-width: 500px;
   border-radius: 13px;
 }
 #tab-home .connection-error {

@@ -55,10 +55,6 @@ const ADAPTER_RELEASE: Duration = Duration::from_millis(1500);
 /// server became an error on slow machines. Four seconds still bounds the
 /// wait and is enough for a first start.
 const PROBE_DEADLINE: Duration = Duration::from_millis(4000);
-/// Restarts allowed inside one window before the tunnel is declared broken.
-const MAX_RESTARTS: u32 = 4;
-/// Length of that window.
-const RESTART_WINDOW: Duration = Duration::from_secs(600);
 /// Bounded wait for a killed core to exit.
 const STOP_TIMEOUT: Duration = Duration::from_secs(4);
 /// Engine log is rotated at this size; two rotations are kept.
@@ -116,7 +112,6 @@ struct Report {
     endpoint: Option<Endpoint>,
     started: Option<Instant>,
     restarts: u32,
-    window_start: Option<Instant>,
     failures: u32,
     last_attempt: Option<Instant>,
     detail: String,
@@ -138,7 +133,6 @@ impl Default for Report {
             endpoint: None,
             started: None,
             restarts: 0,
-            window_start: None,
             failures: 0,
             last_attempt: None,
             detail: Phase::Idle.detail().to_string(),
@@ -381,7 +375,6 @@ impl Tunnel {
             report.endpoint = Some(prepared.endpoint.clone());
             report.kill_switch = spec.kill_switch;
             report.restarts = 0;
-            report.window_start = Some(Instant::now());
             report.failures = 0;
             report.prepared = Some(Arc::clone(&prepared));
         });
@@ -659,7 +652,9 @@ impl Tunnel {
             Ok(report) => (report.phase, report.kill_switch),
             Err(_) => return,
         };
-        if phase != Phase::Connected {
+        // A repair that failed once keeps the loop alive: a failed launch only
+        // moves the phase to `Repairing`, and the next tick tries again.
+        if !matches!(phase, Phase::Connected | Phase::Repairing) {
             return;
         }
         let evidence = self.inspect();
@@ -688,44 +683,21 @@ impl Tunnel {
     }
 
     fn restart(&self, evidence: Evidence, _kill_switch: bool) {
-        let (failures, attempts, prepared) = match self.report.lock() {
+        let (failures, prepared) = match self.report.lock() {
             Ok(mut report) => {
                 report.failures = report.failures.saturating_add(1);
-                let since_window = report
-                    .window_start
-                    .map(|start| start.elapsed() > RESTART_WINDOW)
-                    .unwrap_or(true);
-                if since_window {
-                    report.window_start = Some(Instant::now());
-                    report.restarts = 0;
-                }
                 (
                     report.failures,
-                    report.restarts,
                     report.prepared.as_ref().map(Arc::clone),
                 )
             }
             Err(_) => return,
         };
-        if failures > MAX_RESTARTS || attempts >= MAX_RESTARTS {
-            logging::record(
-                "engine",
-                logging::Level::Error,
-                "restart-budget-exhausted",
-                "",
-            );
-            // Called with `op` already held by the watchdog.
-            let _ = self.stop_owned();
-            let problem = Problem::new(Code::EngineExitedEarly);
-            self.update(|report| {
-                report.phase = Phase::Failed;
-                report.detail = "VPN остановился и не восстановился.".to_string();
-                report.last_error = Some(problem.message.clone());
-                report.problem = Some(problem);
-            });
-            return;
-        }
-        // Backoff grows with each attempt inside the window.
+        // A tunnel the user turned on repairs itself for as long as the client
+        // runs. It never stops on its own, and it never reports a failure that
+        // would make the customer connect again by hand.
+        // The wait between attempts grows with the failure count and stops at
+        // three seconds, so a long outage still recovers quickly.
         let backoff = Duration::from_millis(600 * u64::from(failures.min(5)));
         let ready = self
             .report
@@ -741,6 +713,21 @@ impl Tunnel {
             return;
         }
         let Some(prepared) = prepared else {
+            // There is no saved configuration to start the core with: it was
+            // dropped by a failed start or by a stop. Staying in `Repairing`
+            // here would loop forever without a tunnel, so release what is left
+            // and report an honest end state. The client asks for a fresh
+            // connection on its next status poll.
+            self.release_core();
+            let _ = netcheck::cleanup_adapter();
+            self.reset_after_failure();
+            self.update(|report| {
+                report.phase = Phase::Failed;
+                report.detail = Phase::Failed.detail().to_string();
+                report.last_error = None;
+                report.problem = None;
+                report.failures = 0;
+            });
             return;
         };
         self.update(|report| {
@@ -770,9 +757,11 @@ impl Tunnel {
             );
             self.release_core();
             let _ = netcheck::cleanup_adapter();
+            // Stay in the repair phase: the next watchdog tick tries again.
+            // The tunnel is never declared dead while the user has it on.
             self.update(|report| {
-                report.phase = Phase::Failed;
-                report.detail = "Восстановление VPN не удалось.".to_string();
+                report.phase = Phase::Repairing;
+                report.detail = Phase::Repairing.detail().to_string();
                 report.last_error = Some(problem.message.clone());
                 report.problem = Some(problem);
             });

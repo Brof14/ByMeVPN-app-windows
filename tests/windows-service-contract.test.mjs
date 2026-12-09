@@ -36,7 +36,10 @@ test('the watchdog never re-locks the engine it already holds', () => {
   assert.match(engine, /pub fn stop\(&self\) -> Result<\(\), Failure> \{[\s\S]{0,400}self\.stop_owned\(\)/);
   const restart = engine.split('fn restart(')[1].split('fn shutdown(')[0];
   assert.doesNotMatch(restart, /self\.stop\(\)/);
-  assert.match(restart, /self\.stop_owned\(\)/);
+  // The repair does not stop the tunnel either: a VPN the user turned on keeps
+  // retrying and never switches itself off.
+  assert.doesNotMatch(restart, /self\.stop_owned\(\)/);
+  assert.match(restart, /report\.phase = Phase::Repairing/);
 });
 
 test('the service command set is closed: no path, program or shell argument', () => {

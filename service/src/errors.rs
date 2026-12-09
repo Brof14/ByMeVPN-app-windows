@@ -343,21 +343,17 @@ impl Code {
             Code::ServiceNotInstalled => {
                 "Запустите установщик ByMeVPN ещё раз — он восстановит службу и компоненты VPN."
             }
-            Code::ServiceUnresponsive => {
-                "Подождите несколько секунд. Если не поможет, перезагрузите компьютер."
-            }
+            Code::ServiceUnresponsive => "ByMeVPN запускает службу сам. Подождите пару секунд."
             Code::ServiceVersionMismatch | Code::IpcProtocolMismatch => {
                 "Установите обновление целиком: приложение и служба обновляются вместе."
             }
-            Code::ServiceRuntimeUnavailable => {
-                "Перезагрузите компьютер. Если не поможет, пришлите отчёт диагностики."
-            }
+            Code::ServiceRuntimeUnavailable => "ByMeVPN повторит попытку сам."
             Code::ServiceRejectedClient => {
                 "Запустите установщик ещё раз. Он заново зарегистрирует это приложение."
             }
-            Code::ServiceStartRefused => "Перезагрузите компьютер и попробуйте снова.",
+            Code::ServiceStartRefused => "ByMeVPN попробует запустить службу ещё раз.",
             Code::IpcUnavailable | Code::IpcTimeout | Code::IpcClosed => {
-                "Повторите попытку. Если не поможет, перезагрузите компьютер."
+                "ByMeVPN повторит попытку сам."
             }
             Code::EngineMissing | Code::EngineIntegrityFailed | Code::ServiceBusy => {
                 "Запустите установщик ещё раз, он восстановит компоненты VPN."

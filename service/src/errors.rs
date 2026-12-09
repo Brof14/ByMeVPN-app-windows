@@ -343,11 +343,11 @@ impl Code {
             Code::ServiceNotInstalled => {
                 "Запустите установщик ByMeVPN ещё раз — он восстановит службу и компоненты VPN."
             }
-            Code::ServiceUnresponsive => "ByMeVPN запускает службу сам. Подождите пару секунд."
+            Code::ServiceUnresponsive => "ByMeVPN запускает службу сам. Подождите пару секунд.",
             Code::ServiceVersionMismatch | Code::IpcProtocolMismatch => {
                 "Установите обновление целиком: приложение и служба обновляются вместе."
             }
-            Code::ServiceRuntimeUnavailable => "ByMeVPN повторит попытку сам."
+            Code::ServiceRuntimeUnavailable => "ByMeVPN повторит попытку сам.",
             Code::ServiceRejectedClient => {
                 "Запустите установщик ещё раз. Он заново зарегистрирует это приложение."
             }

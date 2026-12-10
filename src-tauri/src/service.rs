@@ -3020,12 +3020,19 @@ mod tests {
             false,
             &mut failures,
         ));
-        assert!(should_restart_after_health_probe(
+        assert_eq!(failures, 1);
+        assert!(!should_restart_after_health_probe(
             TunnelProof::TunUnreachable,
             false,
             &mut failures,
         ));
         assert_eq!(failures, 2);
+        assert!(should_restart_after_health_probe(
+            TunnelProof::TunUnreachable,
+            false,
+            &mut failures,
+        ));
+        assert_eq!(failures, 3);
 
         let ip = "198.51.100.8".parse().unwrap();
         assert!(!should_restart_after_health_probe(

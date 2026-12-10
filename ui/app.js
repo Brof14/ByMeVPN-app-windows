@@ -2659,18 +2659,17 @@ async function cancelVpnConnect() {
   await invoke('vpn_cancel_connect').catch(() => {});
 }
 
-// Тексты службы, которые означают «ещё не готово», а не «не получилось».
-const TRANSIENT_CONNECT_FAILURES = [
-  'служба защиты', 'сетевой адаптер', 'маршруты', 'dns внутри vpn',
-  'не ответил вовремя', 'закрыл соединение', 'не удалось запустить vpn',
-  'защиту сети', 'связаться со службой', 'прервала связь',
-  'занята другой операцией', 'восстановление отменено'
+// Единственные ответы, которые повтор не исправит: проблема с доступом к
+// аккаунту. Любая другая причина — служба, адаптер, маршруты, сервер, таймаут —
+// повод тихо попробовать снова, а не показать человеку ошибку.
+const PERMANENT_CONNECT_FAILURES = [
+  'подписк', 'тариф', 'аккаунт', 'войдите в', 'оплат'
 ];
 const AUTO_RETRY_DELAYS = [1200, 2500, 5000, 9000, 15000, 25000];
 
 function isTransientConnectFailure(message) {
   const text = String(message || '').toLowerCase();
-  return TRANSIENT_CONNECT_FAILURES.some(fragment => text.includes(fragment));
+  return !PERMANENT_CONNECT_FAILURES.some(fragment => text.includes(fragment));
 }
 
 // Пока клиент открыт, VPN не сдаётся: повтор идёт сам, с растущей паузой и без
@@ -2855,6 +2854,18 @@ async function checkVpnStatus() {
       startLiveTimer();
       startStatusPolling();
     } else {
+      // То же правило, что и в опросе: пустое «не подключено» должно повториться,
+      // прежде чем считать туннель потерянным. Названная причина — сразу.
+      const provenFault = Boolean(status?.proof) && status?.proof !== 'disconnected';
+      if (wasConnected && !provenFault) {
+        state.statusMisses += 1;
+        if (state.statusMisses < 2) {
+          state.vpnVerified = false;
+          updateVpnUi();
+          return;
+        }
+      }
+      state.statusMisses = 0;
       state.vpnVerified = false;
       state.vpnConnected = false;
       if (state.timerInterval) {
@@ -2915,9 +2926,7 @@ async function handleServerDrop(proof) {
   // вернуть тот же сервер снимаем до своего переключения.
   state.recoverySkippedServer = state.autoSelectedServer?.code ||
     (state.selectedServer.code !== 'auto' ? state.selectedServer.code : null);
-  updateVpnUi();
-  showToast(uiText('Сервер перестал работать. Подключаемся через другую страну.',
-    'The server stopped responding. Connecting through another country.'));
+  // Без сообщения: строка состояния уже говорит «Переподключаемся».
   try {
     await invoke('vpn_stop').catch(() => {});
     if (!state.connectionBusy) await toggleVpn(true);

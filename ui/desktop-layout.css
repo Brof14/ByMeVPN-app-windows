@@ -701,8 +701,8 @@
     padding: 0;
   }
 
-  #tab-home .mobile-power-space { flex: 0 0 auto; min-height: 0; padding: 4px 0 16px; }
-  #tab-home .pulse-power-ring { width: clamp(196px, 28vh, 272px); height: clamp(196px, 28vh, 272px); }
+  #tab-home .mobile-power-space { flex: 0 0 auto; min-height: 0; padding: 2px 0 12px; }
+  #tab-home .pulse-power-ring { width: clamp(210px, 30vh, 268px); height: clamp(210px, 30vh, 268px); }
   #tab-home .mobile-status-summary {
     gap: 9px;
     width: min(100%, 560px);
@@ -729,10 +729,47 @@
     padding: 0;
   }
   #tab-home #home-shared-dock > #home-error-support:not(.hidden) { grid-column: 1 / -1; }
-  #tab-home .mobile-server-card { min-height: 96px; padding: 16px 16px 16px 18px; border-radius: 20px; }
-  #tab-home .mobile-subscription-card { min-height: 96px; border-radius: 20px; }
+  /* Both dock cards share one surface, one radius and one inner rhythm. They
+     used to look like two different widgets: a tall card with a label on the
+     left and a short strip on the right. */
+  #tab-home .mobile-server-card,
+  #tab-home .mobile-subscription-card {
+    min-height: 104px;
+    padding: 16px 18px;
+    border: 1px solid #1c3566;
+    border-radius: 18px;
+    background: #071734;
+    transition: border-color .16s ease, background-color .16s ease;
+  }
+  #tab-home .mobile-server-card:hover,
+  #tab-home .mobile-subscription-card:hover { border-color: #26456f; background: #0a1d3d; }
+  #tab-home .mobile-location-title { margin-bottom: 9px; color: #7b93b5; font-size: 10px; letter-spacing: 1.1px; }
   #tab-home .mobile-server-copy strong { font-size: 17px; }
-  #tab-home .mobile-server-card .mobile-mode-hint { margin: 4px 0 0; font-size: 11px; }
+  #tab-home .mobile-server-copy > span { font-size: 12px; }
+  #tab-home .mobile-server-card .mobile-mode-hint { margin: 6px 0 0; color: #7b93b5; font-size: 11px; }
+  #tab-home .mobile-server-protocol,
+  #tab-home .mobile-server-transport { padding: 2px 7px; font-size: 10px; }
+  #tab-home .mobile-server-protocol.reality {
+    border-color: rgba(66, 245, 155, .3);
+    background: rgba(66, 245, 155, .12);
+    color: #5cf0bc;
+  }
+  #tab-home .mobile-subscription-clock {
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    border: 1px solid #1c3566;
+    border-radius: 11px;
+    background: rgba(0, 216, 255, .07);
+    color: #9eb4d4;
+  }
+  #tab-home .mobile-subscription-clock svg { width: 17px; height: 17px; }
+  #tab-home .mobile-subscription-copy { gap: 5px; }
+  #tab-home .mobile-subscription-copy strong { font-size: 15px; }
+  #tab-home .mobile-subscription-copy > span { font-size: 12px; }
+  /* The badge was hidden on every window size, which left the right card with
+     an icon and two short lines in a wide box. */
+  #tab-home #home-sub-badge { display: inline-flex !important; flex: 0 0 auto; align-items: center; }
 
   #tab-home .mobile-no-plan {
     display: grid;
@@ -768,9 +805,18 @@
     padding: 0;
   }
   #tab-home #home-shared-dock > #home-error-support:not(.hidden) { grid-column: 1 / -1; }
-  #tab-home .mobile-server-card { min-height: 92px; padding: 14px 14px 14px 16px; border-radius: 18px; }
-  #tab-home .mobile-subscription-card { min-height: 92px; border-radius: 18px; }
-  #tab-home .mobile-server-card .mobile-mode-hint { margin: 4px 0 0; font-size: 11px; }
+  #tab-home .mobile-server-card,
+  #tab-home .mobile-subscription-card {
+    min-height: 92px;
+    padding: 14px 15px;
+    border: 1px solid #1c3566;
+    border-radius: 16px;
+    background: #071734;
+  }
+  #tab-home .mobile-subscription-clock { flex: 0 0 30px; width: 30px; height: 30px; border: 1px solid #1c3566; border-radius: 10px; }
+  #tab-home .mobile-subscription-copy strong { font-size: 14px; }
+  #tab-home .mobile-server-card .mobile-mode-hint { margin: 5px 0 0; color: #7b93b5; font-size: 11px; }
+  #tab-home #home-sub-badge { display: inline-flex !important; flex: 0 0 auto; align-items: center; }
   #tab-home .pulse-power-ring { width: 196px; height: 196px; }
   #tab-home.active { gap: 10px; padding: 10px 8px; }
   #tab-home .mobile-power-space { padding: 2px 0 10px; }

@@ -4188,16 +4188,15 @@ function syncProfileButtons() {
 
 function modeHintText() {
   const code = state.selectedServer?.code;
+  // One short line: a sentence that explains how the mode works belongs in the
+  // picker, not under the name of the server in the dock.
   if (code === MOBILE_PROFILE) {
-    return uiText('Для раздачи с телефона — устойчивее на слабой сети.',
-      'For phone tethering — steadier on a weak network.');
+    return uiText('Для раздачи с телефона', 'For phone tethering');
   }
   if (code === 'auto') {
-    return uiText('Подбираем сервер с наименьшей задержкой.',
-      'We pick the server with the lowest delay.');
+    return uiText('Ближайший по скорости', 'Fastest right now');
   }
-  return uiText('Постоянный сервер выбранной страны.',
-    'A fixed server in the chosen country.');
+  return uiText('Постоянный сервер', 'Fixed server');
 }
 
 // One row per country, backed by its best reachable server. The row is a real

@@ -674,15 +674,15 @@
 
   /* Android keeps one centered power control above a bottom dock. The desktop
      version keeps that single-column composition and only widens the dock. */
-  .app-shell-layout #tab-home.active {
+  .app-shell-layout   #tab-home.active {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: clamp(10px, 2.4vh, 30px);
+    gap: clamp(8px, 1.7vh, 20px);
     width: 100%;
     min-height: 100%;
-    padding: clamp(12px, 2.4vh, 34px) clamp(4px, 1vw, 16px);
+    padding: clamp(8px, 1.6vh, 22px) clamp(4px, 1vw, 16px);
   }
 
   #tab-home > #home-state-no-plan:not(.hidden),
@@ -701,19 +701,22 @@
     padding: 0;
   }
 
-  #tab-home .mobile-power-space { flex: 0 0 auto; min-height: 0; padding: 6px 0 24px; }
-  #tab-home .pulse-power-ring { width: clamp(238px, 33vh, 318px); height: clamp(238px, 33vh, 318px); }
+  #tab-home .mobile-power-space { flex: 0 0 auto; min-height: 0; padding: 4px 0 16px; }
+  #tab-home .pulse-power-ring { width: clamp(196px, 28vh, 272px); height: clamp(196px, 28vh, 272px); }
   #tab-home .mobile-status-summary {
     gap: 9px;
     width: min(100%, 560px);
     padding-bottom: 0;
   }
-  #tab-home .status-title-text { font-size: 31px; letter-spacing: -.7px; }
+  #tab-home .status-title-text { font-size: 28px; letter-spacing: -.6px; }
   #tab-home .connection-substatus { font-size: 14px; }
   #tab-home .mobile-connection-timer { font-size: 14px; }
   #tab-home .connection-error,
   #tab-home .mobile-verification-notice { width: min(100%, 500px); max-width: 500px; }
+  #tab-home #home-state-connected .connection-substatus:empty { display: none; }
 
+  /* Exactly two cards fill the dock, so the row has no empty half. The support
+     row is the third, optional card and spans both columns when it appears. */
   #tab-home #home-shared-dock:not(.hidden) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -721,13 +724,15 @@
     gap: 14px;
     flex: 0 0 auto;
     width: 100%;
-    max-width: 790px;
+    max-width: 720px;
     margin: 0 auto;
-    padding: 0 0 8px;
+    padding: 0;
   }
-  #tab-home .mobile-server-card { min-height: 104px; padding: 18px 18px 18px 20px; border-radius: 22px; }
-  #tab-home .mobile-subscription-card { min-height: 104px; border-radius: 22px; }
+  #tab-home #home-shared-dock > #home-error-support:not(.hidden) { grid-column: 1 / -1; }
+  #tab-home .mobile-server-card { min-height: 96px; padding: 16px 16px 16px 18px; border-radius: 20px; }
+  #tab-home .mobile-subscription-card { min-height: 96px; border-radius: 20px; }
   #tab-home .mobile-server-copy strong { font-size: 17px; }
+  #tab-home .mobile-server-card .mobile-mode-hint { margin: 4px 0 0; font-size: 11px; }
 
   #tab-home .mobile-no-plan {
     display: grid;
@@ -749,6 +754,26 @@
 
 @media (max-width: 960px) and (min-width: 760px) {
   :root { --desktop-sidebar-width: 190px; }
+  /* The dock keeps its two equal cards on a narrow window instead of stacking
+     them below the fold. */
+  #tab-home #home-shared-dock:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 12px;
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 0;
+  }
+  #tab-home #home-shared-dock > #home-error-support:not(.hidden) { grid-column: 1 / -1; }
+  #tab-home .mobile-server-card { min-height: 92px; padding: 14px 14px 14px 16px; border-radius: 18px; }
+  #tab-home .mobile-subscription-card { min-height: 92px; border-radius: 18px; }
+  #tab-home .mobile-server-card .mobile-mode-hint { margin: 4px 0 0; font-size: 11px; }
+  #tab-home .pulse-power-ring { width: 196px; height: 196px; }
+  #tab-home.active { gap: 10px; padding: 10px 8px; }
+  #tab-home .mobile-power-space { padding: 2px 0 10px; }
   .app-shell-layout .app-sidebar { padding-inline: 9px; }
   .app-shell-layout .sidebar-tab { gap: 9px; padding-inline: 9px; font-size: 12px; }
   .app-shell-layout .app-tab-pages { padding-inline: 20px; }

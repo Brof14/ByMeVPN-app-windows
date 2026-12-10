@@ -147,7 +147,10 @@ test('Windows autostart registry state is rolled back if settings persistence fa
 
 test('a dropped server switches to another country automatically without a recovery state', async () => {
   const callbacks = [];
+  // Two readings in a row are required before a single missed probe is taken
+  // as a lost tunnel; one is not enough to reconnect.
   const replies = [
+    { connected: false, proof: 'tun_no_traffic' },
     { connected: false, proof: 'tun_no_traffic' },
     { connected: true, verified: true, connected_seconds: 1 }
   ];
@@ -174,6 +177,7 @@ test('a dropped server switches to another country automatically without a recov
     state.autoSelectedServer = state.servers[0];
     startStatusPolling();
   `);
+  await callbacks[0]();
   await callbacks[0]();
   // Падение сервера снимает нативную попытку вернуть тот же узел и сразу
   // подключается к другой стране — промежуточного «восстанавливаем» нет.

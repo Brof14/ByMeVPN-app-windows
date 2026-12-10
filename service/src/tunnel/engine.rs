@@ -113,6 +113,8 @@ struct Report {
     started: Option<Instant>,
     restarts: u32,
     failures: u32,
+    /// Watchdog ticks that found the core alive but the adapter unusable.
+    unhealthy: u8,
     last_attempt: Option<Instant>,
     detail: String,
     last_error: Option<String>,
@@ -134,6 +136,7 @@ impl Default for Report {
             started: None,
             restarts: 0,
             failures: 0,
+            unhealthy: 0,
             last_attempt: None,
             detail: Phase::Idle.detail().to_string(),
             last_error: None,
@@ -676,7 +679,24 @@ impl Tunnel {
                 report.routes_v6 = evidence.routes_v6;
                 report.ipv6_leak = evidence.ipv6_leak;
                 report.failures = 0;
+                report.unhealthy = 0;
             });
+            return;
+        }
+        // A running core whose adapter was not readable on one tick is not a
+        // broken tunnel. Windows rebuilds its adapter table after sleep and
+        // during Wi-Fi roaming, and one busy read used to restart the core and
+        // drop a working session. A dead core is repaired at once; an alive one
+        // needs two failed inspections in a row.
+        let misses = self
+            .report
+            .lock()
+            .map(|mut report| {
+                report.unhealthy = report.unhealthy.saturating_add(1);
+                report.unhealthy
+            })
+            .unwrap_or(0);
+        if alive && misses < 2 {
             return;
         }
         self.restart(evidence, kill_switch);
@@ -735,6 +755,7 @@ impl Tunnel {
             report.detail = Phase::Repairing.detail().to_string();
             report.last_attempt = Some(Instant::now());
             report.adapter = evidence.adapter.clone();
+            report.unhealthy = 0;
         });
         logging::record(
             "engine",

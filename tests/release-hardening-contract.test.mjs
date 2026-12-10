@@ -44,7 +44,10 @@ test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and 
   assert.match(native, /let mut revoke_session = false;/);
   assert.match(native, /should_restart_after_health_probe\(/);
   assert.match(native, /proof == TunnelProof::RoutingBypass/);
-  assert.match(native, /\*consecutive_failures >= 2/);
+  // Three definite misses in a row, so a slow probe never reconnects a live
+  // tunnel by itself.
+  assert.match(native, /const HEALTH_FAILURES_BEFORE_RESTART: u8 = 3;/);
+  assert.match(native, /\*consecutive_failures >= HEALTH_FAILURES_BEFORE_RESTART/);
   assert.match(native, /if restart \{/);
   assert.match(native, /crate::vpn_engine::stop\(\).await/);
   assert.match(native, /revoke_session = true;/);

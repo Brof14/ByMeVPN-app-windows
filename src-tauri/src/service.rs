@@ -115,14 +115,22 @@ pub async fn vpn_cancel_connect(state: State<'_, AppState>) -> Result<(), String
     Ok(())
 }
 
+/// Definite path failures in a row before the service gives up on a tunnel.
+const HEALTH_FAILURES_BEFORE_RESTART: u8 = 3;
+
 pub fn should_restart_after_health_probe(
     proof: TunnelProof,
     path_ready: bool,
     consecutive_failures: &mut u8,
 ) -> bool {
+    // A confirmed bypass is a leak: act on it at once.
     if proof == TunnelProof::RoutingBypass {
         return true;
     }
+    // Everything else costs the customer the tunnel they are using, so it needs
+    // three definite failures in a row. Two was still short enough for a slow
+    // server, a sleeping laptop or a roaming Wi-Fi link to restart a working
+    // VPN on its own, which looked like the app reconnecting for no reason.
     if proof.traffic_confirmed() && path_ready {
         *consecutive_failures = 0;
     } else if matches!(
@@ -134,7 +142,7 @@ pub fn should_restart_after_health_probe(
     } else {
         *consecutive_failures = 0;
     }
-    *consecutive_failures >= 2
+    *consecutive_failures >= HEALTH_FAILURES_BEFORE_RESTART
 }
 
 #[derive(Default)]
@@ -2333,6 +2341,15 @@ async fn vpn_start_inner(
             );
         }
 
+        // Read the network round trip now, while the TUN still does not exist.
+        // After the tunnel is up Xray answers a local handshake itself, which
+        // is where the meaningless "1 ms" in the window came from.
+        let ping = match tokio::time::timeout(Duration::from_millis(250), latency_task).await {
+            Ok(Ok(ping)) => ping,
+            _ => None,
+        }
+        .unwrap_or(0);
+
         cancellation_requested()?;
         // The service arms the kill switch first, starts the core, then proves
         // the adapter and its default routes before reporting success.
@@ -2388,11 +2405,6 @@ async fn vpn_start_inner(
             crate::vpn_engine::stop().await.ok();
             return Err(error);
         }
-        let ping = match tokio::time::timeout(Duration::from_millis(250), latency_task).await {
-            Ok(Ok(ping)) => ping,
-            _ => None,
-        }
-        .unwrap_or(0);
         let active = ActiveTunnel {
             host: host.to_string(),
             endpoint_port,
@@ -2493,8 +2505,10 @@ pub async fn vpn_status(
     let probe = {
         let lock = state.tunnel.lock().map_err(|e| e.to_string())?;
         lock.as_ref().and_then(|active| {
+            // One HTTPS proof every 45 s is enough to see a dead path and far
+            // below the rate that turned a slow answer into a reconnect.
             let due = active.force_egress_probe
-                || active.last_egress_probe.elapsed() >= Duration::from_secs(20);
+                || active.last_egress_probe.elapsed() >= Duration::from_secs(45);
             due.then(|| {
                 (
                     active.started_at,
@@ -3020,11 +3034,34 @@ mod tests {
             &mut failures,
         ));
         assert_eq!(failures, 0);
+        // A confirmed leak is still acted on at once.
         assert!(should_restart_after_health_probe(
             TunnelProof::RoutingBypass,
             false,
             &mut failures,
         ));
+    }
+
+    #[test]
+    fn a_slow_server_is_not_reconnected_after_two_missed_probes() {
+        let mut failures = 0;
+        assert!(!should_restart_after_health_probe(
+            TunnelProof::ProxyUnreachable,
+            false,
+            &mut failures,
+        ));
+        assert!(!should_restart_after_health_probe(
+            TunnelProof::TunUnreachable,
+            false,
+            &mut failures,
+        ));
+        assert_eq!(failures, 2);
+        assert!(!should_restart_after_health_probe(
+            TunnelProof::ProbeUnavailable,
+            false,
+            &mut failures,
+        ));
+        assert_eq!(failures, 0, "an unknown result is not a failure");
     }
 
     #[test]

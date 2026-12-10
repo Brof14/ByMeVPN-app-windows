@@ -2854,10 +2854,10 @@ async function checkVpnStatus() {
       startLiveTimer();
       startStatusPolling();
     } else {
-      // То же правило, что и в опросе: пустое «не подключено» должно повториться,
-      // прежде чем считать туннель потерянным. Названная причина — сразу.
-      const provenFault = Boolean(status?.proof) && status?.proof !== 'disconnected';
-      if (wasConnected && !provenFault) {
+      // Служба может отдать «не подключено» на время своей починки или
+      // перестройки маршрутов. Одно такое чтение — ещё не потеря туннеля;
+      // только два подряд означают, что подключаться надо заново.
+      if (wasConnected) {
         state.statusMisses += 1;
         if (state.statusMisses < 2) {
           state.vpnVerified = false;
@@ -2962,17 +2962,17 @@ function startStatusPolling() {
         if (status) {
           const wasConnected = state.vpnConnected;
           const connected = status.connected === true;
-          // A plain "disconnected" reading is not a lost tunnel: the service
-          // reports it while it moves routes or checks the path. A named fault
-          // (`disconnected` is the only empty one) is real, and a repeat of the
-          // plain reading means the VPN is really down.
-          const provenFault = Boolean(status.proof) && status.proof !== 'disconnected';
+          // One "not connected" reading is not a lost tunnel: the service
+          // reports it while it repairs the adapter or moves routes. Two in a
+          // row mean the VPN is really down. The reason in `proof` no longer
+          // shortens this, because a single busy probe used to trigger a
+          // reconnect while the tunnel was already coming back.
           if (connected) {
             state.statusMisses = 0;
           } else if (wasConnected) {
             state.statusMisses += 1;
           }
-          if (!connected && wasConnected && !provenFault && state.statusMisses < 2) {
+          if (!connected && wasConnected && state.statusMisses < 2) {
             state.metrics = status;
             return;
           }
@@ -3341,7 +3341,9 @@ function updateVpnUi() {
       ? uiText('Завершаем соединение…', 'Closing the connection…')
       : proof === 'tun_no_traffic'
         ? uiText('Сайты не открываются. Попробуйте другую страну.', 'Sites do not load. Try another country.')
-        : uiText('Соединение установлено', 'Connection established');
+        // No line under the heading when everything is fine: the heading
+        // already says the VPN is connected.
+        : '';
   } else if (showNoPlan) {
     // Android keeps missing, unknown, and expired access in the same recovery
     // card; the primary action changes to a status check when access is unknown.

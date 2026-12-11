@@ -2626,7 +2626,7 @@ pub async fn vpn_status(
         // made the app drop the session and connect again while the tunnel was
         // coming back: that is the "reconnecting" the user saw for no reason.
         let lost = match (lock.as_mut(), engine.as_ref()) {
-            (Some(Some(active)), Some(vpn)) => {
+            (Some(active), Some(vpn)) => {
                 let rebuilding = matches!(
                     vpn.state.as_str(),
                     "repairing" | "starting" | "verifying" | "probing"
@@ -2647,7 +2647,7 @@ pub async fn vpn_status(
             // No readable answer: the pipe may be busy for a moment. The
             // client keeps the tunnel, but a service that stays unreadable for
             // the whole grace period is a real loss.
-            (Some(Some(active)), None) => {
+            (Some(active), None) => {
                 let since = *active
                     .unconnected_since
                     .get_or_insert_with(std::time::Instant::now);

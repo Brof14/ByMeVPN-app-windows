@@ -907,11 +907,9 @@ mod tests {
     #[test]
     fn vless_tcp_does_not_add_experimental_socket_options() {
         let tcp = build_tun_config(&session()).unwrap();
-        assert!(
-            tcp["outbounds"][0]["streamSettings"]
-                .get("sockopt")
-                .is_none()
-        );
+        assert!(tcp["outbounds"][0]["streamSettings"]
+            .get("sockopt")
+            .is_none());
 
         let mut hysteria = session();
         hysteria["protocol"] = json!("hysteria2");

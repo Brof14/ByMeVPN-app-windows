@@ -786,10 +786,7 @@ impl Tunnel {
         let (failures, prepared) = match self.report.lock() {
             Ok(mut report) => {
                 report.failures = report.failures.saturating_add(1);
-                (
-                    report.failures,
-                    report.prepared.as_ref().map(Arc::clone),
-                )
+                (report.failures, report.prepared.as_ref().map(Arc::clone))
             }
             Err(_) => return,
         };

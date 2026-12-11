@@ -125,9 +125,9 @@ impl Runtime {
                 Ok(Some(self.status()))
             }
             Command::NetworkRecover => {
-                self.protector.network_recover().map_err(|message| {
-                    Problem::with_message(Code::KillSwitchFailed, message)
-                })?;
+                self.protector
+                    .network_recover()
+                    .map_err(|message| Problem::with_message(Code::KillSwitchFailed, message))?;
                 Ok(Some(self.status()))
             }
             Command::TunnelProbe { tunnel } => {

@@ -76,7 +76,10 @@ pub struct Health {
 /// diagnostics screen and the updater never describe the same service state in
 /// two different ways.
 pub fn describe(health: &Health) -> String {
-    match (health.message.trim().is_empty(), health.hint.trim().is_empty()) {
+    match (
+        health.message.trim().is_empty(),
+        health.hint.trim().is_empty(),
+    ) {
         (true, _) => String::new(),
         (false, true) => health.message.clone(),
         (false, false) => format!("{} {}", health.message, health.hint),

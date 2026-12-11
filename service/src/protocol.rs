@@ -101,6 +101,9 @@ pub enum Command {
     /// Start the VPN core once without a TUN and report whether it opened its
     /// local test listener. Nothing on the machine is reconfigured.
     TunnelProbe { tunnel: TunnelSpec },
+    /// Check the pinned engine and read it once so Windows caches the file.
+    /// No process is started, no adapter is created and no route is touched.
+    Prewarm,
     /// Build, start and verify the tunnel. Everything privileged happens here.
     TunnelStart { tunnel: TunnelSpec },
     /// Stop the core and restore routes and DNS.
@@ -187,6 +190,7 @@ impl Command {
             Command::NetworkRecover => "network-recover",
             Command::Diagnostics => "diagnostics",
             Command::Logs { .. } => "logs",
+            Command::Prewarm => "prewarm",
             Command::TunnelProbe { .. } => "tunnel-probe",
             Command::TunnelStart { .. } => "tunnel-start",
             Command::TunnelStop => "tunnel-stop",
@@ -198,7 +202,11 @@ impl Command {
     pub fn read_only(&self) -> bool {
         matches!(
             self,
-            Command::Ping | Command::Status | Command::Diagnostics | Command::Logs { .. }
+            Command::Ping
+                | Command::Status
+                | Command::Diagnostics
+                | Command::Logs { .. }
+                | Command::Prewarm
         )
     }
 }

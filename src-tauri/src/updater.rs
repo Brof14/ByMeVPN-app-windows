@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::update_state::{
     self, Confirmation, HandoffAck, HandoffRequest, Phase, Recovery, UpdateState,
@@ -1135,11 +1135,17 @@ pub async fn update_check() -> Result<Option<UpdateInfo>, String> {
 #[tauri::command]
 pub async fn update_install(app: AppHandle, version: String) -> Result<Handoff, String> {
     let handoff = install(&app, &version).await?;
-    // Give the window the moment it needs to paint the handoff, then leave so
-    // the installer can replace files. Cleanup on exit still runs normally.
+    // The helper now owns the installation. Close every window of this older
+    // version at once and leave: waiting here kept a finished update behind an
+    // old window, which looked like a second, stuck copy of the app.
+    for label in ["main", "updater"] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.destroy();
+        }
+    }
     let handle = app.clone();
     tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        tokio::time::sleep(Duration::from_millis(250)).await;
         handle.exit(0);
     });
     Ok(handoff)

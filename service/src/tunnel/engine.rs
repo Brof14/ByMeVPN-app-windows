@@ -137,6 +137,9 @@ struct Report {
     routes_v4: bool,
     routes_v6: bool,
     ipv6_leak: bool,
+    /// Identity of the running configuration. A second start with the same
+    /// server and options is a repeat request, not a new tunnel.
+    fingerprint: Option<String>,
 }
 
 impl Default for Report {
@@ -159,6 +162,7 @@ impl Default for Report {
             routes_v4: false,
             routes_v6: false,
             ipv6_leak: false,
+            fingerprint: None,
         }
     }
 }
@@ -303,6 +307,19 @@ impl Tunnel {
         }
     }
 
+    /// Checks the pinned engine and reads it once so Windows caches the file.
+    ///
+    /// The first connection to a machine pays for a cold read of a 16 MB
+    /// executable that antivirus software inspects. Doing that read while the
+    /// user is still looking at the window moves that cost out of the press of
+    /// the connect button. Nothing is started and nothing is reconfigured.
+    pub fn prewarm(&self) -> Result<(), Failure> {
+        verify_engine(&self.engine_dir)?;
+        let path = self.engine_dir.join(crate::tunnel::pins::XRAY_FILE);
+        std::fs::read(&path).map_err(|_| Problem::new(Code::EngineMissing))?;
+        Ok(())
+    }
+
     /// Runs the VPN core once without a TUN to prove the server works.
     pub fn probe(&self, spec: &TunnelSpec) -> Result<ProbeReport, Failure> {
         let _guard = self
@@ -438,11 +455,21 @@ impl Tunnel {
             .op
             .lock()
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
+        let fingerprint = Self::spec_fingerprint(spec);
         if self.phase() == Phase::Connected {
-            return Err(Problem::with_message(
-                Code::ServiceBusy,
-                "VPN уже подключён.",
-            ));
+            // The same server and options are already up: answer with the
+            // running state instead of asking the user to disconnect first.
+            let current = self
+                .report
+                .lock()
+                .ok()
+                .and_then(|report| report.fingerprint.clone());
+            if current.as_deref() == Some(fingerprint.as_str()) {
+                return Ok(self.report());
+            }
+            // A different server replaces the running tunnel in one operation,
+            // so the switch is never released between the two connections.
+            self.stop_owned()?;
         }
         verify_engine(&self.engine_dir)?;
         let prepared = Arc::new(spec::prepare(spec).map_err(config_failure)?);
@@ -457,6 +484,7 @@ impl Tunnel {
             report.restarts = 0;
             report.failures = 0;
             report.prepared = Some(Arc::clone(&prepared));
+            report.fingerprint = Some(fingerprint.clone());
         });
 
         // Protection first: nothing may reach the network before the kernel
@@ -655,6 +683,7 @@ impl Tunnel {
             report.started = None;
             report.prepared = None;
             report.child = None;
+            report.fingerprint = None;
         });
         // Release the switch only after the network is back.
         let was_armed = self.report.lock().map(|r| r.kill_switch).unwrap_or(false);

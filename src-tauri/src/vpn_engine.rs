@@ -70,6 +70,14 @@ mod platform {
             .ok_or_else(|| "Служба VPN не подтвердила проверку сервера.".to_string())
     }
 
+    /// Warms the pinned engine before the user presses connect.
+    pub async fn prewarm() -> Result<(), String> {
+        tauri::async_runtime::spawn_blocking(|| call(Command::Prewarm))
+            .await
+            .map_err(|_| service_unavailable())??;
+        Ok(())
+    }
+
     pub async fn start(spec: TunnelSpec) -> Result<StatusReport, String> {
         let status = tauri::async_runtime::spawn_blocking(move || {
             call(Command::TunnelStart { tunnel: spec })
@@ -158,6 +166,10 @@ mod unavailable {
     }
 
     pub async fn stop() -> Result<(), String> {
+        Err(service_unavailable())
+    }
+
+    pub async fn prewarm() -> Result<(), String> {
         Err(service_unavailable())
     }
 

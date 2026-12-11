@@ -8,8 +8,11 @@ mod latency;
 mod net_watch;
 mod process_util;
 mod protection;
+mod repair;
 mod service;
 mod service_health;
+mod support_report;
+mod tray;
 mod tun_health;
 mod update_state;
 mod updater;
@@ -17,11 +20,7 @@ mod updater_helper;
 mod vpn_engine;
 mod window_layout;
 
-use tauri::{
-    menu::{Menu, MenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, RunEvent, WindowEvent,
-};
+use tauri::{Manager, RunEvent, WindowEvent};
 #[cfg(all(debug_assertions, windows))]
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -60,6 +59,14 @@ fn main() {
             // This runs after the first frame: it used to be a blocking pipe
             // call before the window was shown, so every start waited for the
             // service even when nothing was left to clean.
+            // Warm the pinned engine while the user is still looking at the
+            // window: the first cold read of the 16 MB core is a large part of
+            // the first connection's delay. Nothing is started or changed.
+            tauri::async_runtime::spawn(async move {
+                if crate::protection::ensure_service_ready().await.is_ok() {
+                    let _ = crate::vpn_engine::prewarm().await;
+                }
+            });
             let clean = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let failed = tauri::async_runtime::spawn_blocking(|| {
@@ -77,30 +84,7 @@ fn main() {
                     }
                 }
             });
-            let open = MenuItem::with_id(app, "open", "Открыть ByMeVPN", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Выход", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &quit])?;
-            TrayIconBuilder::new()
-                .menu(&menu)
-                .tooltip("ByMeVPN")
-                .icon(app.default_window_icon().expect("application icon").clone())
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "open" => show_main_window(app),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
-                        button_state: MouseButtonState::Up,
-                        ..
-                    } = event
-                    {
-                        show_main_window(tray.app_handle());
-                    }
-                })
-                .build(app)?;
+            tray::setup(app.handle())?;
             #[cfg(all(debug_assertions, windows))]
             app.deep_link().register_all()?;
             // Native tunnel surveillance must continue even if the WebView is
@@ -142,6 +126,11 @@ fn main() {
                         .map(|metrics| metrics.connected)
                         .unwrap_or(false);
                     let dropped = was_connected && !connected;
+                    if dropped || connected {
+                        // The tray shows the same state the window shows, so a
+                        // hidden window still tells the user what is on.
+                        tray::set_connected(&watchdog, connected);
+                    }
                     was_connected = connected;
                     if connected {
                         continue;
@@ -218,7 +207,9 @@ fn main() {
             protection::service_logs,
             protection::kill_switch_set,
             protection::service_status,
-            protection::diagnostics_report
+            protection::diagnostics_report,
+            repair::vpn_repair,
+            support_report::vpn_support_report
         ])
         .build(tauri::generate_context!())
         .expect("ByMeVPN failed to start")
@@ -258,7 +249,7 @@ fn main() {
         });
 }
 
-fn show_main_window(app: &tauri::AppHandle) {
+pub(crate) fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.unminimize();

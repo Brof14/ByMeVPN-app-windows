@@ -3412,6 +3412,69 @@ button:disabled, input:disabled {
   touch-action: manipulation;
   outline-offset: 5px;
 }
+/* The main action is the reason the window is open: on a desktop it gets a
+   little more presence than the same control on a phone. */
+@media (min-width: 900px) {
+  #vpn-power-ring.pulse-power-ring,
+  #vpn-power-ring-off.pulse-power-ring {
+    min-width: 232px;
+    min-height: 232px;
+  }
+}
+.server-favorite-star {
+  margin-inline-start: auto;
+  padding: 6px 8px;
+  color: #7f93b3;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.server-favorite-star:hover,
+.server-favorite-star:focus-visible {
+  color: #42f59b;
+  outline: none;
+}
+.server-favorite-star.is-favorite {
+  color: #f5c451;
+}
+.support-report-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 18px;
+}
+.support-report-panel.hidden { display: none; }
+.support-report-hint {
+  margin: 0;
+  color: #9db0cc;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.support-report-panel textarea {
+  width: 100%;
+  min-height: 190px;
+  resize: vertical;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 160, 220, .28);
+  background: rgba(7, 15, 30, .72);
+  color: #dbe8ff;
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+}
+.support-report-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.support-report-actions .btn-secondary {
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 160, 220, .35);
+  background: transparent;
+  color: #dbe8ff;
+  cursor: pointer;
+}
 #vpn-power-ring:focus-visible, #vpn-power-ring-off:focus-visible {
   outline: 3px solid #2ee9b8;
 }

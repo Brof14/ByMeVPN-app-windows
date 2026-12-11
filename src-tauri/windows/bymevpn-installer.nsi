@@ -142,7 +142,7 @@ Var VersionCompareResult
 !include "shortcuts.nsh"
 
 Name "${PRODUCTNAME}"
-BrandingText "${COPYRIGHT}"
+BrandingText "${PRODUCTNAME} ${VERSION}"
 OutFile "${OUTFILE}"
 
 ; We don't actually use this value as default install path,
@@ -238,6 +238,10 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 ; variables.
 !include "pages\reinstall.nsh"
 
+; Branding: the installer is part of the product, not a default Windows
+; wizard. The single page uses the app's dark canvas with light text, the
+; product icon and the product name in the bar.
+!define MUI_INSTFILESPAGE_COLORS "E8F2FF 061229"
 ; Colored progress bar: the one piece of the window the user looks at.
 !define MUI_INSTFILESPAGE_PROGRESSBAR colored
 !insertmacro MUI_PAGE_INSTFILES

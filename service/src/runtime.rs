@@ -130,6 +130,10 @@ impl Runtime {
                     .map_err(|message| Problem::with_message(Code::KillSwitchFailed, message))?;
                 Ok(Some(self.status()))
             }
+            Command::Prewarm => {
+                self.tunnel.prewarm()?;
+                Ok(Some(self.status()))
+            }
             Command::TunnelProbe { tunnel } => {
                 let probe = self.tunnel.probe(&tunnel)?;
                 let mut status = self.status();

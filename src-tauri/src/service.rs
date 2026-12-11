@@ -1928,7 +1928,9 @@ fn default_settings() -> Value {
         "killSwitch": false,
         "language": "system",
         "backgroundUpdates": true,
-        "selectedServerCode": "auto"
+        "selectedServerCode": "auto",
+        // Server codes the user starred. Order is not kept: the list is a set.
+        "favoriteServers": []
     })
 }
 
@@ -1994,6 +1996,27 @@ fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
             {
                 return Err("Некорректный код сервера.".into());
+            }
+        }
+        "favoriteServers" => {
+            let codes = value
+                .as_array()
+                .ok_or("Список избранных серверов имеет неверный формат.")?;
+            if codes.len() > 32 {
+                return Err("Слишком много избранных серверов.".into());
+            }
+            for code in codes {
+                let code = code
+                    .as_str()
+                    .ok_or("Некорректный код сервера в избранном.")?;
+                if code.is_empty()
+                    || code.len() > 128
+                    || !code
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+                {
+                    return Err("Некорректный код сервера в избранном.".into());
+                }
             }
         }
         _ => return Err("Неизвестная настройка.".into()),

@@ -102,8 +102,14 @@ const state = {
     adBlock: 'recommended',
     dnsMode: 'cloudflare',
     killSwitch: false,
-    language: 'system'
+    language: 'system',
+    favoriteServers: []
   },
+  connectStartedAt: 0,
+  lastConnectMs: 0,
+  drops: 0,
+  recoveries: 0,
+  repairBusy: false,
   killSwitchStatus: null,
   currentTab: 'tab-home',
   serverSearchQuery: '',
@@ -263,6 +269,14 @@ const I18N = {
     error_support_desc: "Напишите нам — поможем разобраться",
     support_news_title: "Новости ByMeVPN",
     support_news_desc: "Обновления и новые локации",
+    support_fix_title: "Если VPN не работает",
+    support_repair_title: "Починить VPN",
+    support_repair_desc: "Восстановит сеть и соединение",
+    support_report_title: "Отчёт для поддержки",
+    support_report_desc: "Технические данные без паролей и ключей",
+    support_report_hint: "Отправьте этот текст в поддержку. Паролей, ключей и адресов серверов здесь нет.",
+    support_report_copy: "Скопировать",
+    support_report_close: "Закрыть",
     advanced_page_title: "Дополнительные настройки",
     advanced_engine_title: "Параметры Xray и Wintun",
     advanced_engine_desc: "Сведения о системном VPN-туннеле",
@@ -691,6 +705,14 @@ const I18N = {
     error_support_desc: "Contact us and we will help",
     support_news_title: "ByMeVPN news",
     support_news_desc: "Updates and new locations",
+    support_fix_title: "If the VPN does not work",
+    support_repair_title: "Repair the VPN",
+    support_repair_desc: "Restores the network and the connection",
+    support_report_title: "Support report",
+    support_report_desc: "Technical data without passwords or keys",
+    support_report_hint: "Send this text to support. It contains no passwords, keys or server addresses.",
+    support_report_copy: "Copy",
+    support_report_close: "Close",
     advanced_page_title: "Advanced settings",
     advanced_engine_title: "Xray and Wintun settings",
     advanced_engine_desc: "System VPN tunnel details",
@@ -1108,6 +1130,7 @@ async function loadInitialData() {
   }
   // The first real screen is on display: the boot screen has done its job.
   hideBootSplash();
+  bindTrayNavigation();
   await checkVpnStatus();
   if (state.user && state.settings.autoConnect && !state.vpnConnected) {
     await loadAvailableServers();
@@ -1116,6 +1139,17 @@ async function loadInitialData() {
       await toggleVpn();
     }
   }
+}
+
+// The tray menu opens a screen in this window: settings, or Home.
+function bindTrayNavigation() {
+  const listen = window.__TAURI__?.event?.listen;
+  if (typeof listen !== 'function') return;
+  const ready = listen('tray-navigate', event => {
+    const tab = String(event?.payload || '');
+    if (tab.startsWith('tab-')) switchTab(tab);
+  });
+  if (ready && typeof ready.catch === 'function') ready.catch(() => {});
 }
 
 async function loadAvailableServers(options = {}) {
@@ -1894,6 +1928,12 @@ function setupEventListeners() {
   document.getElementById('card-support-faq')?.addEventListener('click', () => openModal('modal-faq'));
   document.getElementById('card-support-legal')?.addEventListener('click', () => openLegalModal('terms'));
   document.getElementById('card-support-about')?.addEventListener('click', () => openLegalModal('about'));
+  document.getElementById('card-repair-vpn')?.addEventListener('click', () => void runVpnRepair());
+  document.getElementById('card-support-report')?.addEventListener('click', () => void openSupportReport());
+  document.getElementById('btn-copy-report')?.addEventListener('click', () => void copySupportReport());
+  document.getElementById('btn-close-report')?.addEventListener('click', () => {
+    document.getElementById('support-report-panel')?.classList.add('hidden');
+  });
 
   // Telegram bot payment button
   document.getElementById('btn-pay-telegram-bot')?.addEventListener('click', () => {
@@ -2709,6 +2749,7 @@ async function toggleVpn(allowServerSwitch = false, automaticRetry = false) {
   }
   state.connectionBusy = true;
   state.cancelRequested = false;
+  state.connectStartedAt = Date.now();
   state.vpnSequence += 1;
   state.connectionError = null;
   state.vpnPhase = disconnectRequested ? 'disconnecting' : 'connecting';
@@ -2791,6 +2832,8 @@ async function toggleVpn(allowServerSwitch = false, automaticRetry = false) {
       state.vpnConnected = metrics?.connected === true;
       if (!state.vpnConnected) throw new Error('Движок не подтвердил соединение');
       state.autoRetryAttempt = 0;
+      state.lastConnectMs = Date.now() - state.connectStartedAt;
+      if (state.recoveringFromDrop) state.recoveries += 1;
       state.vpnVerified = metrics?.verified === true;
       state.connectedSeconds = 0;
       if (metrics) {
@@ -2889,6 +2932,7 @@ async function checkVpnStatus() {
 // в ручном — просто просит выбрать её. Промежуточных «восстанавливаем» нет.
 async function handleServerDrop(proof) {
   if (state.recoveringFromDrop) return;
+  state.drops += 1;
   if (state.timerInterval) {
     clearInterval(state.timerInterval);
     state.timerInterval = null;
@@ -2926,7 +2970,8 @@ async function handleServerDrop(proof) {
   // вернуть тот же сервер снимаем до своего переключения.
   state.recoverySkippedServer = state.autoSelectedServer?.code ||
     (state.selectedServer.code !== 'auto' ? state.selectedServer.code : null);
-  // Без сообщения: строка состояния уже говорит «Переподключаемся».
+  // Без сообщения: строка состояния говорит спокойно, без слова
+  // «переподключаемся» и без красной плашки.
   try {
     await invoke('vpn_stop').catch(() => {});
     if (!state.connectionBusy) await toggleVpn(true);
@@ -3355,7 +3400,9 @@ function updateVpnUi() {
     // Has active plan, disconnected
     const heading = document.querySelector('#home-state-disconnected .status-title-text');
     if (heading) heading.textContent = state.vpnPhase === 'reconnecting'
-      ? uiText('Переподключаемся', 'Reconnecting')
+      // A short automatic recovery is not a problem to announce. The ring
+      // shows the work, the text stays calm and never says "reconnecting".
+      ? uiText('Восстанавливаем связь', 'Restoring the connection')
       : state.vpnPhase === 'disconnecting'
         ? uiText('Отключаем VPN', 'Disconnecting VPN')
       : state.vpnPhase === 'connecting'
@@ -3378,7 +3425,7 @@ function updateVpnUi() {
     if (desc) desc.textContent = state.cancelRequested
       ? uiText('Отменяем подключение…', 'Canceling the connection…')
       : state.vpnPhase === 'reconnecting' ?
-      uiText('Пробуем снова…', 'Trying again…') :
+      uiText('Обычно это занимает несколько секунд', 'This usually takes a few seconds') :
       state.vpnPhase === 'disconnecting' ?
         uiText('Останавливаем соединение…', 'Stopping the connection…') :
       state.vpnPhase === 'connecting' ?
@@ -3404,7 +3451,9 @@ function updateVpnUi() {
 
   const connectionError = document.getElementById('home-connection-error');
   if (connectionError) {
-    const showError = !isConn && hasPlan && !accessUnknown && !!state.connectionError;
+    // During an automatic recovery the red line would only repeat the ring.
+    const showError = !isConn && hasPlan && !accessUnknown && !!state.connectionError &&
+      state.vpnPhase !== 'reconnecting';
     connectionError.textContent = showError ? state.connectionError : '';
     connectionError.classList.toggle('hidden', !showError);
     connectionError.classList.toggle('reconnecting', showError && state.vpnPhase === 'reconnecting');
@@ -4359,11 +4408,15 @@ function renderServersList(filter = state.serverSearchQuery) {
   if (!container) return;
   container.replaceChildren();
   const q = String(filter ?? '').toLocaleLowerCase().trim();
+  const favorites = new Set(Array.isArray(state.settings.favoriteServers)
+    ? state.settings.favoriteServers : []);
   const list = COUNTRY_PROFILES
     .map(countryProfileServer)
     .filter(Boolean)
     .filter(s => !q || [s.name, s.name_en, s.country, s.country_en, s.city, s.city_en]
-      .some(value => String(value || '').toLocaleLowerCase().includes(q)));
+      .some(value => String(value || '').toLocaleLowerCase().includes(q)))
+    // Starred servers stay at the top; the rest keep the catalog order.
+    .sort((a, b) => Number(favorites.has(b.code)) - Number(favorites.has(a.code)));
   if (!list.length) {
     const empty = document.createElement('p');
     empty.className = 'server-empty-message';
@@ -4420,8 +4473,27 @@ function renderServersList(filter = state.serverSearchQuery) {
     meta.append(latencyDot, ping);
     const dot = document.createElement('span');
     dot.className = 'radio-selection-dot';
+    const star = document.createElement('span');
+    const isFavorite = favorites.has(srv.code);
+    star.className = `server-favorite-star${isFavorite ? ' is-favorite' : ''}`;
+    star.setAttribute('role', 'button');
+    star.setAttribute('tabindex', '0');
+    star.setAttribute('aria-pressed', String(isFavorite));
+    star.setAttribute('aria-label', isFavorite
+      ? uiText('Убрать из избранного', 'Remove from favorites')
+      : uiText('В избранное', 'Add to favorites'));
+    star.textContent = isFavorite ? '★' : '☆';
+    const toggleFavorite = async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      await setServerFavorite(srv.code, !isFavorite);
+    };
+    star.addEventListener('click', (event) => void toggleFavorite(event));
+    star.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') void toggleFavorite(event);
+    });
     details.append(meta);
-    card.append(flag, details, dot);
+    card.append(flag, details, star, dot);
     card.setAttribute('aria-label', `${serverDisplayName(srv)}, ${protocol.textContent}, ${transport || ''}, ${latencyInfo.label}`);
     card.addEventListener('click', () => void selectServer(srv));
     container.appendChild(card);
@@ -5343,6 +5415,11 @@ function applyUpdateSnapshot(snapshot, {notify = false} = {}) {
     if (notify) showToast(uiText(`ByMeVPN обновлён до ${version}.`,
       `ByMeVPN was updated to ${version}.`));
     void acknowledgeUpdate();
+    // A finished update is news for a moment, not a permanent banner. The
+    // old progress block must not sit on top of the new version.
+    setTimeout(() => {
+      if (!pendingUpdate || pendingUpdate.version === version) dismissUpdateBanner();
+    }, 8000);
     return;
   }
   if (phase === 'failed' || phase === 'rolled_back') {
@@ -5835,6 +5912,87 @@ function openLegalModal(type) {
     `;
   }
   openModal('modal-legal');
+}
+
+async function setServerFavorite(code, favorite) {
+  const current = new Set(Array.isArray(state.settings.favoriteServers)
+    ? state.settings.favoriteServers : []);
+  if (favorite) current.add(code); else current.delete(code);
+  const next = [...current].slice(0, 32);
+  try {
+    await invoke('save_setting', { key: 'favoriteServers', value: next });
+    state.settings.favoriteServers = next;
+    renderServersList();
+  } catch (error) {
+    showToast(typeof error === 'string' ? error
+      : uiText('Не удалось сохранить избранное.', 'Could not save favorites.'), true);
+  }
+}
+
+// Asks the service to re-check the tunnel and restore routes and DNS when it
+// is not connected. The screen then shows what the service measured.
+async function runVpnRepair() {
+  if (state.repairBusy) return;
+  state.repairBusy = true;
+  const row = document.getElementById('card-repair-vpn');
+  row?.setAttribute('aria-busy', 'true');
+  showToast(uiText('Проверяем VPN…', 'Checking the VPN…'));
+  try {
+    const status = await invoke('vpn_repair');
+    if (status && status.connected === true) {
+      state.vpnConnected = true;
+      state.metrics = status;
+      state.connectedSeconds = status.connected_seconds || 0;
+      startLiveTimer();
+      startStatusPolling();
+    }
+    showToast(uiText('Проверка завершена.', 'Check finished.'));
+  } catch (error) {
+    showToast(typeof error === 'string' ? error
+      : uiText('Не удалось проверить VPN.', 'Could not check the VPN.'), true);
+  } finally {
+    state.repairBusy = false;
+    row?.removeAttribute('aria-busy');
+    updateVpnUi();
+  }
+}
+
+async function openSupportReport() {
+  const panel = document.getElementById('support-report-panel');
+  const text = document.getElementById('support-report-text');
+  if (!panel || !text) return;
+  panel.classList.remove('hidden');
+  text.value = uiText('Собираем отчёт…', 'Collecting the report…');
+  try {
+    text.value = await invoke('vpn_support_report', {
+      ui: {
+        connect_ms: state.lastConnectMs,
+        drops: state.drops,
+        recoveries: state.recoveries,
+        last_proof: state.metrics?.proof || '',
+        server: state.metrics?.server_name || '',
+        uptime_seconds: state.connectedSeconds || 0
+      }
+    });
+  } catch (error) {
+    text.value = typeof error === 'string' ? error
+      : uiText('Не удалось получить отчёт. Попробуйте ещё раз.',
+        'Could not build the report. Try again.');
+  }
+}
+
+async function copySupportReport() {
+  const text = document.getElementById('support-report-text');
+  if (!text || !text.value) return;
+  try {
+    await navigator.clipboard.writeText(text.value);
+    showToast(uiText('Отчёт скопирован.', 'Report copied.'));
+  } catch (_) {
+    text.focus();
+    text.select();
+    showToast(uiText('Выделите текст и скопируйте вручную.',
+      'Select the text and copy it manually.'), true);
+  }
 }
 
 function showToast(text, isError = false) {

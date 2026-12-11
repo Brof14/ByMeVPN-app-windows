@@ -487,11 +487,10 @@ async fn drive(app: AppHandle, request: HandoffRequest) {
     }
 
     // The progress window has done its job: the new version is installed and
-    // starting. Hiding it here is what stops a finished update from leaving an
-    // "Устанавливаем ByMeVPN…" window on the desktop while the new process
-    // proves itself.
+    // starting. It is destroyed, not hidden: a finished update must never
+    // leave an old progress window on the desktop next to the new app.
     if let Some(window) = app.get_webview_window("updater") {
-        let _ = window.hide();
+        let _ = window.destroy();
     }
     let confirmed = wait_for_confirmation(&request).await;
     if confirmed {
@@ -510,6 +509,11 @@ async fn drive(app: AppHandle, request: HandoffRequest) {
                 done: true,
             },
         );
+        // The window may have been recreated by a late event; destroy it once
+        // more so nothing of the old version stays on the screen.
+        if let Some(window) = app.get_webview_window("updater") {
+            let _ = window.destroy();
+        }
     } else {
         let message = "Новая версия запустилась, но не подтвердила работу.";
         record(&app, &request, Phase::Failed, Some(message));

@@ -50,7 +50,7 @@ test('the service publishes the bundled engine into its own protected directory'
 test('the installer smoke test checks files, service, record and uninstall', () => {
   const script = read('scripts/smoke-setup.ps1');
   assert.match(script, /ByMeVPN_\$\{version\}_x64-setup\.exe/);
-  assert.match(script, /'--silent', '--dir', \$installRoot, '--no-launch'/);
+  assert.match(script, /--silent --dir `"\$installRoot`" --no-launch/);
   assert.match(script, /'Uninstall\.exe'/);
   assert.match(script, /--uninstall', '--silent'/);
   assert.match(script, /Uninstall\\ByMeVPN/);

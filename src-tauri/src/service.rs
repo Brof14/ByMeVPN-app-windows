@@ -3097,7 +3097,10 @@ mod tests {
             &mut failures,
         ));
         assert_eq!(failures, 2);
-        assert!(should_restart_after_health_probe(
+        // A run of misses is only counted. Nothing stops a live tunnel except
+        // the confirmed leak below: that rule is what ended the reconnects a
+        // working session used to get for no reason.
+        assert!(!should_restart_after_health_probe(
             TunnelProof::TunUnreachable,
             false,
             &mut failures,

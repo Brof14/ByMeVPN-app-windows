@@ -274,11 +274,24 @@ fn run_powershell(script: &str) -> Result<(), String> {
     ]);
     command.arg(&path);
     hidden(&mut command);
-    let status = command.status();
+    command.stdout(std::process::Stdio::null());
+    command.stderr(std::process::Stdio::piped());
+    let output = command.output();
     let _ = std::fs::remove_file(&path);
-    match status {
-        Ok(status) if status.success() => Ok(()),
-        _ => Err("Не удалось создать ярлыки.".to_string()),
+    match output {
+        Ok(output) if output.status.success() => Ok(()),
+        Ok(output) => {
+            // The last line of PowerShell's own message is the useful part.
+            let detail = String::from_utf8_lossy(&output.stderr);
+            let last = detail
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .last()
+                .unwrap_or("команда завершилась с ошибкой");
+            Err(format!("PowerShell: {last}"))
+        }
+        Err(error) => Err(format!("PowerShell: {error}")),
     }
 }
 
@@ -310,7 +323,7 @@ fn create_shortcuts(directory: &Path) -> Result<(), String> {
            $link = $shell.CreateShortcut($path)\n\
            $link.TargetPath = $target\n\
            $link.WorkingDirectory = $working\n\
-           $link.IconLocation = $icon\n\
+           $link.IconLocation = \"$icon,0\"\n\
            $link.Description = 'ByMeVPN'\n\
            $link.Save()\n\
          }}\n\
@@ -323,7 +336,7 @@ fn create_shortcuts(directory: &Path) -> Result<(), String> {
         app = ps_quote(&app),
         uninstaller = ps_quote(&uninstaller),
         dir = ps_quote(directory),
-        icon = format!("{},0", ps_quote(&app)),
+        icon = ps_quote(&app),
     );
     run_powershell(&script)
 }
@@ -506,10 +519,16 @@ pub fn install(
     install_service(directory)?;
 
     report(Stage::Shortcuts, Stage::Shortcuts.ru().to_string(), 90);
-    create_shortcuts(directory)?;
+    if let Err(problem) = create_shortcuts(directory) {
+        // A shortcut that Windows refuses must not undo a correct installation;
+        // the app is started from its own menu entry or from the Start menu.
+        log(&format!("shortcuts: {problem}"));
+    }
 
     report(Stage::Register, Stage::Register.ru().to_string(), 95);
-    write_uninstall_record(directory, &payload.version)?;
+    if let Err(problem) = write_uninstall_record(directory, &payload.version) {
+        log(&format!("uninstall record: {problem}"));
+    }
 
     log("install complete");
     report(Stage::Starting, Stage::Starting.ru().to_string(), 99);

@@ -295,44 +295,46 @@ fn run_powershell(script: &str) -> Result<(), String> {
     }
 }
 
-fn start_menu_links() -> PathBuf {
-    std::env::var_os("ProgramData")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
-        .join(r"Microsoft\Windows\Start Menu\Programs\ByMeVPN")
-}
-
-fn public_desktop() -> PathBuf {
-    std::env::var_os("PUBLIC")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(r"C:\Users\Public"))
-        .join("Desktop")
+/// The folder of the installed app, taken from this executable when it is the
+/// installed uninstaller.
+pub fn own_install_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    if exe.file_name()? != UNINSTALLER {
+        return None;
+    }
+    exe.parent().map(Path::to_path_buf)
 }
 
 fn create_shortcuts(directory: &Path) -> Result<(), String> {
     let app = directory.join(APP_EXE);
     let uninstaller = directory.join(UNINSTALLER);
-    let links = start_menu_links();
-    let desktop = public_desktop();
+    // The shell's own special folders are used instead of environment
+    // variables, so a redirected Start menu or desktop still gets its link.
     let script = format!(
-        "$ErrorActionPreference = 'Stop'\n\
+        "$ErrorActionPreference = 'Continue'\n\
          $shell = New-Object -ComObject WScript.Shell\n\
-         function New-Link($path, $target, $working, $icon) {{\n\
-           $folder = Split-Path -Parent $path\n\
-           if (-not (Test-Path -LiteralPath $folder)) {{ New-Item -ItemType Directory -Force -Path $folder | Out-Null }}\n\
-           $link = $shell.CreateShortcut($path)\n\
-           $link.TargetPath = $target\n\
-           $link.WorkingDirectory = $working\n\
-           $link.IconLocation = \"$icon,0\"\n\
-           $link.Description = 'ByMeVPN'\n\
-           $link.Save()\n\
+         $problems = New-Object System.Collections.ArrayList\n\
+         function New-Link($name, $target, $working, $icon, $folder) {{\n\
+           try {{\n\
+             if (-not (Test-Path -LiteralPath $folder)) {{ New-Item -ItemType Directory -Force -Path $folder | Out-Null }}\n\
+             $path = Join-Path $folder $name\n\
+             $link = $shell.CreateShortcut($path)\n\
+             $link.TargetPath = $target\n\
+             $link.WorkingDirectory = $working\n\
+             $link.IconLocation = \"$icon,0\"\n\
+             $link.Description = 'ByMeVPN'\n\
+             $link.Save()\n\
+           }} catch {{\n\
+             [void]$problems.Add($name + ': ' + $_.Exception.Message)\n\
+           }}\n\
          }}\n\
-         New-Link {menu} {app} {dir} {icon}\n\
-         New-Link {desktop} {app} {dir} {icon}\n\
-         New-Link {remove} {uninstaller} {dir} {icon}\n",
-        menu = ps_quote(&links.join("ByMeVPN.lnk")),
-        desktop = ps_quote(&desktop.join("ByMeVPN.lnk")),
-        remove = ps_quote(&links.join("Удалить ByMeVPN.lnk")),
+         $menu = [Environment]::GetFolderPath('CommonPrograms')\n\
+         $desktop = [Environment]::GetFolderPath('CommonDesktop')\n\
+         if ($menu) {{ New-Link 'ByMeVPN.lnk' {app} {dir} {icon} $menu }}\n\
+         if ($desktop) {{ New-Link 'ByMeVPN.lnk' {app} {dir} {icon} $desktop }}\n\
+         if ($menu) {{ New-Link 'Удалить ByMeVPN.lnk' {uninstaller} {dir} {icon} $menu }}\n\
+         if ($problems.Count -gt 0) {{ Write-Error ($problems -join ' | '); exit 1 }}\n\
+         exit 0\n",
         app = ps_quote(&app),
         uninstaller = ps_quote(&uninstaller),
         dir = ps_quote(directory),
@@ -342,21 +344,17 @@ fn create_shortcuts(directory: &Path) -> Result<(), String> {
 }
 
 fn remove_shortcuts() {
-    let links = start_menu_links();
-    let desktop = public_desktop();
-    let script = format!(
-        "$ErrorActionPreference = 'SilentlyContinue'\n\
-         Remove-Item -LiteralPath {menu} -Force\n\
-         Remove-Item -LiteralPath {remove} -Force\n\
-         Remove-Item -LiteralPath {desktop} -Force\n\
-         Remove-Item -LiteralPath {folder} -Force -Recurse\n\
-         exit 0\n",
-        menu = ps_quote(&links.join("ByMeVPN.lnk")),
-        remove = ps_quote(&links.join("Удалить ByMeVPN.lnk")),
-        desktop = ps_quote(&desktop.join("ByMeVPN.lnk")),
-        folder = ps_quote(&links),
-    );
-    let _ = run_powershell(&script);
+    let script = "$ErrorActionPreference = 'SilentlyContinue'\n\
+         $menu = [Environment]::GetFolderPath('CommonPrograms')\n\
+         $desktop = [Environment]::GetFolderPath('CommonDesktop')\n\
+         if ($menu) {\n\
+           Remove-Item -LiteralPath (Join-Path $menu 'ByMeVPN.lnk') -Force\n\
+           Remove-Item -LiteralPath (Join-Path $menu 'Удалить ByMeVPN.lnk') -Force\n\
+           Remove-Item -LiteralPath (Join-Path $menu 'ByMeVPN') -Force -Recurse\n\
+         }\n\
+         if ($desktop) { Remove-Item -LiteralPath (Join-Path $desktop 'ByMeVPN.lnk') -Force }\n\
+         exit 0\n";
+    let _ = run_powershell(script);
 }
 
 fn directory_size(directory: &Path) -> u64 {

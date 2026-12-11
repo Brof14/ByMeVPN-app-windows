@@ -256,9 +256,12 @@ fn run_silent(options: &Options) -> i32 {
 }
 
 fn run_uninstall(options: &Options) -> i32 {
+    // The installed uninstaller knows its folder; a bare copy of the installer
+    // falls back to --dir and then to the default location.
     let directory = options
         .directory
         .clone()
+        .or_else(install::own_install_dir)
         .unwrap_or_else(install::default_dir);
     let mut quiet = |_: install::Stage, _: String, _: u8| {};
     match install::uninstall(&directory, &mut quiet) {

@@ -73,6 +73,24 @@ impl Stage {
 /// Progress callback: the step, its text and how far the bar should be.
 pub type Report<'a> = &'a mut dyn FnMut(Stage, String, u8);
 
+/// A line in `%TEMP%\bymevpn-setup.log`.
+///
+/// The installer has no console and no window in silent mode, so this file is
+/// the only place a failure explains itself when a script or the in-app updater
+/// starts it. It holds no paths from the user and no secrets.
+pub fn log(message: &str) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("bymevpn-setup.log");
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    else {
+        return;
+    };
+    let _ = writeln!(file, "{message}");
+}
+
 /// `%ProgramFiles%\ByMeVPN`.
 pub fn default_dir() -> PathBuf {
     std::env::var_os("ProgramFiles")
@@ -437,6 +455,11 @@ pub fn install(
     parent_pid: Option<u32>,
     report: Report<'_>,
 ) -> Result<(), String> {
+    log(&format!(
+        "install {} into {}",
+        payload.version,
+        directory.display()
+    ));
     report(Stage::Closing, Stage::Closing.ru().to_string(), 4);
     wait_for_application(parent_pid);
     stop_service(directory);
@@ -461,6 +484,7 @@ pub fn install(
         );
     });
     if let Err(problem) = extract {
+        log(&format!("unpack failed: {problem}"));
         let _ = std::fs::remove_dir_all(&staging);
         return Err(problem);
     }
@@ -468,6 +492,9 @@ pub fn install(
     report(Stage::Files, "Заменяем файлы…".to_string(), 74);
     let moved = move_into_place(&staging, directory);
     let _ = std::fs::remove_dir_all(&staging);
+    if let Err(problem) = &moved {
+        log(&format!("replace failed: {problem}"));
+    }
     moved?;
 
     // A previous version left its own uninstaller; it is replaced by a copy of
@@ -484,6 +511,7 @@ pub fn install(
     report(Stage::Register, Stage::Register.ru().to_string(), 95);
     write_uninstall_record(directory, &payload.version)?;
 
+    log("install complete");
     report(Stage::Starting, Stage::Starting.ru().to_string(), 99);
     Ok(())
 }
@@ -518,6 +546,7 @@ pub fn uninstall(directory: &Path, report: Report<'_>) -> Result<(), String> {
     std::thread::sleep(Duration::from_millis(700));
     let _ = run(&sc, &["delete", SERVICE_NAME]);
 
+    log(&format!("uninstall {}", directory.display()));
     report(Stage::Removing, Stage::Removing.ru().to_string(), 45);
     remove_shortcuts();
     remove_uninstall_record();

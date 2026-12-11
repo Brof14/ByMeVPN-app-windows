@@ -29,10 +29,19 @@ function Stop-OurService {
     & sc.exe delete ByMeVPNService | Out-Null
 }
 
+$log = Join-Path $env:TEMP 'bymevpn-setup.log'
+if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
+$installerSize = (Get-Item -LiteralPath $installer).Length
+Write-Host "Installer: $installer ($installerSize bytes); installing into $installRoot"
+
 try {
     $process = Start-Process -FilePath $installer `
-        -ArgumentList @('--silent', '--dir', $installRoot, '--no-launch') -Wait -PassThru
-    if ($process.ExitCode -ne 0) { throw "Installer failed with exit code $($process.ExitCode)." }
+        -ArgumentList "--silent --dir `"$installRoot`" --no-launch" -Wait -PassThru
+    Write-Host "Installer exit code: $($process.ExitCode)"
+    if ($process.ExitCode -ne 0) {
+        $reason = if (Test-Path -LiteralPath $log) { (Get-Content -LiteralPath $log -Raw) } else { 'no installer log' }
+        throw "Installer failed with exit code $($process.ExitCode). Installer log: $reason"
+    }
 
     $app = Join-Path $installRoot 'ByMeVPN.exe'
     if (-not (Test-Path -LiteralPath $app -PathType Leaf)) { throw 'The installer did not write ByMeVPN.exe.' }
@@ -83,6 +92,17 @@ try {
     if ($LASTEXITCODE -eq 0) { throw 'The uninstaller left the protection service registered.' }
 
     Write-Host "Installer smoke test passed: install, runtime hashes, service, registry and uninstall."
+}
+catch {
+    # A single-line annotation is readable from the pull request and the API,
+    # where a truncated job log is not.
+    $message = ($_.Exception.Message -replace "`r?`n", " | ")
+    if (Test-Path -LiteralPath $log) {
+        $tail = ((Get-Content -LiteralPath $log -Raw) -replace "`r?`n", " | ")
+        $message = "$message | installer log: $tail"
+    }
+    Write-Host "::error title=Installer smoke test::$($message.Substring(0, [Math]::Min(4000, $message.Length)))"
+    throw
 }
 finally {
     $resolvedInstallRoot = [System.IO.Path]::GetFullPath($installRoot)

@@ -217,6 +217,9 @@ fn run_update(request_path: &Path) -> i32 {
         }
     };
     let result = install::install(&payload, &directory, Some(request.parent_pid), &mut quiet);
+    if let Err(message) = &result {
+        install::log(&format!("update: {message}"));
+    }
     // Whatever happened, the user must end up with a working application.
     install::launch(&directory);
     match result {
@@ -233,7 +236,10 @@ fn run_silent(options: &Options) -> i32 {
     let mut quiet = |_: install::Stage, _: String, _: u8| {};
     let payload = match payload::read_own() {
         Ok(payload) => payload,
-        Err(_) => return 2,
+        Err(message) => {
+            install::log(&format!("payload: {message}"));
+            return 2;
+        }
     };
     match install::install(&payload, &directory, None, &mut quiet) {
         Ok(()) => {
@@ -242,7 +248,10 @@ fn run_silent(options: &Options) -> i32 {
             }
             0
         }
-        Err(_) => 3,
+        Err(message) => {
+            install::log(&format!("install: {message}"));
+            3
+        }
     }
 }
 
@@ -254,7 +263,10 @@ fn run_uninstall(options: &Options) -> i32 {
     let mut quiet = |_: install::Stage, _: String, _: u8| {};
     match install::uninstall(&directory, &mut quiet) {
         Ok(()) => 0,
-        Err(_) => 1,
+        Err(message) => {
+            install::log(&format!("uninstall: {message}"));
+            1
+        }
     }
 }
 

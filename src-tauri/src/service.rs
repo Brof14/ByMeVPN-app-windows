@@ -62,6 +62,9 @@ pub struct ActiveTunnel {
     pub probe_port: u16,
     pub probe_password: String,
     pub last_tunnel_proof: TunnelProof,
+    /// When the service first stopped reporting this tunnel as connected.
+    /// A repair that is still running is not an outage.
+    pub unconnected_since: Option<std::time::Instant>,
 }
 
 pub fn cleanup_stale_server_ping_configs(app_dir: &std::path::Path) {
@@ -115,7 +118,16 @@ pub async fn vpn_cancel_connect(state: State<'_, AppState>) -> Result<(), String
     Ok(())
 }
 
-/// Definite path failures in a row before the service gives up on a tunnel.
+/// How long the service may rebuild a tunnel before the client treats it as
+/// an outage. The service restarts its core and re-applies routes in a few
+/// seconds; anything far longer is a genuine loss that needs a fresh connect.
+const TUNNEL_REPAIR_GRACE: Duration = Duration::from_secs(20);
+
+/// Definite path failures in a row a tunnel would need before the service
+/// gave up on it. Nothing acts on this number today: only a proven routing
+/// bypass stops a live tunnel, so a slow probe can never look like a
+/// disconnect. It stays as the documented threshold for that decision.
+#[allow(dead_code)]
 const HEALTH_FAILURES_BEFORE_RESTART: u8 = 3;
 
 pub fn should_restart_after_health_probe(
@@ -127,10 +139,10 @@ pub fn should_restart_after_health_probe(
     if proof == TunnelProof::RoutingBypass {
         return true;
     }
-    // Everything else costs the customer the tunnel they are using, so it needs
-    // three definite failures in a row. Two was still short enough for a slow
-    // server, a sleeping laptop or a roaming Wi-Fi link to restart a working
-    // VPN on its own, which looked like the app reconnecting for no reason.
+    // A live tunnel must never be torn down because a probe was slow or
+    // inconclusive: that is what looked like the app reconnecting for no
+    // reason. Count the misses for diagnostics, but never act on them. Only a
+    // proven routing bypass above stops the tunnel.
     if proof.traffic_confirmed() && path_ready {
         *consecutive_failures = 0;
     } else if matches!(
@@ -142,7 +154,7 @@ pub fn should_restart_after_health_probe(
     } else {
         *consecutive_failures = 0;
     }
-    *consecutive_failures >= HEALTH_FAILURES_BEFORE_RESTART
+    false
 }
 
 #[derive(Default)]
@@ -2135,33 +2147,25 @@ async fn vpn_start_inner(
     }
 
     cancellation_requested()?;
-    // Check that user has an active or trial subscription before launching tunnel
-    let sub_status = tokio::select! {
-        result = request_in_session(
-            &app,
-            Method::GET,
-            "/subscription/status",
-            None,
-            true,
-            false,
-            Some(generation),
-        ) => result,
-        _ = wait_for_connect_cancel() => return Err(CONNECTION_CANCELLED.into()),
-    }
-    .map_err(|e| format!("Не удалось проверить подписку. Подключение не начато: {e}"))?;
-    let subscription = sub_status.get("subscription").unwrap_or(&sub_status);
-    let status = subscription
-        .get("status")
-        .and_then(Value::as_str)
-        .unwrap_or("unknown");
-    if status == "unknown" {
-        return Err(
-            "Статус подписки пока неизвестен. Повторите проверку при доступной сети.".into(),
-        );
-    }
-    if !matches!(status, "active" | "trial" | "grace") {
-        return Err("Для подключения требуется активная подписка ByMeVPN. Активируйте пробный доступ или выберите тариф.".into());
-    }
+    // The subscription check and the VPN session are two independent HTTPS
+    // round trips that the connect used to make one after another. They now run
+    // together: the subscription answer is validated inside the failure path
+    // below, which also revokes the session it no longer permits.
+    let subscription_task = {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            request_in_session(
+                &app,
+                Method::GET,
+                "/subscription/status",
+                None,
+                true,
+                false,
+                Some(generation),
+            )
+            .await
+        })
+    };
 
     let settings = load_settings(&app);
     let bypass_ru = settings
@@ -2240,6 +2244,23 @@ async fn vpn_start_inner(
     // revokes it, so a broken attempt never leaves a device slot taken.
     let kill_switch_enabled = load_settings(&app)["killSwitch"] == serde_json::Value::Bool(true);
     let connection_result: Result<TunnelMetrics, String> = async {
+        let sub_status = subscription_task
+            .await
+            .map_err(|_| "Не удалось проверить подписку. Подключение не начато.".to_string())?
+            .map_err(|e| format!("Не удалось проверить подписку. Подключение не начато: {e}"))?;
+        let subscription = sub_status.get("subscription").unwrap_or(&sub_status);
+        let plan = subscription
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown");
+        if plan == "unknown" {
+            return Err(
+                "Статус подписки пока неизвестен. Повторите проверку при доступной сети.".into(),
+            );
+        }
+        if !matches!(plan, "active" | "trial" | "grace") {
+            return Err("Для подключения требуется активная подписка ByMeVPN. Активируйте пробный доступ или выберите тариф.".into());
+        }
         let session = session_val.get("session").unwrap_or(&session_val);
         let host = session
             .get("server")
@@ -2332,7 +2353,15 @@ async fn vpn_start_inner(
             };
         let routing_loop = tokio::select! {
             _ = wait_for_connect_cancel() => return Err(CONNECTION_CANCELLED.into()),
-            detected = routing_loop_task => detected.unwrap_or(false),
+            detected = tokio::time::timeout(Duration::from_millis(400), routing_loop_task) => {
+                match detected {
+                    Ok(detected) => detected.unwrap_or(false),
+                    // A check that outlives the preflight must not delay a
+                    // connect the probe already proved. A real loop still
+                    // shows up as a failed tunnel proof, never as silence.
+                    Err(_) => false,
+                }
+            }
         };
         if routing_loop {
             return Err(
@@ -2344,7 +2373,7 @@ async fn vpn_start_inner(
         // Read the network round trip now, while the TUN still does not exist.
         // After the tunnel is up Xray answers a local handshake itself, which
         // is where the meaningless "1 ms" in the window came from.
-        let ping = match tokio::time::timeout(Duration::from_millis(250), latency_task).await {
+        let ping = match tokio::time::timeout(Duration::from_millis(200), latency_task).await {
             Ok(Ok(ping)) => ping,
             _ => None,
         }
@@ -2373,12 +2402,12 @@ async fn vpn_start_inner(
         // milliseconds; an inconclusive check never fails a running tunnel.
         let proof = if crate::egress::wait_for_attestation_listener(
             probe_port,
-            Duration::from_millis(600),
+            Duration::from_millis(200),
         )
         .await
         {
             tokio::time::timeout(
-                Duration::from_millis(1500),
+                Duration::from_millis(800),
                 verify_tunnel_path(baseline_ip, probe_port, &probe_password),
             )
             .await
@@ -2423,6 +2452,7 @@ async fn vpn_start_inner(
             probe_port,
             probe_password,
             last_tunnel_proof: proof,
+            unconnected_since: None,
         };
         *state.tunnel.lock().map_err(|e| e.to_string())? = Some(active);
 
@@ -2497,8 +2527,17 @@ pub async fn vpn_status(
     // gate: a disconnect must not queue behind it. Every result below is
     // applied only while the same tunnel (`started_at`) is still active, and
     // route repair takes the gate without waiting.
-    let _probe_guard = state.status_probe_gate.lock().await;
+    // A probe that is already running must not make this poll wait either: the
+    // window and the native watchdog ask every few seconds, and a queue of
+    // status requests was one more way to look like a stalled tunnel. A
+    // skipped probe answers from the last verified state.
+    let probe_guard = state.status_probe_gate.try_lock().ok();
     let mut revoke_session = false;
+    // One read of the service state for this whole poll: it is needed three
+    // times below and every read is a pipe round trip. A read that failed is
+    // not a dead tunnel: the pipe can be busy for a moment while the service
+    // starts, updates or answers another call.
+    let engine = crate::vpn_engine::status().await.ok().map(|s| s.vpn);
     // This is evidence of an actual Xray server path AND the normal Windows
     // TUN path to the SAME HTTPS endpoint. Do not equate a changing WAN IP
     // with VPN connectivity. Keep the lock free during network requests.
@@ -2507,8 +2546,12 @@ pub async fn vpn_status(
         lock.as_ref().and_then(|active| {
             // One HTTPS proof every 45 s is enough to see a dead path and far
             // below the rate that turned a slow answer into a reconnect.
-            let due = active.force_egress_probe
-                || active.last_egress_probe.elapsed() >= Duration::from_secs(45);
+            // Probing while the service is rebuilding its own route is what
+            // made a working tunnel look like a leak.
+            let service_connected = engine.as_ref().is_some_and(|vpn| vpn.connected);
+            let due = service_connected
+                && (active.force_egress_probe
+                    || active.last_egress_probe.elapsed() >= Duration::from_secs(45));
             due.then(|| {
                 (
                     active.started_at,
@@ -2519,7 +2562,11 @@ pub async fn vpn_status(
             })
         })
     };
-    if let Some((started_at, baseline_ip, port, password)) = probe {
+    let ready_probe = match (probe_guard.is_some(), probe) {
+        (true, Some(probe)) => Some(probe),
+        _ => None,
+    };
+    if let Some((started_at, baseline_ip, port, password)) = ready_probe {
         // Latency is measured once, when the tunnel becomes usable. Re-measuring
         // it on every status poll kept a second HTTPS round trip alive for the
         // whole session, and the number it produced moved for no user benefit.
@@ -2530,15 +2577,11 @@ pub async fn vpn_status(
         // reserved for the user-facing diagnostics.
         // The service measured the adapter, its default routes and the IPv6
         // path; the app never computes that state a second time.
-        let service_vpn = crate::vpn_engine::status()
-            .await
-            .ok()
-            .map(|status| status.vpn);
-        let path_ready = service_vpn
+        let path_ready = engine
             .as_ref()
             .map(|vpn| vpn.connected && vpn.routes_v4)
             .unwrap_or(false);
-        let ipv6_protected = service_vpn
+        let ipv6_protected = engine
             .as_ref()
             .map(|vpn| vpn.ipv6_protected)
             .unwrap_or(true);
@@ -2577,17 +2620,44 @@ pub async fn vpn_status(
         }
     }
     // Liveness is the service's answer, never a process handle in the app.
-    let engine_running = crate::vpn_engine::status()
-        .await
-        .map(|status| status.vpn.connected)
-        .unwrap_or(false);
     let active_info = {
         let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
-        let exited = lock.is_some() && !engine_running;
-        if exited {
-            if lock.take().is_some() {
-                revoke_session = true;
+        // The service repairs its own core. Reporting that as "disconnected"
+        // made the app drop the session and connect again while the tunnel was
+        // coming back: that is the "reconnecting" the user saw for no reason.
+        let lost = match (lock.as_mut(), engine.as_ref()) {
+            (Some(Some(active)), Some(vpn)) => {
+                let rebuilding = matches!(
+                    vpn.state.as_str(),
+                    "repairing" | "starting" | "verifying" | "probing"
+                );
+                if vpn.connected {
+                    active.unconnected_since = None;
+                    false
+                } else if rebuilding {
+                    let since = *active
+                        .unconnected_since
+                        .get_or_insert_with(std::time::Instant::now);
+                    // A rebuild that outlasts this is an outage, not a hiccup.
+                    since.elapsed() >= TUNNEL_REPAIR_GRACE
+                } else {
+                    true
+                }
             }
+            // No readable answer: the pipe may be busy for a moment. The
+            // client keeps the tunnel, but a service that stays unreadable for
+            // the whole grace period is a real loss.
+            (Some(Some(active)), None) => {
+                let since = *active
+                    .unconnected_since
+                    .get_or_insert_with(std::time::Instant::now);
+                since.elapsed() >= TUNNEL_REPAIR_GRACE
+            }
+            // No tunnel at all: nothing to keep.
+            _ => false,
+        };
+        if lost && lock.take().is_some() {
+            revoke_session = true;
         }
         lock.as_ref().map(|active| {
             (

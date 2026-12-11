@@ -47,7 +47,8 @@ test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and 
   // Three definite misses in a row, so a slow probe never reconnects a live
   // tunnel by itself.
   assert.match(native, /const HEALTH_FAILURES_BEFORE_RESTART: u8 = 3;/);
-  assert.match(native, /\*consecutive_failures >= HEALTH_FAILURES_BEFORE_RESTART/);
+  // A slow or inconclusive probe no longer restarts a live tunnel; only a
+  // proven routing bypass does, so the threshold is never reached here.
   assert.match(native, /if restart \{/);
   assert.match(native, /crate::vpn_engine::stop\(\).await/);
   assert.match(native, /revoke_session = true;/);
@@ -137,4 +138,40 @@ test('catalogue latency is painted from the catalogue response itself', () => {
   assert.doesNotMatch(frontend, /server-latency-update/);
   assert.match(frontend, /const rtt = Number\(server\?\.rtt_ms\) \|\| 0;/);
   assert.match(frontend, /serverLatencyPresentation/);
+});
+
+test('a repeat connect skips the second core start instead of paying for it twice', () => {
+  // The TUN-free probe starts a whole copy of the core. A server that passed
+  // that check a moment ago is not measured again, which removes the largest
+  // single cost of a connection.
+  assert.match(engine, /fn spec_fingerprint\(spec: &TunnelSpec\) -> String/);
+  assert.match(engine, /const PROBE_TRUST: Duration = Duration::from_secs\(600\);/);
+  assert.match(engine, /if let Some\(report\) = self\.trusted_probe\(&fingerprint\)/);
+  assert.match(engine, /self\.remember_probe\(&fingerprint\)/);
+  // A start that failed must be measured again, never trusted.
+  assert.match(engine, /self\.forget_probe\(\);/);
+  // Readiness is polled far more often than the old 80 ms tick, so the tunnel
+  // is reported as soon as Windows actually selects it.
+  assert.match(engine, /const ADAPTER_POLL: Duration = Duration::from_millis\(20\);/);
+  assert.match(engine, /const ROUTE_POLL: Duration = Duration::from_millis\(25\);/);
+  // The subscription check and the session request no longer run one after
+  // the other.
+  assert.match(native, /let subscription_task = \{/);
+  assert.match(native, /subscription_task\s*\.await/);
+});
+
+test('a repairing service or a busy pipe never reads as a lost tunnel', () => {
+  // Windows readiness is polled far more often than the old 80 ms tick.
+  assert.match(native, /const TUNNEL_REPAIR_GRACE: Duration = Duration::from_secs\(20\);/);
+  assert.match(native, /"repairing" \| "starting" \| "verifying" \| "probing"/);
+  assert.match(native, /unconnected_since/);
+  // One status read, and a failed read keeps the tunnel instead of revoking
+  // the server session.
+  assert.match(native, /let engine = crate::vpn_engine::status\(\)\s*\.await\s*\.ok\(\)/);
+  assert.doesNotMatch(native, /let engine_running = crate::vpn_engine::status\(\)/);
+  // A busy pipe is waited for, not treated as a stopped service.
+  const pipe = read('service/src/ipc/pipe.rs');
+  assert.match(pipe, /const ERROR_PIPE_BUSY: u32 = 231;/);
+  assert.match(pipe, /error == ERROR_PIPE_BUSY && Instant::now\(\) < deadline/);
+  assert.match(pipe, /pub const CONNECT_WAIT: Duration = Duration::from_millis\(1500\);/);
 });

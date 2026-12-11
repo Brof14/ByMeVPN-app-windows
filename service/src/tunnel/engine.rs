@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use sha2::{Digest, Sha256};
+
 use crate::errors::{Code, Failure, Problem};
 use crate::logging;
 use crate::protector::Protector;
@@ -44,7 +46,19 @@ const ADAPTER_DEADLINE: Duration = Duration::from_millis(4000);
 /// back. Six seconds covers several of the core's own retries.
 const ROUTE_DEADLINE: Duration = Duration::from_millis(6000);
 /// Poll interval while waiting for the tunnel to own public traffic.
-const ROUTE_POLL: Duration = Duration::from_millis(120);
+const ROUTE_POLL: Duration = Duration::from_millis(25);
+/// Poll interval while waiting for the adapter to appear.
+const ADAPTER_POLL: Duration = Duration::from_millis(20);
+/// How long a successful TUN-free probe is trusted for the same server and
+/// the same options.
+///
+/// The probe runs a second copy of the core without a TUN, and starting that
+/// copy is the largest single cost of a connection. A server that answered one
+/// minute ago has not become a different server, so a repeat connection to it
+/// skips the probe. Nothing is trusted on the strength of this cache: the
+/// tunnel is still proved by the adapter, its routes and one real HTTPS round
+/// trip after it starts.
+const PROBE_TRUST: Duration = Duration::from_secs(600);
 /// How long a stopped adapter may take to disappear.
 const ADAPTER_RELEASE: Duration = Duration::from_millis(1500);
 /// How long the local test listener may take to open.
@@ -156,6 +170,9 @@ pub struct Tunnel {
     /// Serialises start, stop, probe and repair. Status never takes it.
     op: Mutex<()>,
     report: Mutex<Report>,
+    /// Server and options of the last successful TUN-free probe, with its
+    /// time. See [`PROBE_TRUST`].
+    probe_cache: Mutex<Option<(String, Instant)>>,
 }
 
 impl Tunnel {
@@ -166,6 +183,51 @@ impl Tunnel {
             protector,
             op: Mutex::new(()),
             report: Mutex::new(Report::default()),
+            probe_cache: Mutex::new(None),
+        }
+    }
+
+    /// Identity of one server with one set of user options. The loopback port
+    /// and its secret change on every attempt, so they are not part of it.
+    fn spec_fingerprint(spec: &TunnelSpec) -> String {
+        let mut digest = Sha256::new();
+        digest.update(spec.endpoint_host.as_bytes());
+        digest.update(spec.endpoint_port.to_le_bytes());
+        digest.update([u8::from(spec.bypass_ru)]);
+        digest.update(spec.ad_block.as_bytes());
+        digest.update([0]);
+        digest.update(spec.dns_mode.as_bytes());
+        digest.update([u8::from(spec.quic_block)]);
+        for app in &spec.split_apps {
+            digest.update(app.as_bytes());
+            digest.update([0]);
+        }
+        digest.update(serde_json::to_vec(&spec.session).unwrap_or_default());
+        format!("{:x}", digest.finalize())
+    }
+
+    /// A probe that already passed for this server and these options.
+    fn trusted_probe(&self, fingerprint: &str) -> Option<ProbeReport> {
+        let cache = self.probe_cache.lock().ok()?;
+        let (known, at) = cache.as_ref()?;
+        (known.as_str() == fingerprint && at.elapsed() < PROBE_TRUST).then(|| ProbeReport {
+            listener: true,
+            running: true,
+            detail: "Сервер VPN доступен.".to_string(),
+            exit_code: None,
+            problem: None,
+        })
+    }
+
+    fn remember_probe(&self, fingerprint: &str) {
+        if let Ok(mut cache) = self.probe_cache.lock() {
+            *cache = Some((fingerprint.to_string(), Instant::now()));
+        }
+    }
+
+    fn forget_probe(&self) {
+        if let Ok(mut cache) = self.probe_cache.lock() {
+            *cache = None;
         }
     }
 
@@ -253,6 +315,18 @@ impl Tunnel {
                 "Сначала отключите VPN.",
             ));
         }
+        let fingerprint = Self::spec_fingerprint(spec);
+        // A server proved a moment ago does not need a second cold start of
+        // the core: that probe is what made every connect cost seconds.
+        if let Some(report) = self.trusted_probe(&fingerprint) {
+            logging::record(
+                "engine",
+                logging::Level::Info,
+                "probe-skipped",
+                "сервер уже проверен",
+            );
+            return Ok(report);
+        }
         verify_engine(&self.engine_dir)?;
         let prepared = spec::prepare(spec).map_err(config_failure)?;
         self.update(|report| {
@@ -262,6 +336,9 @@ impl Tunnel {
             report.problem = None;
         });
         let outcome = self.run_probe(&prepared, spec.probe_port);
+        if outcome.is_ok() {
+            self.remember_probe(&fingerprint);
+        }
         self.update(|report| {
             report.phase = Phase::Idle;
             report.detail = Phase::Idle.detail().to_string();
@@ -304,7 +381,7 @@ impl Tunnel {
                 listener = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(40));
+            std::thread::sleep(Duration::from_millis(20));
         }
         let running = child.running();
         let exit_code = if running { None } else { child.exit_code() };
@@ -512,7 +589,7 @@ impl Tunnel {
             if self.core_finished() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(80));
+            std::thread::sleep(ADAPTER_POLL);
             evidence = self.inspect();
         }
         evidence
@@ -622,6 +699,9 @@ impl Tunnel {
 
     /// Rolls the machine back to a usable state after a failed start.
     fn abort_start(&self, problem: &Problem) {
+        // This server just failed to become a tunnel: the next attempt must
+        // measure it again instead of trusting the earlier probe.
+        self.forget_probe();
         self.release_core();
         let _ = netcheck::cleanup_adapter();
         self.reset_after_failure();
@@ -696,7 +776,7 @@ impl Tunnel {
                 report.unhealthy
             })
             .unwrap_or(0);
-        if alive && misses < 2 {
+        if alive && misses < 5 {
             return;
         }
         self.restart(evidence, kill_switch);
@@ -989,7 +1069,7 @@ fn wait_until(budget: Duration, mut condition: impl FnMut() -> bool) -> bool {
         if condition() {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(30));
     }
     condition()
 }

@@ -7,14 +7,17 @@ import {readFileSync} from 'node:fs';
 const read = p =>
   readFileSync(new URL('../' + p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const updater = read('src-tauri/src/updater.rs');
-const helper = read('src-tauri/src/updater_helper.rs');
 const state = read('src-tauri/src/update_state.rs');
 const main = read('src-tauri/src/main.rs');
 const service = read('src-tauri/src/service.rs');
 const html = read('ui/index.html');
 const app = read('ui/app.js');
-const helperPage = read('ui/updater.html');
 const config = JSON.parse(read('src-tauri/tauri.conf.json'));
+const setupConfig = JSON.parse(read('setup/tauri.conf.json'));
+const installer = read('setup/src/install.rs');
+const setupMain = read('setup/src/main.rs');
+const payload = read('setup/src/payload.rs');
+const setupPage = read('setup-ui/index.html');
 
 test('the download path stays private, verified and resumable', () => {
   assert.match(updater, /https:\/\/api\.github\.com\/repos\/Brof14\/ByMeVPN-app-windows\/releases\/latest/);
@@ -22,79 +25,81 @@ test('the download path stays private, verified and resumable', () => {
   assert.match(updater, /Policy::none\(\)/);
   assert.match(updater, /MAX_INSTALLER_BYTES/);
   assert.match(updater, /published_digest\(/);
-  assert.match(updater, /\.arg\(|resume_from|bytes=\{resume_from\}-/);
+  assert.match(updater, /resume_from|bytes=\{resume_from\}-/);
   // A partial file is kept for the exact installer it belongs to, so an
   // interrupted download resumes instead of starting over.
   assert.match(updater, /fn remove_other_partials\(directory: &Path, keep: &str\)/);
   assert.match(updater, /let keep = format!\("\{keep\}\.part"\);/);
 });
 
-test('the window never closes before a helper owns the installation', () => {
+test('the window never closes before the installer owns the installation', () => {
   assert.match(updater, /fn stage_handoff\(/);
-  assert.match(updater, /HELPER_NAME_PREFIX/);
-  // The helper is a copy of this executable, so the installer can replace the
-  // original file while the helper keeps running.
-  assert.match(updater, /std::fs::copy\(&exe, &helper_path\)/);
-  assert.match(updater, /--update-helper/);
-  assert.match(updater, /await_ack\(dir, &request, &mut helper\)/);
+  // The downloaded installer replaces the files; the app only hands over and
+  // waits for its confirmation, so a failed start leaves the app running.
+  assert.match(updater, /crate::process_util::spawn_elevated\(installer, &arguments\)/);
+  assert.match(updater, /"--silent --update/);
+  assert.match(updater, /await_ack\(dir, &request\)\.await\?/);
   assert.match(updater, /if ack\.accepted && ack\.correlation == request\.correlation/);
   assert.match(updater, /if !crate::process_util::is_alive\(ack\.helper_pid\)/);
   // No acknowledgement means no exit: the application keeps working.
   assert.match(updater, /Stage::Handoff, "no acknowledgement"/);
+  // A dismissed permission prompt is its own outcome with its own message.
+  assert.match(updater, /Stage::Cancelled => "UPDATE_CANCELLED"/);
+  assert.match(updater, /Вы отменили запрос прав администратора/);
   // The command exits only after the handoff resolved.
   const command = updater.split('pub async fn update_install(')[1].split(/\r?\n}\r?\n/)[0];
   assert.match(command, /let handoff = install\(&app, &version\)\.await\?;/);
   assert.match(command, /handle\.exit\(0\);/);
 });
 
-test('the helper installs, verifies, restarts and can roll back', () => {
-  assert.match(helper, /pub const HELPER_FLAG: &str = "--update-helper";/);
-  assert.match(helper, /pub const ROLLBACK_FLAG: &str = "--update-rollback";/);
-  // One helper at a time, and a lock left by a dead process is reclaimed.
-  assert.match(helper, /fn take_lock\(dir: &std::path::Path\) -> bool/);
-  assert.match(helper, /create_new\(true\)/);
-  assert.match(helper, /if attempt == 0 && !crate::process_util::is_alive\(owner\)/);
-  // The file the application verified is verified again before it runs.
-  assert.match(helper, /crate::updater::hash_file\(&installer\)/);
-  assert.match(helper, /if digest != request\.installer_sha256 \{/);
-  // The installer runs silently but elevated: a per-machine package cannot
-  // write into Program Files from a standard-user helper.
-  assert.match(helper, /crate::process_util::run_elevated\(&installer, &arguments\)/);
-  assert.match(helper, /--after-update \{\}/);
-  // The installer never restarts the app itself (`/R` would relaunch it
-  // elevated); the helper starts it as the signed-in user instead.
-  assert.doesNotMatch(helper, /\.arg\("\/R"\)/);
-  assert.match(helper, /launch_installed_app\(&request\.exe\);\n\s+if let Some\(health\)/);
-  // A dismissed elevation prompt is its own outcome and never a rollback.
-  assert.match(helper, /cancelled: code == crate::process_util::ERROR_CANCELLED/);
-  assert.match(helper, /if problem\.cancelled \{/);
-  // Exit codes are not proof: the installed version is read back.
-  assert.match(helper, /fn wait_for_installed_version\(version: &str\) -> bool/);
-  assert.match(helper, /crate::process_util::installed_version\(PRODUCT_NAME\)/);
-  // The service must come back and the new window must confirm itself.
-  assert.match(helper, /crate::service_health::ensure_running\(SERVICE_TIMEOUT\)/);
-  assert.match(helper, /fn wait_for_confirmation\(request: &HandoffRequest\) -> bool/);
-  // Rollback restores the copied binaries with the standard elevation prompt.
-  assert.match(helper, /async fn roll_back\(/);
-  assert.match(helper, /crate::process_util::run_elevated\(&exe, &arguments\)/);
-  assert.match(helper, /pub fn run_rollback\(request_path: PathBuf\) -> i32/);
-  assert.match(helper, /\.arg\("--install"\)/);
+test('the installer replaces the files itself and confirms the handoff', () => {
+  // The installer reads the same request the app writes, so one record
+  // describes the whole handoff for both programs.
+  for (const field of ['correlation', 'update_dir', 'install_dir', 'parent_pid']) {
+    assert.match(setupMain, new RegExp(field + ':'), field);
+  }
+  assert.match(setupMain, /handoff-ack\.json/);
+  assert.match(setupMain, /"accepted": true/);
+  assert.match(setupMain, /"helper_pid": std::process::id\(\)/);
+  assert.match(setupMain, /Some\(request\.parent_pid\)/);
+  // It waits for the application before touching its files.
+  assert.match(installer, /fn wait_for_application\(pid: Option<u32>\)/);
+  assert.match(installer, /pub fn is_alive\(pid: u32\) -> bool/);
+  // New files land in a staging folder first, so a failed unpack never leaves
+  // a mixture of old and new binaries.
+  assert.match(installer, /\.setup-staging/);
+  assert.match(installer, /fn move_into_place\(staging: &Path, destination: &Path\)/);
+  // The uninstaller is the installer without its payload.
+  assert.match(payload, /pub fn copy_image_without_payload/);
+  // Whatever happened, the user ends up with a running application.
+  assert.match(setupMain, /install::launch\(&directory\);/);
 });
 
-test('the helper owns its own branded progress window', () => {
-  const updaterWindow = (config.app.windows || []).find(w => w.label === 'updater');
-  assert.ok(updaterWindow, 'the updater window is configured');
-  assert.equal(updaterWindow.url, 'updater.html');
-  assert.equal(updaterWindow.visible, false);
-  assert.equal(updaterWindow.decorations, false);
-  assert.match(helperPage, /listen\('helper-progress'/);
-  assert.match(helperPage, /invoke\('helper_progress'\)/);
-  assert.match(helperPage, /update-progress|updater-bar/);
-  // The helper process is the same binary, so its two commands are registered
-  // with the application's others.
-  assert.match(main, /updater_helper::helper_progress,/);
-  assert.match(main, /updater_helper::helper_close,/);
-  assert.match(helper, /pub fn helper_close\(app: AppHandle\)/);
+test('the installer registers the service, shortcuts and Windows record', () => {
+  assert.match(installer, /const UNINSTALL_KEY: &str = r"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ByMeVPN";/);
+  assert.match(installer, /"DisplayVersion"/);
+  assert.match(installer, /"QuietUninstallString"/);
+  assert.match(installer, /fn install_service\(directory: &Path\) -> Result<\(\), String>/);
+  assert.match(installer, /fn create_shortcuts\(directory: &Path\) -> Result<\(\), String>/);
+  assert.match(installer, /pub fn uninstall\(directory: &Path, report: Report<'_>\) -> Result<\(\), String>/);
+});
+
+test('the installer has its own brand window and no standard Windows chrome', () => {
+  const setupWindow = (setupConfig.app.windows || []).find(w => w.label === 'setup');
+  assert.ok(setupWindow, 'the installer window is configured');
+  assert.equal(setupWindow.decorations, false);
+  assert.equal(setupWindow.resizable, false);
+  assert.equal(setupWindow.width, 560);
+  // No "Next", "Back" or "Install" page flow: one progress surface only.
+  assert.match(setupPage, /id="track"/);
+  assert.match(setupPage, /role="progressbar"/);
+  assert.match(setupPage, /id="bar"/);
+  assert.match(setupPage, /id="stage"/);
+  assert.match(setupMain, /tauri::generate_handler!\[setup_state, setup_close\]/);
+  // The VPN window is the only window of the installed application.
+  assert.equal((config.app.windows || []).length, 1);
+  assert.equal(config.app.windows[0].label, 'main');
+  assert.doesNotMatch(main, /updater_helper/);
 });
 
 test('the update state survives a restart and refuses a second attempt', () => {
@@ -129,20 +134,17 @@ test('the restarted application verifies itself before claiming success', () => 
   assert.match(main, /updater::update_acknowledge,/);
 });
 
-test('the helper mode takes over before the VPN window is shown', () => {
-  const setup = main.slice(main.indexOf('.setup(|app| {'));
-  const helperIndex = setup.indexOf('updater_helper::helper_request()');
-  const showIndex = setup.indexOf('let _ = window.show();');
-  assert.ok(helperIndex > 0, 'the setup checks for a helper request');
-  assert.ok(showIndex > helperIndex, 'the VPN window is shown only outside helper mode');
-  assert.match(setup, /updater_helper::start\(app\.handle\(\), request\);/);
-  assert.match(setup, /return Ok\(\(\)\);/);
-  // Both helper commands are reachable from the helper window.
-  assert.match(main, /updater_helper::helper_progress,/);
-  assert.match(main, /updater_helper::helper_close,/);
-  // The elevated rollback copy still exits before any window is built.
-  const body = main.split('fn main() {')[1];
-  assert.ok(body.indexOf('updater_helper::rollback_request()') < body.indexOf('tauri::Builder::default()'));
+test('an update runs inside the application, never in a second window', () => {
+  // A silent update builds no window at all: the installer branches before
+  // Tauri is started.
+  const body = setupMain.split('fn main() {')[1].split('/// Silent update:')[0];
+  assert.ok(body.indexOf('run_update(&request)') > 0, 'the update mode is handled first');
+  assert.ok(body.indexOf('run_update(&request)') < body.indexOf('run_window'), 'no window for an update');
+  assert.match(setupMain, /fn run_update\(request_path: &Path\) -> i32/);
+  // The application shows the download and the verification in its own window.
+  assert.match(html, /id="update-banner"/);
+  assert.match(app, /listen\('update-progress'/);
+  assert.match(app, /invoke\('update_install', \{ version: pendingUpdate\.version \}\)/);
 });
 
 test('background updates are on by default and can be switched off', () => {

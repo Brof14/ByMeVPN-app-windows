@@ -1,9 +1,9 @@
 # Upgrade smoke test on the disposable Windows runner:
 # install the previously published release, then apply the newly built
-# installer over it exactly as the in-app updater does (`/S`), and verify the
-# installed payload really changed before removing everything again.
+# installer over it exactly as the in-app updater does (`--silent --update`),
+# and verify the installed payload really changed before removing everything.
 #
-# Baseline version comes from BYMEVPN_BASELINE_VERSION (default v1.2.39).
+# Baseline version comes from BYMEVPN_BASELINE_VERSION (default v0.0.1).
 # Report path comes from BYMEVPN_UPGRADE_REPORT.
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
@@ -16,7 +16,7 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $config = Get-Content (Join-Path $root "src-tauri/tauri.conf.json") -Raw | ConvertFrom-Json
 $dist = Join-Path $root "dist"
 $baseline = $env:BYMEVPN_BASELINE_VERSION
-if ([string]::IsNullOrWhiteSpace($baseline)) { $baseline = "v1.2.39" }
+if ([string]::IsNullOrWhiteSpace($baseline)) { $baseline = "v0.0.1" }
 $baselineVersion = $baseline.TrimStart("v")
 $reportPath = $env:BYMEVPN_UPGRADE_REPORT
 if ([string]::IsNullOrWhiteSpace($reportPath)) {
@@ -96,8 +96,9 @@ try {
     Write-Host "installed before: version='$($before.product_version)' size=$($before.size) sha256=$($before.sha256)"
 
     Write-Stage "Applying the new $newVersion installer over it"
+    # The same silent mode the in-app updater uses: no window, no questions.
     $upgrade = Start-Process -FilePath $newInstaller[0].FullName `
-        -ArgumentList @("/S", "/D=$installRoot") -Wait -PassThru
+        -ArgumentList @("--silent", "--dir", $installRoot, "--no-launch") -Wait -PassThru
     if ($upgrade.ExitCode -ne 0) {
         throw "Update install failed with exit code $($upgrade.ExitCode)."
     }
@@ -115,9 +116,13 @@ try {
             throw "The installed version did not change: $($after.product_version)."
         }
     }
-    $uninstaller = Join-Path $installRoot "uninstall.exe"
+    $uninstaller = Join-Path $installRoot "Uninstall.exe"
     if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) {
         throw "The updated installation has no uninstaller."
+    }
+    $record = Get-ItemProperty -LiteralPath 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ByMeVPN' -ErrorAction Stop
+    if ([string]$record.DisplayVersion -ne $newVersion) {
+        throw "After the update the uninstall record names $($record.DisplayVersion), expected $newVersion."
     }
 
     $report = [ordered]@{
@@ -137,11 +142,15 @@ try {
     Write-Host "Upgrade smoke test passed: $($before.product_version) -> $($after.product_version)"
 }
 finally {
+    & taskkill /F /IM ByMeVPN.exe /T 2>$null | Out-Null
     $uninstaller = Join-Path $installRoot "uninstall.exe"
     if (Test-Path -LiteralPath $uninstaller -PathType Leaf) {
-        $remove = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
-        if ($remove.ExitCode -ne 0) { Write-Warning "Uninstall exited with $($remove.ExitCode)." }
+        # A bounded wait: an uninstaller that shows a window must never hang CI.
+        $remove = Start-Process -FilePath $uninstaller -ArgumentList @("--uninstall", "--silent") -PassThru
+        if (-not $remove.WaitForExit(90000)) { $remove.Kill() }
     }
+    & sc.exe stop ByMeVPNService 2>$null | Out-Null
+    & sc.exe delete ByMeVPNService 2>$null | Out-Null
     Start-Sleep -Seconds 2
     $resolvedWork = [System.IO.Path]::GetFullPath($work)
     if (Test-Path -LiteralPath $resolvedWork) {

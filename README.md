@@ -10,7 +10,7 @@ A Windows desktop client for the ByMeVPN service, built with **Tauri 2**, **Rust
 
 ## Download installer (.exe)
 
-The current source is built on Windows by GitHub Actions after frontend contract tests, Rust tests, and an NSIS install/runtime/uninstall smoke check. Releases contain one complete `.exe` installer and its SHA-256 checksum.
+The current source is built on Windows by GitHub Actions after frontend contract tests, Rust tests, and an install/runtime/service/uninstall smoke check of the real installer. Releases contain one complete `.exe` installer and its SHA-256 checksum. The installer is ByMeVPN's own frameless window: it unpacks the app, its service and the VPN runtime, creates the shortcuts and opens the app. The same file removes the app and serves in-app updates.
 
 - **Public release:** Not yet available for paid customers. Preview releases generated from `main` are saved as **drafts** until Windows network/security acceptance has been completed.
 - **Builds for open pull requests:** [Actions → CI](https://github.com/Brof14/ByMeVPN-app-windows/actions/workflows/ci.yml). Open a successful run, then download the `ByMeVPN-Windows-Installers` artifact (GitHub downloads Actions artifacts as a ZIP).

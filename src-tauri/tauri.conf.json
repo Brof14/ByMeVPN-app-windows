@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ByMeVPN",
-  "version": "0.0.1",
+  "version": "0.0.7",
   "identifier": "space.parahin.bymevpn.desktop",
   "build": {
     "frontendDist": "../ui"
@@ -10,6 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
+        "label": "main",
         "title": "ByMeVPN",
         "width": 1080,
         "height": 720,
@@ -18,18 +19,6 @@
         "decorations": false,
         "center": true,
         "resizable": true,
-        "maximized": false,
-        "visible": false
-      },
-      {
-        "label": "updater",
-        "title": "ByMeVPN — обновление",
-        "url": "updater.html",
-        "width": 560,
-        "height": 420,
-        "resizable": false,
-        "decorations": false,
-        "center": true,
         "maximized": false,
         "visible": false
       }
@@ -48,14 +37,8 @@
     }
   },
   "bundle": {
-    "active": true,
-    "targets": [
-      "nsis"
-    ],
-    "resources": {
-      "../vendor/runtime/windows-x64/": "vendor/runtime/windows-x64/",
-      "../service-bin/": "service/"
-    },
+    "active": false,
+    "targets": [],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -63,20 +46,6 @@
       "icons/icon.ico"
     ],
     "shortDescription": "ByMeVPN for Windows",
-    "longDescription": "ByMeVPN desktop client for Windows",
-    "windows": {
-      "nsis": {
-        "template": "windows/bymevpn-installer.nsi",
-        "installMode": "perMachine",
-        "installerHooks": "windows/installer-hooks.nsh",
-        "compression": "lzma",
-        "installerIcon": "icons/icon.ico",
-        "uninstallerIcon": "icons/icon.ico",
-        "headerImage": "icons/installer/header.bmp",
-        "sidebarImage": "icons/installer/sidebar.bmp",
-        "languages": ["Russian", "English"],
-        "startMenuFolder": "ByMeVPN"
-      }
-    }
+    "longDescription": "ByMeVPN desktop client for Windows"
   }
 }

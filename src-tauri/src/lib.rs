@@ -11,6 +11,5 @@ pub mod service_health;
 pub mod tun_health;
 pub mod update_state;
 pub mod updater;
-pub mod updater_helper;
 pub mod vpn_engine;
 pub mod window_layout;

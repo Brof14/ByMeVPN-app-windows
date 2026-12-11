@@ -61,7 +61,9 @@ jobs:
           $errors = $null
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/diagnose-vpn.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/smoke-nsis.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/build-setup.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/smoke-setup.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/package-installers.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
@@ -77,6 +79,12 @@ jobs:
 
       - name: Cargo Check
         run: cargo check --manifest-path src-tauri/Cargo.toml
+
+      - name: Check the installer crate
+        shell: pwsh
+        run: |
+          cargo fmt --all --manifest-path setup/Cargo.toml -- --check
+          cargo check --manifest-path setup/Cargo.toml
 
       - name: Run Unit Tests
         shell: pwsh
@@ -199,12 +207,15 @@ jobs:
       - name: Build the protection service for the bundle
         shell: pwsh
         run: ./scripts/build-service.ps1
-      - name: Build Tauri NSIS installer
+      - name: Build the desktop application
         shell: pwsh
-        run: npx --yes @tauri-apps/cli@2 build
-      - name: Install, verify runtime hashes and uninstall NSIS package
+        run: npx --yes @tauri-apps/cli@2 build --no-bundle
+      - name: Build the ByMeVPN installer with its payload
         shell: pwsh
-        run: ./scripts/smoke-nsis.ps1
+        run: ./scripts/build-setup.ps1
+      - name: Install, verify runtime hashes, service, record and uninstall
+        shell: pwsh
+        run: ./scripts/smoke-setup.ps1
       - name: Package the installer and checksum only
         shell: pwsh
         run: ./scripts/package-installers.ps1
@@ -241,7 +252,7 @@ jobs:
           fail_on_unmatched_files: true
           body: |
             ## Windows preview — checked CI build
-            Download the NSIS `.exe` installer. It includes the verified Xray/Wintun runtime and routing databases; a SHA-256 file is provided for verification.
+            Download the ByMeVPN `.exe` installer. It includes the verified Xray/Wintun runtime and routing databases; a SHA-256 file is provided for verification.
 
             WARNING: This is an experimental preview, not an independently verified leak-proof VPN. Real Windows 10/11 network tests, DNS/IPv6 checks, true Kill Switch, sleep/reconnect and code-signing acceptance remain incomplete.
             The current desktop executable requests Administrator privileges. Never disable Windows security controls to install it.

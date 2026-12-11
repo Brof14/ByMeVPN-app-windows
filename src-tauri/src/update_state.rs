@@ -26,7 +26,6 @@ const STATE_FILE: &str = "update-state.json";
 const REQUEST_FILE: &str = "handoff-request.json";
 const ACK_FILE: &str = "handoff-ack.json";
 const CONFIRM_FILE: &str = "update-confirm.json";
-const LOCK_FILE: &str = "updater.lock";
 const BACKUP_DIR: &str = "rollback";
 
 /// The update lifecycle. Each phase is a real step in the app, never a label
@@ -333,10 +332,6 @@ pub fn ack_path(dir: &Path) -> PathBuf {
 
 pub fn confirm_path(dir: &Path) -> PathBuf {
     dir.join(CONFIRM_FILE)
-}
-
-pub fn lock_path(dir: &Path) -> PathBuf {
-    dir.join(LOCK_FILE)
 }
 
 pub fn backup_dir(dir: &Path) -> PathBuf {

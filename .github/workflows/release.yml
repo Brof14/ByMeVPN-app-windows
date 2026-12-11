@@ -72,9 +72,19 @@ jobs:
         shell: pwsh
         run: ./scripts/build-service.ps1
 
+      - name: Build the desktop application
+        shell: powershell
+        run: |
+          npx --yes @tauri-apps/cli@2 build --no-bundle
+
+      - name: Build the ByMeVPN installer with its payload
+        shell: pwsh
+        run: ./scripts/build-setup.ps1
+
       # Authenticode runs only when a real, publicly trusted certificate is
-      # configured. A self-signed certificate is never used as a substitute and
-      # the release is not called signed without it.
+      # configured. It runs after the payload is appended, because the appended
+      # archive is part of the file that gets signed. A self-signed certificate
+      # is never used as a substitute.
       - name: Sign GUI, service and installer
         if: env.WINDOWS_CERTIFICATE_BASE64 != ''
         shell: pwsh
@@ -83,14 +93,9 @@ jobs:
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: ./scripts/sign-binaries.ps1
 
-      - name: Build Tauri NSIS installer
-        shell: powershell
-        run: |
-          npx --yes @tauri-apps/cli@2 build
-
-      - name: Install, verify runtime hashes and uninstall NSIS package
+      - name: Install, verify runtime hashes, service, record and uninstall
         shell: pwsh
-        run: ./scripts/smoke-nsis.ps1
+        run: ./scripts/smoke-setup.ps1
 
       - name: Package .exe installer, checksums and update manifest
         id: artifacts
@@ -109,7 +114,7 @@ jobs:
       - name: Upgrade from the previous release
         shell: pwsh
         env:
-          BYMEVPN_BASELINE_VERSION: v1.2.42
+          BYMEVPN_BASELINE_VERSION: v0.0.1
           BYMEVPN_UPGRADE_REPORT: ${{ github.workspace }}\update-upgrade-report.json
         run: ./scripts/update-upgrade-smoke.ps1
 
@@ -136,9 +141,14 @@ jobs:
             ## ByMeVPN для Windows
 
             ### Файлы установки
-            * **`ByMeVPN_*_x64-setup.exe`** — установщик Windows (NSIS). Внутри проверенные Xray, Wintun и базы маршрутизации.
+            * **`ByMeVPN_*_x64-setup.exe`** — установщик ByMeVPN. Файлы приложения, службы защиты, проверенные Xray и Wintun и базы маршрутизации лежат внутри одного файла.
             * **`SHA256SUMS.txt`** — контрольная сумма установщика.
             * **`UPDATE.json`** — карточка выпуска для встроенного обновления.
+
+            ### Как устроена установка
+            * Установщик — своё окно ByMeVPN без рамки Windows и без кнопок «Далее». Идёт одна полоса установки, файлы копируются, служба и ярлыки создаются, приложение открывается само.
+            * Обновление проходит в окне самого приложения: загрузка, проверка, замена файлов и перезапуск. Никаких чужих окон установщика.
+            * Удаление — через «Параметры → Приложения» или ярлык «Удалить ByMeVPN».
 
             ### Как работает приложение
             * Приложение запускается от обычной учётной записи и не просит права администратора. Все действия, которым нужны повышенные права, выполняет служба защиты, установленная вместе с приложением.
@@ -151,7 +161,7 @@ jobs:
             ### Установка
             1. Скачайте установщик.
             2. Сверьте контрольную сумму с `SHA256SUMS.txt`.
-            3. Запустите установщик. Один запрос прав администратора при установке — это установка службы защиты; дальше приложение работает без них.
+            3. Запустите установщик и подтвердите один запрос прав администратора — без него нельзя поставить службу защиты. Дальше приложение работает без прав администратора.
 
             ### Ограничения
             * Сборка не подписана: сертификата подписи кода в проекте нет, поэтому SmartScreen может показать предупреждение. Не отключайте защиту Windows.

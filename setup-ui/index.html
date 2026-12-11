@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#061229">
+  <title>Установка ByMeVPN</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="aurora" aria-hidden="true"></div>
+
+  <header class="titlebar" data-tauri-drag-region>
+    <div class="brand" data-tauri-drag-region>
+      <svg class="brand-mark" width="22" height="24" viewBox="0 0 92 104" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="setupShield" x1="2" y1="80" x2="94" y2="17" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#0077ff"/>
+            <stop offset="0.55" stop-color="#00d8ff"/>
+            <stop offset="1" stop-color="#42f59b"/>
+          </linearGradient>
+        </defs>
+        <path d="M15 11Q46 -1 77 11Q90 44 72 72Q60 88 46 100Q32 88 20 72Q2 44 15 11Z" stroke="url(#setupShield)" stroke-width="7" stroke-linejoin="round"/>
+        <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#setupShield)"/>
+      </svg>
+      <span>ByMe<span class="mint">VPN</span></span>
+    </div>
+    <button type="button" id="close" class="close" aria-label="Закрыть" disabled>×</button>
+  </header>
+
+  <main>
+    <p id="eyebrow" class="eyebrow">Установка</p>
+    <h1 id="heading">Устанавливаем ByMeVPN</h1>
+    <p id="stage" class="stage" role="status" aria-live="polite">Готовим установку…</p>
+
+    <div id="track" class="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="2">
+      <div id="bar" class="bar"></div>
+      <div id="sheen" class="sheen" aria-hidden="true"></div>
+    </div>
+    <div class="meta">
+      <span id="percent" class="percent">0%</span>
+      <span id="note" class="note">Ничего нажимать не нужно.</span>
+    </div>
+
+    <ul id="steps" class="steps" aria-hidden="true">
+      <li data-step="files">Файлы</li>
+      <li data-step="service">Служба защиты</li>
+      <li data-step="shortcuts">Ярлыки</li>
+      <li data-step="starting">Запуск</li>
+    </ul>
+
+    <p id="error" class="error hidden" role="alert"></p>
+
+    <div id="actions" class="actions hidden">
+      <button type="button" id="done" class="button">Закрыть</button>
+    </div>
+  </main>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

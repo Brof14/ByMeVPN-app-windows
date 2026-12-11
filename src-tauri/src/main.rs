@@ -16,7 +16,6 @@ mod tray;
 mod tun_health;
 mod update_state;
 mod updater;
-mod updater_helper;
 mod vpn_engine;
 mod window_layout;
 
@@ -25,33 +24,14 @@ use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 fn main() {
-    // The elevated copy that restores a previous version does one job and ends.
-    if let Some(request) = updater_helper::rollback_request() {
-        std::process::exit(updater_helper::run_rollback(request));
-    }
     tauri::Builder::default()
         .manage(service::AppState::default())
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
-            // Update helper mode: this process installs an update whose window
-            // has already closed. It shows the progress window and drives the
-            // installation, and none of the VPN window's machinery runs here.
-            if let Some(request) = updater_helper::helper_request() {
-                if let Some(main_window) = app.get_webview_window("main") {
-                    let _ = main_window.hide();
-                }
-                updater_helper::start(app.handle(), request);
-                return Ok(());
-            }
-            // The update helper's window belongs to the helper process only.
-            if let Some(updater_window) = app.get_webview_window("updater") {
-                let _ = updater_window.hide();
-            }
             if let Some(window) = app.get_webview_window("main") {
                 window_layout::fit_to_monitor(&window)?;
-                // The window starts hidden so the update helper, which builds
-                // the same configuration, never flashes a VPN window before its
-                // own progress window appears.
+                // The window starts hidden and is shown after the first frame is
+                // ready, so the user never sees an unpainted white window.
                 let _ = window.show();
             }
             // A previous process may have been killed with a tunnel running.
@@ -200,8 +180,6 @@ fn main() {
             updater::update_install,
             updater::update_status,
             updater::update_acknowledge,
-            updater_helper::helper_progress,
-            updater_helper::helper_close,
             protection::kill_switch_status,
             protection::service_health,
             protection::service_logs,

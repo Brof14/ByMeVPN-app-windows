@@ -7,7 +7,6 @@
 //! process or shell facility.
 
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 /// The installed version from Windows' own uninstall record, which the
@@ -122,38 +121,20 @@ pub fn wait_for_exit(pid: u32, timeout: Duration) -> bool {
     !is_alive(pid)
 }
 
-/// Keeps a background helper from opening a console window of its own.
-pub fn detach(command: &mut Command) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = command;
-    }
-}
-
 /// Windows' "the operation was cancelled by the user" code, returned when the
 /// elevation prompt is dismissed.
 pub const ERROR_CANCELLED: u32 = 1223;
 
-/// Runs a program through the standard Windows elevation prompt and waits for
-/// it. Returns its exit code, or the Windows error that stopped it from
-/// starting (`ERROR_CANCELLED` when the user dismissed the prompt).
+/// Starts a program through the elevation prompt and returns at once with its
+/// process id.
 ///
-/// The updater uses this for every write into the install directory: the
-/// package installs per machine, and replacing files there is exactly what
-/// elevation exists for.
+/// The update installer does its own work after the application is gone, so the
+/// application must not wait for it: it only needs to know that the installer
+/// started, and the installer's own acknowledgement says the rest.
 #[cfg(windows)]
-pub fn run_elevated(program: &Path, arguments: &str) -> Result<u32, u32> {
-    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, WAIT_OBJECT_0};
-    use windows_sys::Win32::System::Threading::{
-        GetExitCodeProcess, WaitForSingleObject, INFINITE,
-    };
+pub fn spawn_elevated(program: &Path, arguments: &str) -> Result<u32, u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
+    use windows_sys::Win32::System::Threading::GetProcessId;
     use windows_sys::Win32::UI::Shell::{
         ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
     };
@@ -179,24 +160,24 @@ pub fn run_elevated(program: &Path, arguments: &str) -> Result<u32, u32> {
         if info.hProcess.is_null() {
             return Err(GetLastError());
         }
-        let waited = WaitForSingleObject(info.hProcess, INFINITE);
-        let mut code = 1u32;
-        if waited == WAIT_OBJECT_0 {
-            let _ = GetExitCodeProcess(info.hProcess, &mut code);
-        }
+        let pid = GetProcessId(info.hProcess);
         CloseHandle(info.hProcess);
-        Ok(code)
+        if pid == 0 {
+            return Err(GetLastError());
+        }
+        Ok(pid)
     }
 }
 
 #[cfg(not(windows))]
-pub fn run_elevated(_program: &Path, _arguments: &str) -> Result<u32, u32> {
+pub fn spawn_elevated(_program: &Path, _arguments: &str) -> Result<u32, u32> {
     Err(ERROR_CANCELLED)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn the_running_process_is_alive_and_pid_zero_is_not() {

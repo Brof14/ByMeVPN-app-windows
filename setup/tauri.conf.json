@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "ByMeVPN Setup",
+  "version": "0.0.7",
+  "identifier": "space.parahin.bymevpn.setup",
+  "build": {
+    "frontendDist": "../setup-ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "setup",
+        "title": "Установка ByMeVPN",
+        "width": 560,
+        "height": 400,
+        "minWidth": 560,
+        "minHeight": 400,
+        "maxWidth": 560,
+        "maxHeight": 400,
+        "resizable": false,
+        "decorations": false,
+        "center": true,
+        "maximized": false,
+        "visible": true,
+        "backgroundColor": "#061229"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' asset:; img-src 'self' asset: data:; style-src 'self'; script-src 'self'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": [],
+    "icon": [
+      "../src-tauri/icons/icon.ico"
+    ]
+  }
+}

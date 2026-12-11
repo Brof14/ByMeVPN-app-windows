@@ -21,7 +21,8 @@ const netcheck = read('service/src/tunnel/netcheck.rs');
 const config = read('service/src/tunnel/config.rs');
 const protector = read('service/src/protector.rs');
 const manifest = read('src-tauri/tauri.conf.json');
-const hooks = read('src-tauri/windows/installer-hooks.nsh');
+const setupInstaller = read('setup/src/install.rs');
+const buildSetup = read('scripts/build-setup.ps1');
 const build = read('src-tauri/build.rs');
 const clientService = read('src-tauri/src/service.rs');
 const desktop = read('src-tauri/src/vpn_engine.rs');
@@ -193,14 +194,16 @@ test('the pipe is local-only, access-controlled and identity-checked', () => {
 });
 
 test('the installer registers the service and publishes the engine', () => {
-  assert.match(manifest, /"installerHooks": "windows\/installer-hooks\.nsh"/);
-  assert.match(manifest, /"\.\.\/service-bin\/": "service\/"/);
-  assert.match(hooks, /NSIS_HOOK_PREINSTALL/);
-  assert.match(hooks, /NSIS_HOOK_POSTINSTALL/);
-  assert.match(hooks, /--install --client/);
-  assert.match(hooks, /--engine/);
-  assert.match(hooks, /NSIS_HOOK_PREUNINSTALL/);
-  assert.match(hooks, /--uninstall/);
+  // The service travels inside the installer payload and is registered with
+  // the same command the app's own repair uses.
+  assert.match(buildSetup, /service\/ByMeVPNService\.exe/);
+  assert.match(buildSetup, /vendor\/runtime\/windows-x64/);
+  assert.match(setupInstaller, /const SERVICE_NAME: &str = "ByMeVPNService";/);
+  assert.match(setupInstaller, /"--install",/);
+  assert.match(setupInstaller, /"--client",/);
+  assert.match(setupInstaller, /"--engine",/);
+  assert.match(setupInstaller, /"--uninstall"/);
+  assert.match(setupInstaller, /const ENGINE_DIR: &str = "vendor\/runtime\/windows-x64";/);
   assert.match(host, /SERVICE_CONFIG_FAILURE_ACTIONS/);
   assert.match(host, /SC_ACTION_RESTART/);
 });

@@ -281,15 +281,19 @@ fn run_powershell(script: &str) -> Result<(), String> {
     match output {
         Ok(output) if output.status.success() => Ok(()),
         Ok(output) => {
-            // The last line of PowerShell's own message is the useful part.
             let detail = String::from_utf8_lossy(&output.stderr);
-            let last = detail
+            let lines: Vec<&str> = detail
                 .lines()
                 .map(str::trim)
                 .filter(|line| !line.is_empty())
-                .last()
-                .unwrap_or("команда завершилась с ошибкой");
-            Err(format!("PowerShell: {last}"))
+                .take(4)
+                .collect();
+            let text = if lines.is_empty() {
+                "команда завершилась с ошибкой".to_string()
+            } else {
+                lines.join(" | ")
+            };
+            Err(format!("PowerShell: {text}"))
         }
         Err(error) => Err(format!("PowerShell: {error}")),
     }
@@ -550,6 +554,34 @@ pub fn launch(directory: &Path) -> bool {
 }
 
 /// Removes the application, its service, its shortcuts and its record.
+/// Removes what the installation wrote, except this executable, which the
+/// shell deletes with its folder after the process exits.
+fn clear_directory(directory: &Path) -> Result<(), String> {
+    if !directory.join(UNINSTALLER).exists() && !directory.join(APP_EXE).exists() {
+        return Err(format!(
+            "{} is not an installed ByMeVPN folder",
+            directory.display()
+        ));
+    }
+    let own = std::env::current_exe().ok();
+    let entries = std::fs::read_dir(directory).map_err(|error| error.to_string())?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if own.as_deref() == Some(path.as_path()) {
+            continue;
+        }
+        let result = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+        if let Err(error) = result {
+            return Err(format!("{}: {error}", path.display()));
+        }
+    }
+    Ok(())
+}
+
 pub fn uninstall(directory: &Path, report: Report<'_>) -> Result<(), String> {
     report(Stage::Closing, Stage::Closing.ru().to_string(), 6);
     wait_for_application(None);
@@ -568,16 +600,23 @@ pub fn uninstall(directory: &Path, report: Report<'_>) -> Result<(), String> {
     remove_shortcuts();
     remove_uninstall_record();
 
-    // This executable is the uninstaller inside the folder it removes, so the
-    // deletion runs in a detached shell that waits for it to exit.
+    // Everything except this executable goes now; the shell then removes the
+    // folder itself once this process has exited, and keeps retrying while a
+    // just stopped service or a scanner still holds one of the files.
+    if let Err(problem) = clear_directory(directory) {
+        log(&format!("uninstall could not clear {problem}"));
+    }
     let mut command = Command::new("cmd.exe");
     command.args([
         "/C",
         &format!(
-            "ping -n 4 127.0.0.1 > nul & rd /s /q \"{}\"",
+            "ping -n 3 127.0.0.1 > nul & for /L %i in (1,1,40) do @(if exist \"{}\" (rd /s /q \"{}\" & ping -n 2 127.0.0.1 > nul))",
+            directory.to_string_lossy(),
             directory.to_string_lossy()
         ),
     ]);
+    // cmd must not stand inside the tree it deletes.
+    command.current_dir(std::env::temp_dir());
     hidden(&mut command);
     let _ = command.spawn();
     report(Stage::Done, "ByMeVPN удалён.".to_string(), 100);

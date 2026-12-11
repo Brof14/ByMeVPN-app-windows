@@ -293,17 +293,17 @@ fn run_work(app: AppHandle, options: Options, mode: Mode) {
         app: app.clone(),
         mode,
     };
-    let outcome = match payload::read_own() {
-        Ok(payload) => {
-            let mut report = |stage: install::Stage, text: String, percent: u8| {
-                reporter.emit(stage, text, percent);
-            };
-            match mode {
-                Mode::Install => install::install(&payload, &directory, None, &mut report),
-                Mode::Uninstall => install::uninstall(&directory, &mut report),
-            }
-        }
-        Err(message) => Err(message),
+    let mut report = |stage: install::Stage, text: String, percent: u8| {
+        reporter.emit(stage, text, percent);
+    };
+    // The uninstaller is this executable without its payload, so removal must
+    // never need one: it only deletes what an earlier install wrote.
+    let outcome = match mode {
+        Mode::Uninstall => install::uninstall(&directory, &mut report),
+        Mode::Install => match payload::read_own() {
+            Ok(payload) => install::install(&payload, &directory, None, &mut report),
+            Err(message) => Err(message),
+        },
     };
 
     let failed = outcome.is_err();

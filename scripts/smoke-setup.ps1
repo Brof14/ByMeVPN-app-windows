@@ -7,6 +7,14 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+# Any failing step, including the checks before the main block, must leave one
+# readable line on the run, because the job log is cut short by GitHub.
+trap {
+    $text = ($_.Exception.Message -replace "`r?`n", " | ")
+    Write-Host "::error title=Installer smoke test::$($text.Substring(0, [Math]::Min(4000, $text.Length)))"
+    exit 1
+}
+
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $bundle = Join-Path $root 'src-tauri/target/release/bundle/setup'
 $config = Get-Content (Join-Path $root 'src-tauri/tauri.conf.json') -Raw | ConvertFrom-Json
@@ -20,7 +28,12 @@ $runnerTemp = (Resolve-Path -LiteralPath $runnerTemp).Path
 $installRoot = Join-Path $runnerTemp ('ByMeVPN-setup-' + [guid]::NewGuid().ToString('N'))
 $installer = Join-Path $bundle "ByMeVPN_${version}_x64-setup.exe"
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
-    throw "Expected the built installer $installer; run scripts/build-setup.ps1 first."
+    $found = if (Test-Path -LiteralPath $bundle) {
+        (Get-ChildItem -LiteralPath $bundle | ForEach-Object { $_.Name }) -join ', '
+    } else {
+        'the bundle folder does not exist'
+    }
+    throw "Expected the built installer $installer; the bundle holds: $found"
 }
 
 function Stop-OurService {

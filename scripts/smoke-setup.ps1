@@ -130,3 +130,7 @@ finally {
         Remove-Item -LiteralPath $resolvedInstallRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
+# A failing taskkill in the cleanup sets the last exit code, and `pwsh -Command`
+# returns it. The step passed, so it must report zero.
+exit 0

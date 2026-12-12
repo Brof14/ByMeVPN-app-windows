@@ -314,8 +314,11 @@ fn create_shortcuts(directory: &Path) -> Result<(), String> {
     let uninstaller = directory.join(UNINSTALLER);
     // The shell's own special folders are used instead of environment
     // variables, so a redirected Start menu or desktop still gets its link.
+    // Windows PowerShell reads the script as ANSI, so a Russian link name is
+    // built from code points instead of being written into the script.
     let script = format!(
         "$ErrorActionPreference = 'Continue'\n\
+         $remove = (-join ([char[]](0x423, 0x434, 0x430, 0x43B, 0x438, 0x442, 0x44C))) + ' ByMeVPN.lnk'\n\
          $shell = New-Object -ComObject WScript.Shell\n\
          $problems = New-Object System.Collections.ArrayList\n\
          function New-Link($name, $target, $working, $icon, $folder) {{\n\
@@ -336,7 +339,7 @@ fn create_shortcuts(directory: &Path) -> Result<(), String> {
          $desktop = [Environment]::GetFolderPath('CommonDesktop')\n\
          if ($menu) {{ New-Link 'ByMeVPN.lnk' {app} {dir} {icon} $menu }}\n\
          if ($desktop) {{ New-Link 'ByMeVPN.lnk' {app} {dir} {icon} $desktop }}\n\
-         if ($menu) {{ New-Link 'Удалить ByMeVPN.lnk' {uninstaller} {dir} {icon} $menu }}\n\
+         if ($menu) {{ New-Link $remove {uninstaller} {dir} {icon} $menu }}\n\
          if ($problems.Count -gt 0) {{ Write-Error ($problems -join ' | '); exit 1 }}\n\
          exit 0\n",
         app = ps_quote(&app),
@@ -349,11 +352,12 @@ fn create_shortcuts(directory: &Path) -> Result<(), String> {
 
 fn remove_shortcuts() {
     let script = "$ErrorActionPreference = 'SilentlyContinue'\n\
+         $remove = (-join ([char[]](0x423, 0x434, 0x430, 0x43B, 0x438, 0x442, 0x44C))) + ' ByMeVPN.lnk'\n\
          $menu = [Environment]::GetFolderPath('CommonPrograms')\n\
          $desktop = [Environment]::GetFolderPath('CommonDesktop')\n\
          if ($menu) {\n\
            Remove-Item -LiteralPath (Join-Path $menu 'ByMeVPN.lnk') -Force\n\
-           Remove-Item -LiteralPath (Join-Path $menu 'Удалить ByMeVPN.lnk') -Force\n\
+           Remove-Item -LiteralPath (Join-Path $menu $remove) -Force\n\
            Remove-Item -LiteralPath (Join-Path $menu 'ByMeVPN') -Force -Recurse\n\
          }\n\
          if ($desktop) { Remove-Item -LiteralPath (Join-Path $desktop 'ByMeVPN.lnk') -Force }\n\
@@ -554,6 +558,44 @@ pub fn launch(directory: &Path) -> bool {
 }
 
 /// Removes the application, its service, its shortcuts and its record.
+/// A running program cannot delete the folder that holds it, so a copy of this
+/// executable in the temporary folder waits and removes the whole folder.
+fn schedule_self_cleanup(directory: &Path) {
+    let own = match std::env::current_exe() {
+        Ok(path) => path,
+        Err(error) => {
+            log(&format!("cleanup: {error}"));
+            return;
+        }
+    };
+    let helper = std::env::temp_dir().join(format!("bymevpn-cleanup-{}.exe", std::process::id()));
+    if let Err(error) = std::fs::copy(&own, &helper) {
+        log(&format!("cleanup copy: {error}"));
+        return;
+    }
+    let mut command = Command::new(&helper);
+    command.arg("--cleanup").arg(directory);
+    hidden(&mut command);
+    match command.spawn() {
+        Ok(_) => log("cleanup scheduled"),
+        Err(error) => log(&format!("cleanup start: {error}")),
+    }
+}
+
+/// Deletes a file once this process has exited.
+pub fn remove_file_soon(path: &Path) {
+    let mut command = Command::new("cmd.exe");
+    command.args([
+        "/C",
+        &format!(
+            "ping -n 2 127.0.0.1 > nul & del /f /q \"{}\"",
+            path.to_string_lossy()
+        ),
+    ]);
+    hidden(&mut command);
+    let _ = command.spawn();
+}
+
 /// Removes what the installation wrote, except this executable, which the
 /// shell deletes with its folder after the process exits.
 fn clear_directory(directory: &Path) -> Result<(), String> {
@@ -606,19 +648,7 @@ pub fn uninstall(directory: &Path, report: Report<'_>) -> Result<(), String> {
     if let Err(problem) = clear_directory(directory) {
         log(&format!("uninstall could not clear {problem}"));
     }
-    let mut command = Command::new("cmd.exe");
-    command.args([
-        "/C",
-        &format!(
-            "ping -n 3 127.0.0.1 > nul & for /L %i in (1,1,40) do @(if exist \"{}\" (rd /s /q \"{}\" & ping -n 2 127.0.0.1 > nul))",
-            directory.to_string_lossy(),
-            directory.to_string_lossy()
-        ),
-    ]);
-    // cmd must not stand inside the tree it deletes.
-    command.current_dir(std::env::temp_dir());
-    hidden(&mut command);
-    let _ = command.spawn();
+    schedule_self_cleanup(directory);
     report(Stage::Done, "ByMeVPN удалён.".to_string(), 100);
     Ok(())
 }

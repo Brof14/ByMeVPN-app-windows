@@ -91,6 +91,7 @@ struct Options {
     no_launch: bool,
     directory: Option<PathBuf>,
     update: Option<PathBuf>,
+    cleanup: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -101,6 +102,7 @@ impl Default for Options {
             no_launch: false,
             directory: None,
             update: None,
+            cleanup: None,
         }
     }
 }
@@ -124,6 +126,10 @@ impl Options {
                     index += 1;
                     options.directory = args.get(index).map(|value| PathBuf::from(value.trim()));
                 }
+                "--cleanup" => {
+                    index += 1;
+                    options.cleanup = args.get(index).map(|value| PathBuf::from(value.trim()));
+                }
                 "--update" => {
                     index += 1;
                     options.update = args.get(index).map(|value| PathBuf::from(value.trim()));
@@ -135,6 +141,8 @@ impl Options {
                         .or_else(|| argument.strip_prefix("--dir="))
                     {
                         options.directory = Some(PathBuf::from(value));
+                    } else if let Some(value) = argument.strip_prefix("--cleanup=") {
+                        options.cleanup = Some(PathBuf::from(value));
                     } else if let Some(value) = argument.strip_prefix("--update=") {
                         options.update = Some(PathBuf::from(value));
                         options.silent = true;
@@ -165,6 +173,9 @@ struct UpdateRequest {
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let options = Options::parse(&arguments);
+    if let Some(directory) = options.cleanup.clone() {
+        std::process::exit(run_cleanup(&directory));
+    }
     if let Some(request) = options.update.clone() {
         std::process::exit(run_update(&request));
     }
@@ -271,6 +282,35 @@ fn run_uninstall(options: &Options) -> i32 {
             1
         }
     }
+}
+
+/// Removes the installation folder once the uninstaller has exited. The copy in
+/// the temporary folder does this, because a running program cannot delete the
+/// folder that holds it.
+fn run_cleanup(directory: &Path) -> i32 {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let mut last = String::new();
+    while std::time::Instant::now() < deadline {
+        match std::fs::remove_dir_all(directory) {
+            Ok(()) => {
+                install::log(&format!("cleanup removed {}", directory.display()));
+                if let Ok(own) = std::env::current_exe() {
+                    install::remove_file_soon(&own);
+                }
+                return 0;
+            }
+            Err(error) => {
+                // The app or the service may still be shutting down.
+                last = error.to_string();
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
+        }
+    }
+    install::log(&format!(
+        "cleanup failed for {}: {last}",
+        directory.display()
+    ));
+    1
 }
 
 /// Reports one step to the window and to the stored state.

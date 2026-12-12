@@ -8,6 +8,14 @@
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+# Any failing step must leave one readable line on the run, because the job log
+# is cut short by GitHub.
+trap {
+    $text = ($_.Exception.Message -replace "`r?`n", " | ")
+    Write-Host "::error title=Upgrade smoke test::$($text.Substring(0, [Math]::Min(4000, $text.Length)))"
+    exit 1
+}
+
 function Write-Stage([string] $Message) {
     Write-Host "==> $Message"
 }
@@ -157,3 +165,7 @@ finally {
         Remove-Item -LiteralPath $resolvedWork -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
+# A failing taskkill or sc.exe in the cleanup sets the last exit code, and
+# `pwsh` returns it. The step passed, so it must report zero.
+exit 0

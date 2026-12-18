@@ -64,6 +64,29 @@ test('sign-in errors render beside the field and the retry panel can appear', ()
   assert.doesNotMatch(js, /btn\.textContent = visible \? '🙈' : '👁'/);
 });
 
+test('Windows email signup requires explicit OTP verification before completing auth', () => {
+  const service = read('src-tauri/src/service.rs');
+  const html = read('ui/index.html');
+  assert.match(service, /"supports_email_code": true/);
+  assert.match(service, /verification_required/);
+  assert.match(service, /pub async fn auth_verify_email_code/);
+  assert.match(service, /pub async fn auth_resend_email_code/);
+  assert.match(service, /store_auth\(value, generation\)\.await/);
+  assert.match(js, /res\?\.verification_required === true/);
+  assert.match(js, /invoke\('auth_verify_email_code', \{ email, code \}\)/);
+  assert.match(js, /invoke\('auth_resend_email_code', \{ email: pendingRegistrationEmail \}\)/);
+  assert.match(html, /id="email-code-panel" class="auth-email-code-panel hidden"/);
+  assert.match(html, /autocomplete="one-time-code"/);
+  assert.match(html, /maxlength="6"/);
+});
+
+test('Windows registration password policy matches the server range', () => {
+  const service = read('src-tauri/src/service.rs');
+  assert.match(service, /\!\(10\.\.\=128\)\.contains\(&password_length\)/);
+  assert.match(js, /passwordLength < 10 \|\| passwordLength > 128/);
+  assert.match(html, /Пароль \(от 10 символов\)/);
+});
+
 test('auth field icons are bounded and feedback styles exist', () => {
   assert.match(css, /\.field-icon\s*\{[^}]*width:\s*18px/s);
   assert.match(css, /\.btn-password-toggle svg\s*\{[^}]*width:\s*18px/s);

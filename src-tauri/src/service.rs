@@ -3616,20 +3616,20 @@ mod tests {
     fn v2_catalog_accepts_only_exact_backend_owned_skus_and_device_tiers() {
         let catalog = json!({"payment_enabled":true,"raw_array":[
             {"code":"1m_d2","devices":2,"price_rub":89,"days":30},
-            {"code":"12m_d2","devices":2,"price_rub":885,"days":450,"purchase_enabled":false},
-            {"code":"3m_d5","devices":5,"price_rub":396,"days":120},
+            {"code":"12m_d2","devices":2,"price_rub":885,"days":360,"purchase_enabled":false},
+            {"code":"3m_d5","devices":5,"price_rub":396,"days":90},
             {"code":"6m_d2","devices":2,"price_rub":552,"days":180},
-            {"code":"12m_d2","devices":5,"price_rub":1185,"days":450},
+            {"code":"12m_d5","devices":5,"price_rub":1185,"days":360},
             {"code":"month","devices":2,"price_rub":89,"days":30},
-            {"code":"3m_d2","devices":2,"price_rub":0,"days":120}
+            {"code":"3m_d2","devices":2,"price_rub":0,"days":90}
         ]});
         let found = mobile_catalog_plans(&catalog, 2);
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.len(), 3);
         assert_eq!(found[0]["code"], "1m_d2");
         assert_eq!(found[0]["purchase_enabled"], true);
         assert_eq!(found[1]["purchase_enabled"], false);
         assert!(mobile_catalog_plans(&catalog, 10).is_empty());
-        assert_eq!(mobile_catalog_plans(&catalog, 5).len(), 1);
+        assert_eq!(mobile_catalog_plans(&catalog, 5).len(), 2);
     }
 
     #[test]

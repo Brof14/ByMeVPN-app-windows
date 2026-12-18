@@ -3929,3 +3929,54 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
 #service-health-summary.is-warning {
   color: var(--warning-color);
 }
+
+
+/* Windows email ownership verification */
+.auth-email-code-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  width: 100%;
+  margin-top: 4px;
+  animation: auth-code-enter 180ms ease-out;
+}
+
+.auth-email-code-panel h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.auth-email-code-panel > p:not(.auth-form-error) {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+#email-verification-code {
+  text-align: center;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: 0.34em;
+  font-variant-numeric: tabular-nums;
+}
+
+#email-verification-code::placeholder {
+  font-size: 13px;
+  font-weight: 450;
+  letter-spacing: 0.02em;
+}
+
+.auth-email-code-action {
+  align-self: center;
+  min-height: 36px;
+  padding: 5px 12px;
+}
+
+@keyframes auth-code-enter {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}

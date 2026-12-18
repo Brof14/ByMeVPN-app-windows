@@ -82,6 +82,7 @@ test('Windows email signup requires explicit OTP verification before completing 
 
 test('Windows registration password policy matches the server range', () => {
   const service = read('src-tauri/src/service.rs');
+  const html = read('ui/index.html');
   assert.match(service, /\!\(10\.\.\=128\)\.contains\(&password_length\)/);
   assert.match(js, /passwordLength < 10 \|\| passwordLength > 128/);
   assert.match(html, /Пароль \(от 10 символов\)/);

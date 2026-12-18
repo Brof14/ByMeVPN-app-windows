@@ -1663,6 +1663,17 @@ function setupEventListeners() {
   document.getElementById('form-login')?.addEventListener('submit', handleLogin);
   document.getElementById('btn-reset-password')?.addEventListener('click', handlePasswordReset);
   document.getElementById('form-register')?.addEventListener('submit', handleRegister);
+  document.getElementById('btn-email-code-verify')?.addEventListener('click', handleEmailVerification);
+  document.getElementById('btn-email-code-resend')?.addEventListener('click', handleEmailCodeResend);
+  document.getElementById('btn-email-code-change')?.addEventListener('click', returnToRegistrationForm);
+  document.getElementById('email-verification-code')?.addEventListener('input', event => {
+    event.target.value = String(event.target.value || '').replace(/[^0-9]/g, '').slice(0, 6);
+    const error = document.getElementById('email-code-error');
+    if (error) {
+      error.textContent = '';
+      error.classList.add('hidden');
+    }
+  });
   document.getElementById('btn-retry-session')?.addEventListener('click', async () => {
     document.getElementById('btn-retry-session')?.classList.add('hidden');
     await loadInitialData();
@@ -1999,7 +2010,7 @@ function setupEventListeners() {
 // Authentication Handlers
 function setAuthPending(pending) {
   state.authBusy = pending;
-  for (const id of ['btn-submit-login', 'btn-submit-register', 'btn-tg-login-modal', 'btn-tg-register-modal', 'btn-google-login', 'btn-google-register', 'btn-reset-password']) {
+  for (const id of ['btn-submit-login', 'btn-submit-register', 'btn-tg-login-modal', 'btn-tg-register-modal', 'btn-google-login', 'btn-google-register', 'btn-reset-password', 'btn-email-code-verify', 'btn-email-code-resend', 'btn-email-code-change', 'email-verification-code']) {
     const el = document.getElementById(id);
     if (el) {
       el.disabled = pending;
@@ -2132,6 +2143,63 @@ async function handleLogin(e) {
   }
 }
 
+let pendingRegistrationEmail = '';
+
+function setEmailVerificationVisible(visible) {
+  const box = document.getElementById('auth-box-register');
+  const panel = document.getElementById('email-code-panel');
+  if (!box || !panel) return;
+  const registrationElements = [
+    document.getElementById('form-register'),
+    document.getElementById('btn-google-register'),
+    box.querySelector('.auth-divider'),
+    document.getElementById('btn-tg-register-modal'),
+    box.querySelector('.auth-switch-link')
+  ];
+  for (const element of registrationElements) {
+    element?.classList.toggle('hidden', visible);
+  }
+  panel.classList.toggle('hidden', !visible);
+}
+
+function showEmailVerification(email) {
+  pendingRegistrationEmail = String(email || '').trim().toLowerCase();
+  const codeInput = document.getElementById('email-verification-code');
+  const description = document.getElementById('email-code-description');
+  const error = document.getElementById('email-code-error');
+  if (codeInput) {
+    codeInput.value = '';
+    codeInput.disabled = false;
+  }
+  if (description) {
+    description.textContent = uiText(
+      `Введите шестизначный код из письма, отправленного на ${pendingRegistrationEmail}. Код действует 10 минут.`,
+      `Enter the six-digit code sent to ${pendingRegistrationEmail}. It is valid for 10 minutes.`
+    );
+  }
+  if (error) {
+    error.textContent = '';
+    error.classList.add('hidden');
+  }
+  setEmailVerificationVisible(true);
+  codeInput?.focus();
+}
+
+function returnToRegistrationForm() {
+  pendingRegistrationEmail = '';
+  const codeInput = document.getElementById('email-verification-code');
+  const error = document.getElementById('email-code-error');
+  if (codeInput) {
+    codeInput.value = '';
+    codeInput.disabled = false;
+  }
+  if (error) {
+    error.textContent = '';
+    error.classList.add('hidden');
+  }
+  setEmailVerificationVisible(false);
+}
+
 async function handleRegister(e) {
   e.preventDefault();
   if (state.authBusy) return;
@@ -2155,8 +2223,9 @@ async function handleRegister(e) {
     document.getElementById('register-password')?.focus();
     return;
   }
-  if (password.length < 6) {
-    setFieldError('register-password-error', uiText('Минимальная длина пароля — 6 символов', 'Use a password of at least 6 characters.'), 'register-password');
+  const passwordLength = Array.from(password).length;
+  if (passwordLength < 10 || passwordLength > 128) {
+    setFieldError('register-password-error', uiText('Пароль должен содержать от 10 до 128 символов.', 'Password must contain 10 to 128 characters.'), 'register-password');
     document.getElementById('register-password')?.focus();
     return;
   }
@@ -2168,6 +2237,15 @@ async function handleRegister(e) {
   setAuthPending(true);
   try {
     const res = await invoke('auth_register', { email, password, name });
+    if (res?.verification_required === true) {
+      showEmailVerification(res.email || email);
+      const passwordInput = document.getElementById('register-password');
+      const confirmInput = document.getElementById('register-password-confirm');
+      if (passwordInput) passwordInput.value = '';
+      if (confirmInput) confirmInput.value = '';
+      showToast(uiText('Код подтверждения отправлен на почту.', 'A verification code has been sent to your email.'));
+      return;
+    }
     if (!res?.user?.id) throw new Error(uiText('Сервер не подтвердил регистрацию', 'The server did not confirm the registration.'));
     state.sessionEpoch += 1;
     state.user = res.user;
@@ -2182,6 +2260,76 @@ async function handleRegister(e) {
     const message = typeof err === 'string' ? err : err?.message || uiText('Не удалось зарегистрироваться', 'Could not create your account.');
     setFieldError('register-auth-error', message);
     showToast(message, true);
+  } finally {
+    setAuthPending(false);
+  }
+}
+
+async function handleEmailVerification() {
+  if (state.authBusy) return;
+  const email = pendingRegistrationEmail;
+  const input = document.getElementById('email-verification-code');
+  const code = String(input?.value || '').trim();
+  const error = document.getElementById('email-code-error');
+  if (!email) {
+    if (error) {
+      error.textContent = uiText('Сначала зарегистрируйтесь по email.', 'Start email registration first.');
+      error.classList.remove('hidden');
+    }
+    return;
+  }
+  if (!/^[0-9]{6}$/.test(code)) {
+    if (error) {
+      error.textContent = uiText('Введите шестизначный код из письма.', 'Enter the six-digit code from your email.');
+      error.classList.remove('hidden');
+    }
+    input?.focus();
+    return;
+  }
+  if (error) {
+    error.textContent = '';
+    error.classList.add('hidden');
+  }
+  setAuthPending(true);
+  try {
+    const res = await invoke('auth_verify_email_code', { email, code });
+    if (!res?.user?.id) throw new Error(uiText('Сервер не подтвердил email.', 'The server did not confirm this email.'));
+    pendingRegistrationEmail = '';
+    state.sessionEpoch += 1;
+    state.user = res.user;
+    setSubscription(res.subscription);
+    showAppShell();
+    showToast(uiText('Email подтверждён. Аккаунт создан.', 'Email verified. Your account is ready.'));
+  } catch (err) {
+    const message = typeof err === 'string' ? err : err?.message || uiText('Не удалось подтвердить email.', 'Could not verify the email address.');
+    if (error) {
+      error.textContent = message;
+      error.classList.remove('hidden');
+    }
+    input?.focus();
+  } finally {
+    setAuthPending(false);
+  }
+}
+
+async function handleEmailCodeResend() {
+  if (state.authBusy) return;
+  if (!pendingRegistrationEmail) return;
+  const error = document.getElementById('email-code-error');
+  if (error) {
+    error.textContent = '';
+    error.classList.add('hidden');
+  }
+  setAuthPending(true);
+  try {
+    await invoke('auth_resend_email_code', { email: pendingRegistrationEmail });
+    showToast(uiText('Если регистрация ожидает подтверждения, новый код отправлен.', 'A new code has been sent if this registration is still awaiting verification.'));
+  } catch (err) {
+    const message = typeof err === 'string' ? err : err?.message || uiText('Не удалось отправить код. Попробуйте позже.', 'Could not resend the code. Try again later.');
+    if (error) {
+      error.textContent = message;
+      error.classList.remove('hidden');
+    }
   } finally {
     setAuthPending(false);
   }

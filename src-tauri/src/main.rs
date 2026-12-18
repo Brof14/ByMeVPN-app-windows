@@ -162,6 +162,8 @@ fn main() {
             service::auth_login,
             service::auth_request_password_reset,
             service::auth_register,
+            service::auth_verify_email_code,
+            service::auth_resend_email_code,
             service::auth_google,
             service::auth_google_desktop,
             service::telegram_create_session,

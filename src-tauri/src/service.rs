@@ -3020,6 +3020,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pending_email_registration_never_serializes_an_authenticated_user() {
+        let pending = EmailRegistrationResult {
+            verification_required: true,
+            email: "pending@example.test".into(),
+            user: None,
+            subscription: None,
+        };
+        let value = serde_json::to_value(pending).unwrap();
+        assert_eq!(value["verification_required"], true);
+        assert_eq!(value["email"], "pending@example.test");
+        assert!(value.get("user").is_none());
+        assert!(value.get("subscription").is_none());
+    }
+
+    #[test]
+    fn completed_email_registration_serializes_the_verified_account() {
+        let completed = EmailRegistrationResult {
+            verification_required: false,
+            email: "verified@example.test".into(),
+            user: Some(UserProfile {
+                id: json!("12345"),
+                email: "verified@example.test".into(),
+                name: "Verified".into(),
+                is_google: false,
+                created_at: None,
+            }),
+            subscription: None,
+        };
+        let value = serde_json::to_value(completed).unwrap();
+        assert_eq!(value["verification_required"], false);
+        assert_eq!(value["user"]["id"], "12345");
+        assert_eq!(value["user"]["email"], "verified@example.test");
+    }
+
+    #[test]
     fn renewal_changes_are_accepted_only_with_explicit_server_confirmation() {
         assert_eq!(renewal_status(&json!({"auto_renew": true})).unwrap(), true);
         assert!(renewal_status(&json!({"auto_renew": "false"})).is_err());

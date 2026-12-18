@@ -201,6 +201,7 @@
             <section id="email-code-panel" class="auth-email-code-panel hidden" aria-live="polite">
               <h3 data-i18n="email_code_title">Проверьте почту</h3>
               <p id="email-code-description">Введите код, отправленный на вашу почту. Он действует 10 минут.</p>
+              <label class="email-code-label" for="email-verification-code" data-i18n="email_code_label">Код из письма</label>
               <div class="input-field-box">
                 <svg class="field-icon" aria-hidden="true"><use href="#auth-mail-icon"/></svg>
                 <input
@@ -211,7 +212,6 @@
                   pattern="[0-9]{6}"
                   maxlength="6"
                   placeholder="Шестизначный код"
-                  aria-label="Шестизначный код из письма"
                 />
               </div>
               <p id="email-code-error" class="auth-form-error hidden" role="alert"></p>

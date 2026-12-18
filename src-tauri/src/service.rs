@@ -957,10 +957,7 @@ pub async fn auth_verify_email_code(
 }
 
 #[tauri::command]
-pub async fn auth_resend_email_code(
-    app: AppHandle,
-    email: String,
-) -> Result<(), String> {
+pub async fn auth_resend_email_code(app: AppHandle, email: String) -> Result<(), String> {
     let normalized_email = email.trim();
     if normalized_email.is_empty() || normalized_email.len() > 254 {
         return Err("Введите корректный email.".into());

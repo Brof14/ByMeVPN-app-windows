@@ -9,9 +9,9 @@ const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
 // Android V2: GET /mobile/v2/plans?devices=2,5,10.
 const canonical = [
   { sku: '1m', days: 30, options: [89, 109, 129] },
-  { sku: '3m', days: 120, options: [316, 396, 476] },
-  { sku: '6m', days: 240, options: [552, 712, 872] },
-  { sku: '12m', days: 450, options: [885, 1185, 1485] }
+  { sku: '3m', days: 90, options: [316, 396, 476] },
+  { sku: '6m', days: 180, options: [552, 712, 872] },
+  { sku: '12m', days: 360, options: [885, 1185, 1485] }
 ].flatMap(plan => [2, 5, 10].map((devices, index) => ({
   code: plan.sku + '_d' + devices,
   devices, days: plan.days, price_rub: plan.options[index],
@@ -210,7 +210,7 @@ test('Android V2 exact SKU prices, device counts and gift durations are confirme
   await app.eval('loadPricingCatalog()');
   const result = JSON.parse(app.eval('JSON.stringify({ ready: state.catalogReady, price: PRICING_MATRIX[2].year.price, days: PRICING_MATRIX[2].year.days, bigger: PRICING_MATRIX[10].quarter.price, sku: PRICING_MATRIX[5].year.planCode, checkout: PRICING_MATRIX[5].year.purchaseEnabled })'));
   assert.deepEqual(result, {
-    ready: true, price: 885, days: 450, bigger: 476,
+    ready: true, price: 885, days: 360, bigger: 476,
     sku: '12m_d5', checkout: true
   });
 });
@@ -237,8 +237,8 @@ test('missing or false purchase_enabled permits showing price, not checkout', as
 test('legacy or mismatched Android V2 SKU codes cannot authorize checkout', async () => {
   const oldApi = [
     { code: '1m', price_rub: 89, days: 30, devices: 2, purchase_enabled: true },
-    { code: '12m_d5', price_rub: 885, days: 450, devices: 2, purchase_enabled: true },
-    { code: '3m_d2', price_rub: 316, days: 90, devices: 2, purchase_enabled: true }
+    { code: '12m_d5', price_rub: 885, days: 450, devices: 5, purchase_enabled: true },
+    { code: '3m_d2', price_rub: 316, days: 120, devices: 2, purchase_enabled: true }
   ];
   const app = harness(async () => oldApi);
   await app.eval('loadPricingCatalog()');
@@ -407,79 +407,81 @@ test('the Windows shield is byte-for-byte the approved Android V2 drawable', () 
   assert.equal(sha, 'b1b269246a75c21742ebc968cb2c3ad6893a73d8');
 });
 
-test('trial activation sends only one request even after rapid repeated clicks', async () => {
+test('paid introductory offer sends only one request even after rapid repeated clicks', async () => {
   let calls = 0;
   let settle;
   const pending = new Promise(resolve => { settle = resolve; });
   const app = harness(undefined, {
-    account_snapshot: async () => ({ subscription: { status: 'none', trial_available: true } }),
-    activate_trial: async () => {
+    create_paid_trial: async () => {
       calls += 1;
       return pending;
-    }
+    },
+    open_external_url: async () => null
   });
+  app.eval("document.getElementById = (id) => id === 'trial-autorenew-consent' ? { checked: true } : null");
   app.eval("state.user = { id: 'account-A' }");
-  const first = app.eval("handleActivateTrial(true)");
-  const duplicate = app.eval("handleActivateTrial(true)");
+  const first = app.eval("handlePayPaidTrial()");
+  const duplicate = app.eval("handlePayPaidTrial()");
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 1);
-  assert.equal(app.eval('state.trialBusy'), true);
-  settle({ status: 'trial', max_devices: 2 });
+  assert.equal(app.eval('state.trialPayBusy'), true);
+  settle({ invoice_id: 'inv-1', payment_url: 'https://yookassa.ru/pay/1', auto_renew: true });
   await Promise.all([first, duplicate]);
-  assert.equal(app.eval('state.trialBusy'), false);
+  assert.equal(app.eval('state.trialPayBusy'), false);
+  assert.equal(app.eval('state.trialPaymentStarted'), true);
 });
 
-test('trial activation requires a fresh affirmative eligibility response', async () => {
-  let activations = 0;
+test('paid introductory offer requires the auto-renewal consent checkbox', async () => {
+  let calls = 0;
   const app = harness(undefined, {
-    account_snapshot: async () => ({ subscription: { status: 'unknown', trial_available: true } }),
-    activate_trial: async () => { activations += 1; return { status: 'trial' }; }
+    create_paid_trial: async () => { calls += 1; return { invoice_id: 'inv-1', payment_url: 'https://yookassa.ru/pay/1' }; }
   });
   app.eval("state.user = { id: 'account-A' }");
-  await app.eval('handleActivateTrial(true)');
-  assert.equal(activations, 0);
-  assert.equal(app.eval('state.subscription.status'), 'unknown');
+  await app.eval('handlePayPaidTrial()');
+  assert.equal(calls, 0);
+  assert.match(app.eval('state.trialError'), /согласие/i);
 });
 
-test('trial activation refreshes account eligibility before the backend mutation', async () => {
+test('paid trial checkout uses the native server contract and external payment broker', async () => {
   const calls = [];
   const app = harness(undefined, {
-    account_snapshot: async () => {
-      calls.push('account_snapshot');
-      return { subscription: { status: 'none', trial_available: true } };
-    },
-    activate_trial: async () => {
-      calls.push('activate_trial');
-      return { status: 'trial', trial_available: false };
-    }
+    create_paid_trial: async (args) => { calls.push(['create_paid_trial', args]); return { invoice_id: 'inv-1', payment_url: 'https://yookassa.ru/pay/1', auto_renew: true }; },
+    open_external_url: async (args) => { calls.push(['open_external_url', args]); return null; }
   });
+  app.eval("document.getElementById = (id) => id === 'trial-autorenew-consent' ? { checked: true } : null");
   app.eval("state.user = { id: 'account-A' }");
-  await app.eval('handleActivateTrial(true)');
-  assert.deepEqual(calls, ['account_snapshot', 'activate_trial']);
-  assert.equal(app.eval('state.subscription.status'), 'trial');
+  await app.eval('handlePayPaidTrial()');
+  assert.equal(calls[0][0], 'create_paid_trial');
+  assert.equal(calls[0][1].autoRenewConsent, true);
+  assert.match(calls[0][1].requestId, /^req_/);
+  assert.equal(calls[1][0], 'open_external_url');
+  assert.equal(calls[1][1].url, 'https://yookassa.ru/pay/1');
 });
 
-test('late trial response cannot replace a different signed-in account', async () => {
+test('late paid trial response cannot replace a different signed-in account', async () => {
   let settle;
   const pending = new Promise(resolve => { settle = resolve; });
   const app = harness(undefined, {
-    account_snapshot: async () => ({ subscription: { status: 'none', trial_available: true } }),
-    activate_trial: async () => pending
+    create_paid_trial: async () => pending,
+    open_external_url: async () => { throw new Error('must not open'); }
   });
+  app.eval("document.getElementById = (id) => id === 'trial-autorenew-consent' ? { checked: true } : null");
   app.eval("state.user = { id: 'account-A' }");
-  const first = app.eval("handleActivateTrial()");
-  app.eval("state.sessionEpoch += 1; state.user = { id: 'account-B' }; state.subscription = {status:'none'}");
-  settle({ status: 'trial', max_devices: 2 });
+  const first = app.eval("handlePayPaidTrial()");
+  app.eval("state.sessionEpoch += 1; state.user = { id: 'account-B' }");
+  settle({ invoice_id: 'inv-1', payment_url: 'https://yookassa.ru/pay/1' });
   await first;
-  assert.equal(app.eval('state.subscription.status'), 'none');
-  assert.equal(app.eval('state.trialBusy'), false);
+  assert.equal(app.eval('state.trialPaymentStarted'), false);
+  assert.equal(app.eval('state.trialPayBusy'), false);
 });
 
-test('trial paywall remains open until server confirms trial activation', () => {
+test('paid trial success opens only after the server confirms the payment', () => {
   const src = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
-  assert.match(src, /getElementById\('btn-paywall-trial'\)\?\.addEventListener\('click', handleActivateTrial\)/);
-  assert.match(src, /if \(!sameAccount\(\)\) return;/);
-  assert.match(src, /setTrialPending\(true\)/);
+  assert.match(src, /getElementById\('btn-trial-pay'\)\?\.addEventListener\('click', handlePayPaidTrial\)/);
+  assert.match(src, /invoke\('create_paid_trial', \{/);
+  assert.match(src, /invoke\('check_payment', \{ invoiceId: pending\.invoice_id \}\)/);
+  assert.match(src, /openModal\('modal-trial-success'\)/);
+  assert.doesNotMatch(src, /getElementById\('btn-paywall-trial'\)\?\.addEventListener\('click', handleActivateTrial\)/);
 });
 
 test('trial errors use Android-aligned, language-specific recovery copy', () => {

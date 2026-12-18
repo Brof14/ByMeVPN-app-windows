@@ -81,6 +81,22 @@ const state = {
   trialError: '',
   trialPageChecking: false,
   trialReturnTab: 'tab-account',
+  trialOffer: null,
+  trialPayBusy: false,
+  trialPaymentStarted: false,
+  trialAutoRenew: null,
+  whitelistLoading: false,
+  whitelistPurchaseEnabled: false,
+  whitelistPackages: [],
+  whitelistSelectedGb: 20,
+  whitelistPaying: false,
+  whitelistChecking: false,
+  whitelistOrderId: null,
+  whitelistPaymentUrl: null,
+  whitelistPaymentStatus: null,
+  whitelistProfileUrl: null,
+  whitelistError: '',
+  whitelistRequestId: null,
   pricingReturnTab: 'tab-home',
   supportReturnTab: 'tab-account',
   splitApps: [],
@@ -135,7 +151,7 @@ const PRICING_MATRIX = { 2: {}, 5: {}, 10: {} };
 // Translations Dictionary (RU / EN)
 const I18N = {
   ru: {
-    trial_description_short: "Три дня доступа к доступным серверам. Без оплаты и привязки карты.",
+    trial_description_short: "7 дней полного доступа за 10 ₽ через ЮKassa в приложении.",
     paywall_premium: "ПРЕМИУМ",
     gift_three_months: "+ 3 в подарок",
     duration_30days: "30 дней",
@@ -143,15 +159,56 @@ const I18N = {
     back: "Назад",
     telegram_opened_bot: "Откройте Telegram-бота",
     telegram_finish_login: "Нажмите START или подтвердите вход в боте.",
-    trial_activate_three: "Активировать 3 дня бесплатно",
-    trial_page_title: "Пробный период",
-    trial_page_heading: "Пробный период",
-    trial_page_description: "Доступность пробного периода зависит от аккаунта.",
+    trial_activate_three: "Оформить 7 дней за 10 ₽",
+    trial_page_title: "Пробный доступ",
+    trial_page_heading: "7 дней за 10 ₽",
+    trial_page_description: "Полный доступ на 7 дней для 2 устройств. Оплата проходит напрямую через защищённую страницу ЮKassa — Telegram для покупки не нужен.",
     trial_page_used_heading: "Пробный период использован",
-    trial_page_used_note: "Пробный период уже использован.",
-    trial_page_activate: "Активировать бесплатно",
-    trial_page_activating: "Подключаем…",
+    trial_page_used_note: "Предложение можно использовать один раз. Выберите основной тариф, чтобы продолжить пользоваться ByMeVPN.",
+    trial_page_activate: "Оплатить 10 ₽",
+    trial_page_activating: "Создаём счёт…",
     trial_page_plans: "Посмотреть тарифы",
+    trial_feature_1: "7 дней доступа за 10 ₽",
+    trial_feature_2: "До 2 устройств",
+    trial_feature_3: "Все доступные серверы и протоколы",
+    trial_feature_4: "ЮKassa: автопродление 119 ₽ за 30 дней только при явном согласии.",
+    trial_payment_via: "Оплата через ЮKassa",
+    trial_consent_text: "Согласен на автопродление: 119 ₽ за каждые следующие 30 дней. Отключить можно в настройках подписки.",
+    trial_pay_action: "Оплатить 10 ₽",
+    trial_check_action: "Проверить статус оплаты",
+    trial_perk_devices: "До 2 устройств",
+    trial_perk_yookassa: "Оплата 10 ₽ через ЮKassa в приложении",
+    trial_active_title: "Подписка активна",
+    trial_checking_title: "Проверяем предложение",
+    trial_unavailable_title: "Пробный период недоступен",
+    whitelist_title: "Белые списки",
+    whitelist_desc: "Дополнительный трафик для сервисов из белых списков.",
+    whitelist_pay_note: "Оплата напрямую через ЮKassa.",
+    whitelist_need_plan: "Покупка пакета доступна после оформления основной подписки ByMeVPN.",
+    whitelist_disabled: "Покупка из приложения пока не включена на сервере.",
+    whitelist_pay_action: "Оплатить пакет",
+    whitelist_check_action: "Проверить статус оплаты",
+    whitelist_open_profile: "Профиль пакета готов. Открыть ссылку",
+    whitelist_buy_again: "Купить ещё пакет",
+    whitelist_choose_plan: "Выбрать основную подписку",
+    whitelist_preparing: "Создаём счёт…",
+    whitelist_paid: "Пакет оплачен и активирован.",
+    whitelist_review: "Платёж проверяется поддержкой. Не оплачивайте повторно.",
+    whitelist_return: "После оплаты вернитесь сюда и проверьте статус.",
+    whitelist_loading: "Загружаем пакеты…",
+    whitelist_load_error: "Не удалось загрузить пакеты.",
+    account_manage_whitelist: "Белые списки",
+    account_manage_whitelist_desc: "Пакеты 10–100 ГБ · от 39 ₽",
+    new_year_countdown: "До Нового года",
+    new_year_days: "ДНЕЙ",
+    new_year_hours: "ЧАСОВ",
+    new_year_minutes: "МИН",
+    new_year_title: "С Новым годом!",
+    new_year_note: "Спасибо, что вы с ByMeVPN.",
+    new_year_window_note: "Пусть этот год начнётся ярко.",
+    flyby_caption_1: "С наступающим!",
+    flyby_caption_2: "Скорость. Анонимность. Честность.",
+    flyby_caption_3: "ByMeVPN — всегда на связи",
     back_to_account: "Назад к аккаунту",
     settings_headline: "Приложение работает за вас.",
     settings_intro: "Основные настройки уже подобраны. При желании их можно изменить.",
@@ -189,7 +246,7 @@ const I18N = {
     trial_no_cancel: "Все серверы сразу • Без оплаты и карты",
     background_unavailable_tip: "Открыть ByMeVPN можно из области уведомлений Windows",
     killswitch_unavailable_tip: "Аварийная защита работает в приложении ByMeVPN для Windows",
-    renewal_intro: "Отключение автопродления не отменяет уже оплаченную подписку. Подключить его можно через Telegram-бота.",
+    renewal_intro: "Отключение автопродления не отменяет уже оплаченную подписку. Чтобы подключить его, оформите оплату в приложении и разрешите сохранение способа оплаты.",
     renewal_billing_unavailable: "Дата следующего списания, сумма и привязанная карта не предоставляются текущим API приложения. Мы не показываем неподтверждённые данные.",
     renewal_status_prefix: "Статус:",
     renewal_checking: "Проверяем…",
@@ -197,7 +254,7 @@ const I18N = {
     renewal_status_off: "Отключено",
     renewal_unavailable: "Не удалось проверить",
     renewal_enable: "Включить автопродление",
-    renewal_setup_telegram: "Настроить способ оплаты в Telegram",
+    renewal_setup_telegram: "Перейти к тарифам",
     renewal_saved_method_hint: "Для автопродления нужен ранее сохранённый способ оплаты с вашим согласием.",
     renewal_refreshing: "Обновляем…",
     support_contact_desc: "Напишите нам о проблеме или задайте вопрос по работе ByMeVPN.",
@@ -207,7 +264,7 @@ const I18N = {
     support_email_copied: "Адрес поддержки скопирован: support@bymevpn.com",
     support_mail_unavailable: "Не удалось открыть почту. Адрес поддержки: support@bymevpn.com.",
     devices_upgrade_title: "Нужно больше устройств?",
-    devices_upgrade_action: "Увеличить лимит в Telegram",
+    devices_upgrade_action: "Выбрать тариф",
     devices_other_label: "ДРУГИЕ УСТРОЙСТВА",
     devices_unavailable_title: "Список устройств временно недоступен",
     devices_unavailable_desc: "Мы не меняли лимит и не удаляли устройства. Повторите загрузку.",
@@ -224,12 +281,12 @@ const I18N = {
     devices_hint_unavailable: "Не удалось получить подтверждённый список с сервера.",
     devices_upgrade_limit_title: "ЛИМИТ УСТРОЙСТВ ДОСТИГНУТ",
     devices_upgrade_needed_title: "НУЖНО БОЛЬШЕ УСТРОЙСТВ?",
-    devices_upgrade_help: "Доплата за 5 или 10 устройств рассчитывается за оставшийся срок вашей подписки. Выберите лимит и проверьте сумму в Telegram-боте перед оплатой.",
+    devices_upgrade_help: "Лимит можно увеличить, выбрав тариф на 5 или 10 устройств в приложении.",
     devices_upgrade_bot_hint: "В боте откройте подписку → Мои устройства → Увеличить лимит.",
     devices_add_title: "ДОБАВИТЬ УСТРОЙСТВО",
     devices_add_desc: "Войдите в ByMeVPN на другом устройстве с тем же аккаунтом. Оно появится здесь после регистрации на сервере.",
     support_feedback_title: "Нашли баг или есть идея?",
-    support_feedback_row: "Написать в поддержку в Telegram",
+    support_feedback_row: "Написать в поддержку",
     support_feedback_row_desc: "За найденный баг или принятую идею — дни VPN в подарок",
     support_info: "Информация",
     support_about: "О приложении",
@@ -302,8 +359,8 @@ const I18N = {
     account_renew_subscription: "Продлить подписку",
     account_access_eyebrow: "ВАШ ДОСТУП",
     account_inactive_title: "Подписка не активна",
-    account_inactive_desc: "Оформите подписку, чтобы подключаться к серверам ByMeVPN.",
-    account_free_trial: "3 дня бесплатно",
+    account_inactive_desc: "Выберите тариф, чтобы подключиться к ByMeVPN.",
+    account_free_trial: "Оформить 7 дней за 10 ₽",
     account_view_plans: "Посмотреть тарифы",
     account_management_section: "Управление",
     account_manage_plans: "Тарифы и оплата",
@@ -378,14 +435,14 @@ const I18N = {
     no_plan_desc: "Подключайтесь, когда вам нужен VPN.",
     no_plan_perk_connection: "VPN-подключение",
     no_plan_perk_simple: "Простое управление",
-    no_plan_trial_badge: "3 ДНЯ БЕСПЛАТНО",
-    no_plan_trial_heading: "3 дня бесплатно",
-    no_plan_trial_desc: "Попробуйте сервис перед покупкой.",
-    no_plan_trial_button: "Активировать бесплатно",
+    no_plan_trial_badge: "7 ДНЕЙ ЗА 10 ₽",
+    no_plan_trial_heading: "7 дней за 10 ₽",
+    no_plan_trial_desc: "7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.",
+    no_plan_trial_button: "Оформить за 10 ₽",
     no_plan_pricing_button: "Посмотреть все тарифы",
     no_plan_telegram_restore: "Подписка оформлена в Telegram? Войти через Telegram",
-    trial_success_title: "Пробный период активирован!",
-    trial_success_desc: "Вам доступны 3 дня ByMeVPN. Приятного пользования!",
+    trial_success_title: "Оплата подтверждена!",
+    trial_success_desc: "Вам доступны 7 дней ByMeVPN. Приятного пользования!",
     trial_success_servers_pending: "Список серверов обновляется — он появится на главном экране.",
     trial_success_continue: "К подключению",
     pay_telegram_bot: "Оплатить через Telegram-бота",
@@ -474,16 +531,16 @@ const I18N = {
     activate_1rub: 'Попробовать бесплатно',
     view_all_plans: 'Посмотреть все тарифы ›',
     trial_access_headline: 'Бесплатный пробный доступ',
-    trial_for_new: '3 дня полного доступа для новых пользователей',
+    trial_for_new: '7 дней полного доступа за 10 ₽ для новых пользователей',
     trial_then_price: '0 ₽ к списанию • Без привязки банковской карты',
     select_device_count: 'Выберите количество устройств',
     devices_2: '2 устройства',
     devices_5: '5 устройств',
     devices_10: '10 устройств',
     plan_1m: '1 месяц',
-    plan_3m: '3 + 1 месяц',
-    plan_6m: '6 + 2 месяца',
-    plan_12m: '12 + 3 месяца',
+    plan_3m: '3 месяца',
+    plan_6m: '6 месяцев',
+    plan_12m: '12 месяцев',
     plus_1_gift: '+ 1 в подарок',
     plus_2_gift: '+ 2 в подарок',
     plus_3_gift: '+ 3 в подарок',
@@ -571,7 +628,7 @@ const I18N = {
     confirm: 'Подтвердить'
   },
   en: {
-    trial_description_short: "Three days of access to available servers. No payment or card required.",
+    trial_description_short: "7 days of full access for 10 RUB through YooKassa in the app.",
     paywall_premium: "PREMIUM",
     gift_three_months: "+ 3 bonus months",
     duration_30days: "30 days",
@@ -579,15 +636,56 @@ const I18N = {
     back: "Back",
     telegram_opened_bot: "Open Telegram bot",
     telegram_finish_login: "Press START or confirm the sign-in in the bot.",
-    trial_activate_three: "Activate 3 free days",
-    trial_page_title: "Free trial",
-    trial_page_heading: "Free trial",
-    trial_page_description: "Trial availability depends on your account.",
-    trial_page_used_heading: "Free trial already used",
-    trial_page_used_note: "The free trial has already been used.",
-    trial_page_activate: "Activate free trial",
-    trial_page_activating: "Activating…",
+    trial_activate_three: "Get 7 days for 10 RUB",
+    trial_page_title: "Introductory offer",
+    trial_page_heading: "7 days for 10 RUB",
+    trial_page_description: "Full access for 7 days on 2 devices. Payment opens directly through YooKassa secure checkout; Telegram is not required.",
+    trial_page_used_heading: "Introductory offer used",
+    trial_page_used_note: "The introductory offer is available once. Choose a regular plan to continue using ByMeVPN.",
+    trial_page_activate: "Pay 10 RUB",
+    trial_page_activating: "Preparing payment…",
     trial_page_plans: "View plans",
+    trial_feature_1: "7 days of access for 10 RUB",
+    trial_feature_2: "Up to 2 devices",
+    trial_feature_3: "All available servers and protocols",
+    trial_feature_4: "YooKassa: renewal at 119 RUB per 30 days only with explicit consent.",
+    trial_payment_via: "Payment via YooKassa",
+    trial_consent_text: "I agree to auto-renewal at 119 RUB every following 30 days. It can be cancelled in subscription settings.",
+    trial_pay_action: "Pay 10 RUB",
+    trial_check_action: "Check payment status",
+    trial_perk_devices: "Up to 2 devices",
+    trial_perk_yookassa: "Pay 10 RUB through YooKassa in the app",
+    trial_active_title: "Subscription active",
+    trial_checking_title: "Checking offer",
+    trial_unavailable_title: "Offer unavailable",
+    whitelist_title: "Allowlist traffic",
+    whitelist_desc: "Additional traffic for services available through mobile network allowlists.",
+    whitelist_pay_note: "Direct payment through YooKassa.",
+    whitelist_need_plan: "A package can be purchased after activating a regular ByMeVPN subscription.",
+    whitelist_disabled: "In-app purchases have not been enabled on the server yet.",
+    whitelist_pay_action: "Pay for package",
+    whitelist_check_action: "Check payment status",
+    whitelist_open_profile: "Package profile is ready. Open link",
+    whitelist_buy_again: "Buy another package",
+    whitelist_choose_plan: "Choose a main subscription",
+    whitelist_preparing: "Preparing payment…",
+    whitelist_paid: "Package paid and activated.",
+    whitelist_review: "Payment is under review. Do not pay again.",
+    whitelist_return: "Return here after payment and check its status.",
+    whitelist_loading: "Loading packages…",
+    whitelist_load_error: "Could not load packages.",
+    account_manage_whitelist: "Allowlist traffic",
+    account_manage_whitelist_desc: "10–100 GB packages · from 39 RUB",
+    new_year_countdown: "New Year in",
+    new_year_days: "DAYS",
+    new_year_hours: "HRS",
+    new_year_minutes: "MIN",
+    new_year_title: "Happy New Year!",
+    new_year_note: "Thank you for being with ByMeVPN.",
+    new_year_window_note: "Let the year begin with a little magic.",
+    flyby_caption_1: "Wishing you a bright New Year!",
+    flyby_caption_2: "Speed. Privacy. Honesty.",
+    flyby_caption_3: "ByMeVPN — stay connected",
     back_to_account: "Back to account",
     settings_headline: "The app works for you.",
     settings_intro: "The defaults are ready to use. You can change them here.",
@@ -633,7 +731,7 @@ const I18N = {
     renewal_status_off: "Off",
     renewal_unavailable: "Could not check",
     renewal_enable: "Enable auto-renewal",
-    renewal_setup_telegram: "Set up a payment method in Telegram",
+    renewal_setup_telegram: "Go to plans",
     renewal_saved_method_hint: "Auto-renewal requires a previously saved payment method with your consent.",
     renewal_refreshing: "Refreshing…",
     support_contact_desc: "Contact us with a question or a problem using ByMeVPN.",
@@ -643,7 +741,7 @@ const I18N = {
     support_email_copied: "Support address copied: support@bymevpn.com",
     support_mail_unavailable: "Could not open an email app. Contact support@bymevpn.com.",
     devices_upgrade_title: "Need more devices?",
-    devices_upgrade_action: "Upgrade devices in Telegram",
+    devices_upgrade_action: "Choose a plan",
     devices_other_label: "OTHER DEVICES",
     devices_unavailable_title: "Device list is temporarily unavailable",
     devices_unavailable_desc: "Your device limit and registered devices were not changed. Try loading again.",
@@ -738,8 +836,8 @@ const I18N = {
     account_renew_subscription: "Renew subscription",
     account_access_eyebrow: "YOUR ACCESS",
     account_inactive_title: "Subscription inactive",
-    account_inactive_desc: "Choose a plan to connect to ByMeVPN servers.",
-    account_free_trial: "3 days free",
+    account_inactive_desc: "Choose a plan to connect to ByMeVPN.",
+    account_free_trial: "Get 7 days for 10 RUB",
     account_view_plans: "View plans",
     account_management_section: "Management",
     account_manage_plans: "Plans and payment",
@@ -814,10 +912,10 @@ const I18N = {
     no_plan_desc: "Connect whenever you need a VPN.",
     no_plan_perk_connection: "VPN connection",
     no_plan_perk_simple: "Simple controls",
-    no_plan_trial_badge: "3 DAYS FREE",
-    no_plan_trial_heading: "3 days free",
-    no_plan_trial_desc: "Try the service before buying.",
-    no_plan_trial_button: "Activate free trial",
+    no_plan_trial_badge: "7 DAYS FOR 10 RUB",
+    no_plan_trial_heading: "7 days for 10 RUB",
+    no_plan_trial_desc: "7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.",
+    no_plan_trial_button: "Get started · 10 RUB",
     no_plan_pricing_button: "See all plans",
     no_plan_telegram_restore: "Subscribed in Telegram? Sign in with Telegram",
     trial_success_title: "Your free trial is active!",
@@ -910,16 +1008,16 @@ const I18N = {
     activate_1rub: 'Start 3-Day Free Trial',
     view_all_plans: 'View all plans ›',
     trial_access_headline: 'Free Trial Access',
-    trial_for_new: '3 days of unlimited access for new users',
+    trial_for_new: '7 days of full access for 10 RUB for new users',
     trial_then_price: '0 ₽ charged • No card required',
     select_device_count: 'Select number of devices',
     devices_2: '2 devices',
     devices_5: '5 devices',
     devices_10: '10 devices',
     plan_1m: '1 month',
-    plan_3m: '3 + 1 months',
-    plan_6m: '6 + 2 months',
-    plan_12m: '12 + 3 months',
+    plan_3m: '3 months',
+    plan_6m: '6 months',
+    plan_12m: '12 months',
     plus_1_gift: '+ 1 free month',
     plus_2_gift: '+ 2 free months',
     plus_3_gift: '+ 3 free months',
@@ -1025,6 +1123,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   setTimeout(hideBootSplash, BOOT_SPLASH_DEADLINE_MS);
   setupWindowControls();
   setupEventListeners();
+  initWinterExperience();
   await loadInitialData();
 });
 
@@ -1361,9 +1460,9 @@ function serverCatalogErrorMessage(error) {
 // Android V2 offers exact device-scoped SKUs; prices are never extrapolated.
 const VERIFIED_PLAN_TYPES = Object.freeze({
   month: { sku: '1m', days: 30, months: 1 },
-  quarter: { sku: '3m', days: 120, months: 4 },
-  half_year: { sku: '6m', days: 240, months: 8 },
-  year: { sku: '12m', days: 450, months: 15 }
+  quarter: { sku: '3m', days: 90, months: 3 },
+  half_year: { sku: '6m', days: 180, months: 6 },
+  year: { sku: '12m', days: 360, months: 12 }
 });
 
 async function loadPricingCatalog() {
@@ -1513,7 +1612,7 @@ function showAppShell() {
 function switchTab(tabId) {
   state.currentTab = tabId;
   document.getElementById('app-sidebar')?.classList?.toggle('hidden',
-    ['tab-pricing', 'tab-trial'].includes(tabId));
+    ['tab-pricing', 'tab-trial', 'tab-whitelist'].includes(tabId));
 
   // Android keeps the originating bottom tab selected on secondary screens.
   const pricingOrigin = state.pricingReturnTab;
@@ -1521,7 +1620,7 @@ function switchTab(tabId) {
     : tabId === 'tab-pricing'
       ? (['tab-account', 'tab-trial', 'tab-devices', 'tab-renewal'].includes(pricingOrigin) ? 'tab-account' : 'tab-home')
     : ['tab-devices', 'tab-renewal'].includes(tabId) ? 'tab-account'
-    : tabId === 'tab-trial' ? 'tab-account'
+    : ['tab-trial', 'tab-whitelist'].includes(tabId) ? 'tab-account'
     : tabId === 'tab-support'
       ? (state.supportReturnTab === 'tab-home' ? 'tab-home' : 'tab-account')
     : ['tab-advanced', 'tab-split-tunnel'].includes(tabId) ? 'tab-settings' : tabId;
@@ -1560,6 +1659,9 @@ function switchTab(tabId) {
     case 'tab-trial':
       titleEl.textContent = dict.trial_page_title;
       break;
+    case 'tab-whitelist':
+      titleEl.textContent = dict.whitelist_title;
+      break;
     case 'tab-servers':
       titleEl.textContent = lang === 'ru' ? 'Серверы' : 'Servers';
       void autoMeasureServerLatencyIfNeeded();
@@ -1595,10 +1697,12 @@ function switchTab(tabId) {
   document.getElementById('btn-top-help')?.classList?.toggle('hidden', !homeHeader);
   titleEl?.classList?.toggle('hidden', homeHeader || tabId === 'tab-pricing');
   if (tabId === 'tab-trial') updateTrialScreen();
+  if (tabId === 'tab-whitelist') updateWhitelistScreen();
 }
 
 function getPageBackTarget(tabId) {
   if (tabId === 'tab-trial') return state.trialReturnTab || 'tab-account';
+  if (tabId === 'tab-whitelist') return 'tab-account';
   if (tabId === 'tab-pricing') return state.pricingReturnTab || 'tab-home';
   if (tabId === 'tab-support') return state.supportReturnTab || 'tab-account';
   return {
@@ -1622,7 +1726,10 @@ function openTrialScreen() {
   state.trialPageChecking = Boolean(state.user?.id);
   switchTab('tab-trial');
   updateTrialScreen();
-  if (state.user?.id) void refreshTrialScreen();
+  if (state.user?.id) {
+    void refreshTrialScreen();
+    void refreshTrialOffer();
+  }
 }
 
 async function refreshTrialScreen() {
@@ -1645,9 +1752,11 @@ async function refreshTrialScreen() {
   }
 }
 
-function openPricingScreen() {
+function openPricingScreen(devices) {
+  if ([2, 5, 10].includes(devices)) state.selectedDevicesCount = devices;
   state.pricingReturnTab = state.currentTab;
   switchTab('tab-pricing');
+  updatePricingMatrixUi();
 }
 
 function openSupportScreen() {
@@ -1775,7 +1884,7 @@ function setupEventListeners() {
   document.getElementById('btn-renewal-refresh')?.addEventListener('click', refreshRenewal);
   document.getElementById('btn-renewal-cancel')?.addEventListener('click', confirmCancelRenewal);
   document.getElementById('btn-renewal-enable')?.addEventListener('click', confirmEnableRenewal);
-  document.getElementById('btn-renewal-telegram')?.addEventListener('click', openRenewalTelegram);
+  document.getElementById('btn-renewal-telegram')?.addEventListener('click', () => openPricingScreen(2));
   document.getElementById('btn-acc-open-support')?.addEventListener('click', openSupportScreen);
   document.getElementById('btn-account-refresh')?.addEventListener('click', async () => {
     await refreshAccountSnapshot(true);
@@ -1785,7 +1894,18 @@ function setupEventListeners() {
   document.getElementById('btn-account-copy-id')?.addEventListener('click', handleCopyAccountId);
   document.getElementById('btn-account-settings-open')?.addEventListener('click', () => openModal('modal-account-settings'));
   document.getElementById('btn-language-dialog')?.addEventListener('click', () => openModal('modal-language'));
-  document.getElementById('btn-trial-activate')?.addEventListener('click', handleActivateTrial);
+  document.getElementById('btn-trial-pay')?.addEventListener('click', handlePayPaidTrial);
+  document.getElementById('btn-paywall-trial')?.addEventListener('click', () => { closeModal('modal-paywall'); openTrialScreen(); });
+  document.getElementById('btn-trial-check')?.addEventListener('click', handleCheckTrialPayment);
+  document.getElementById('trial-autorenew-consent')?.addEventListener('change', updateTrialScreen);
+  document.getElementById('btn-account-open-whitelist')?.addEventListener('click', openWhitelistScreen);
+  document.getElementById('btn-whitelist-back')?.addEventListener('click', () => switchTab('tab-account'));
+  document.getElementById('btn-whitelist-pay')?.addEventListener('click', handleWhitelistPay);
+  document.getElementById('btn-whitelist-check')?.addEventListener('click', handleWhitelistCheck);
+  document.getElementById('btn-whitelist-again')?.addEventListener('click', handleWhitelistAgain);
+  document.getElementById('btn-whitelist-open-profile')?.addEventListener('click', () => {
+    if (state.whitelistProfileUrl) invoke('open_external_url', { url: state.whitelistProfileUrl }).catch(() => showToast(uiText('Не удалось открыть ссылку.', 'Could not open the link.'), true));
+  });
   document.getElementById('btn-trial-plans')?.addEventListener('click', openPricingScreen);
   document.getElementById('btn-pricing-back')?.addEventListener('click', handlePageBack);
   document.getElementById('btn-pricing-retry')?.addEventListener('click', () => { void loadPricingCatalog(); });
@@ -1904,24 +2024,17 @@ function setupEventListeners() {
     switchTab('tab-settings'));
 
   // Pricing / Subscription triggers
-  document.getElementById('btn-home-activate-trial')?.addEventListener('click', handleActivateTrial);
   document.getElementById('btn-no-plan-trial')?.addEventListener('click', handleHomeNoPlanAction);
-  document.getElementById('btn-no-plan-telegram')?.addEventListener('click', startTelegramAuthFlow);
-  document.getElementById('btn-pricing-activate-trial')?.addEventListener('click', handleActivateTrial);
   document.getElementById('btn-home-all-tariffs')?.addEventListener('click', openPricingScreen);
   document.getElementById('btn-no-plan-pricing')?.addEventListener('click', openPricingScreen);
   document.getElementById('btn-open-manage-pricing')?.addEventListener('click', openPricingScreen);
   document.getElementById('btn-acc-renew')?.addEventListener('click', openPricingScreen);
 
   // Support subpage actions
-  document.getElementById('btn-open-support-telegram')?.addEventListener('click', handleOpenTelegramSupport);
-  // «Нашли баг» ведёт туда же, куда и основная кнопка поддержки.
-  document.getElementById('card-support-feedback')?.addEventListener('click', handleOpenTelegramSupport);
+  document.getElementById('btn-open-support-email')?.addEventListener('click', handleOpenSupportEmail);
+  document.getElementById('card-support-feedback')?.addEventListener('click', handleOpenSupportEmail);
   document.getElementById('card-support-email')?.addEventListener('click', handleOpenSupportEmail);
-  document.getElementById('btn-devices-upgrade')?.addEventListener('click', () => {
-    invoke('open_external_url', { url: 'https://t.me/ByMeVPNbot' })
-      .catch(() => showToast(uiText('Не удалось открыть Telegram. Найдите @ByMeVPNbot.', 'Could not open Telegram. Search for @ByMeVPNbot.'), true));
-  });
+  document.getElementById('btn-devices-upgrade')?.addEventListener('click', () => openPricingScreen(5));
   document.getElementById('btn-devices-retry')?.addEventListener('click', () => {
     if (!state.devicesRefreshing) void refreshAccountSnapshot();
   });
@@ -1942,7 +2055,6 @@ function setupEventListeners() {
   });
 
   // Paywall modal actions
-  document.getElementById('btn-paywall-trial')?.addEventListener('click', handleActivateTrial);
   document.getElementById('btn-paywall-yookassa-action')?.addEventListener('click', () => {
     closeModal('modal-paywall');
     handlePayYooKassa();
@@ -2009,7 +2121,6 @@ function setupEventListeners() {
     void refreshVpnHealth();
   });
   document.getElementById('tile-faq-modal')?.addEventListener('click', () => openModal('modal-faq'));
-  document.getElementById('tile-support-telegram')?.addEventListener('click', handleOpenTelegramSupport);
 
   // Legal docs triggers
   document.getElementById('tile-privacy-policy')?.addEventListener('click', () => openLegalModal('privacy'));
@@ -3163,7 +3274,7 @@ function localizedToast(text) {
   return original;
 }
 
-function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false, trialPreparing = false) {
+function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false) {
   const reason = String(sub?.trial_unavailable_reason ?? sub?.trialUnavailableReason ?? '');
   if (!sub || sub.status === 'unknown') {
     return {
@@ -3179,25 +3290,21 @@ function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false
       action: 'refresh', disabled: subscriptionBusy
     };
   }
-  if (trialPreparing) {
-    return {
-      heading: uiText('3 дня бесплатно', '3 days free'),
-      description: uiText('Попробуйте сервис перед покупкой.', 'Try the service before buying.'),
-      button: uiText('Готовим серверы…', 'Preparing servers…'), action: 'trial', disabled: true
-    };
-  }
   if (trialBusy) {
     return {
-      heading: uiText('3 дня бесплатно', '3 days free'),
-      description: uiText('Попробуйте сервис перед покупкой.', 'Try the service before buying.'),
-      button: uiText('Подключаем пробный период…', 'Activating your trial…'), action: 'trial', disabled: true
+      heading: uiText('7 дней за 10 ₽', '7 days for 10 RUB'),
+      description: uiText('7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.',
+        '7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.'),
+      button: uiText('Создаём счёт…', 'Preparing payment…'), action: 'trial', disabled: true
     };
   }
   if (reason === 'trial_already_used') {
     return {
-      heading: uiText('Пробный период использован', 'Free trial already used'),
-      description: uiText('Выберите тариф, чтобы продолжить пользоваться VPN.', 'Choose a plan to continue using VPN.'),
-      button: uiText('Посмотреть тарифы', 'View plans'), action: 'plans', disabled: false
+      heading: uiText('Пробный период использован', 'Trial period used'),
+      description: uiText('Пробный период уже использован. Выберите тариф, чтобы продолжить пользоваться VPN.',
+        'Your introductory period has been used. Choose a plan to continue using VPN.'),
+      button: uiText('Посмотреть тарифы', 'View plans'),
+      action: 'plans', disabled: false
     };
   }
   if (reason === 'trial_activation_pending') {
@@ -3210,37 +3317,31 @@ function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false
   if (['eligibility_check_unavailable', 'device_confirmation_required', 'subscription_check_unavailable'].includes(reason)) {
     return {
       heading: uiText('Подписка не активна', 'Subscription inactive'),
-      description: uiText('Не удалось проверить доступность пробного периода. Попробуйте ещё раз.',
-        'Could not check trial availability. Please try again.'),
+      description: uiText('Не удалось проверить доступность предложения. Попробуйте ещё раз.',
+        'Could not verify offer eligibility. Please try again.'),
       button: uiText('Обновить статус', 'Refresh status'), action: 'refresh', disabled: false
     };
   }
   if (sub.trial_available === true) {
     return {
-      heading: uiText('3 дня бесплатно', '3 days free'),
-      description: uiText('Попробуйте сервис перед покупкой.', 'Try the service before buying.'),
-      button: uiText('Активировать бесплатно', 'Activate free trial'), action: 'trial', disabled: false
+      heading: uiText('7 дней за 10 ₽', '7 days for 10 RUB'),
+      description: uiText('7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.',
+        '7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.'),
+      button: uiText('Оформить за 10 ₽', 'Get started · 10 RUB'), action: 'trial', disabled: false
     };
   }
   return {
-    heading: uiText('Подписка не активна', 'Subscription inactive'),
+    heading: uiText('Доступ не активен', 'Access inactive'),
     description: uiText('Выберите подходящий тариф.', 'Choose a plan that works for you.'),
     button: uiText('Посмотреть тарифы', 'View plans'), action: 'plans', disabled: false
   };
-}
-
-function shouldOfferTelegramRecovery(user, subscription) {
-  const email = typeof user?.email === 'string' ? user.email.trim() : '';
-  return Boolean(user?.id) && subscription?.status === 'none' &&
-    (user.is_google === true || email.length > 0);
 }
 
 function updateNoPlanPresentation() {
   const presentation = homeNoPlanPresentation(
     state.subscription,
     state.trialBusy,
-    state.subscriptionRefreshCount > 0,
-    state.trialPreparing
+    state.subscriptionRefreshCount > 0
   );
   const heading = document.getElementById('no-plan-trial-heading');
   const description = document.getElementById('no-plan-trial-desc');
@@ -3248,7 +3349,6 @@ function updateNoPlanPresentation() {
   const label = button?.querySelector?.('[data-i18n="no_plan_trial_button"]');
   const error = document.getElementById('no-plan-trial-error');
   const pricing = document.getElementById('btn-no-plan-pricing');
-  const telegramRecovery = document.getElementById('btn-no-plan-telegram');
   const accessUnknown = !state.subscription || state.subscription.status === 'unknown' ||
     subscriptionExpired(state.subscription);
   if (heading) heading.textContent = presentation.heading;
@@ -3263,44 +3363,49 @@ function updateNoPlanPresentation() {
     error.classList.toggle('hidden', !state.trialError);
   }
   pricing?.classList?.toggle('hidden', accessUnknown);
-  if (telegramRecovery) {
-    telegramRecovery.classList.toggle('hidden', !shouldOfferTelegramRecovery(state.user, state.subscription));
-    telegramRecovery.disabled = state.authBusy || tgStarting;
-    telegramRecovery.setAttribute('aria-busy', String(tgStarting));
-  }
 }
 
 function handleHomeNoPlanAction() {
   const presentation = homeNoPlanPresentation(
     state.subscription,
     state.trialBusy,
-    state.subscriptionRefreshCount > 0,
-    state.trialPreparing
+    state.subscriptionRefreshCount > 0
   );
   if (presentation.disabled) return;
   const { action } = presentation;
-  if (action === 'trial') return handleActivateTrial();
+  if (action === 'trial') return openTrialScreen();
   if (action === 'refresh') return void refreshAccountSnapshot(true);
   if (action === 'plans') return openPricingScreen();
 }
 
-function trialPagePresentation(sub, checking = false, activating = false, signedIn = true) {
+function trialPagePresentation(sub, checking = false, activating = false, signedIn = true, offer = null) {
   const reason = String(sub?.trial_unavailable_reason ?? sub?.trialUnavailableReason ?? '');
   const unknown = !sub || sub.status === 'unknown' || subscriptionExpired(sub);
-  const hasAccess = ['active', 'trial', 'grace'].includes(sub?.status);
+  const hasAccess = ['active', 'trial', 'grace'].includes(sub?.status) && !subscriptionExpired(sub);
   const alreadyUsed = reason === 'trial_already_used';
-  const canActivate = Boolean(signedIn && !unknown && !hasAccess && sub?.trial_available === true);
+  const offerTrial = Boolean(sub && !hasAccess && !unknown && sub.trial_available === true);
+  const checkoutEnabled = offer?.checkout_enabled === true && offer?.available === true;
+  const canPay = Boolean(signedIn && offerTrial && checkoutEnabled && !checking && !activating);
+  const heading = hasAccess ? uiText('Подписка активна', 'Subscription active')
+    : alreadyUsed ? uiText('Пробный период использован', 'Introductory offer used')
+      : offerTrial ? uiText('7 дней за 10 ₽', '7 days for 10 RUB')
+        : checking ? uiText('Проверяем предложение', 'Checking offer')
+          : uiText('Пробный период недоступен', 'Offer unavailable');
+  const description = hasAccess
+    ? uiText('Доступ уже активен. Управляйте подпиской на главном экране.', 'Access is already active. Manage your subscription from the home screen.')
+    : alreadyUsed
+      ? uiText('Предложение можно использовать один раз. Выберите основной тариф, чтобы продолжить пользоваться ByMeVPN.', 'The introductory offer is available once. Choose a regular plan to continue using ByMeVPN.')
+      : offerTrial
+        ? uiText('Полный доступ на 7 дней для 2 устройств. Оплата проходит напрямую через защищённую страницу ЮKassa — Telegram для покупки не нужен.', 'Full access for 7 days on 2 devices. Payment opens directly through YooKassa secure checkout; Telegram is not required.')
+        : checking
+          ? uiText('Проверяем доступность предложения для вашего аккаунта.', 'Checking offer availability for your account.')
+          : uiText('Для продолжения выберите основной тариф или обновите статус аккаунта.', 'Choose a regular plan or refresh your account status to continue.');
   return {
-    heading: alreadyUsed ? uiText('Пробный период использован', 'Free trial already used')
-      : uiText('Пробный период', 'Free trial'),
-    description: uiText('Доступность пробного периода зависит от аккаунта.',
-      'Trial availability depends on your account.'),
-    usedNote: uiText('Пробный период уже использован.', 'The free trial has already been used.'),
-    showUsedNote: alreadyUsed,
-    canActivate,
-    activateDisabled: !canActivate || checking || activating,
-    activateLabel: activating ? uiText('Подключаем…', 'Activating…')
-      : uiText('Активировать бесплатно', 'Activate free trial'),
+    heading, description, offerTrial, checkoutEnabled, canPay, alreadyUsed, hasAccess,
+    showCheckout: Boolean(canPay),
+    payDisabled: !canPay || activating,
+    payLabel: activating ? uiText('Создаём счёт…', 'Preparing payment…') : uiText('Оплатить 10 ₽', 'Pay 10 RUB'),
+    showCheck: Boolean(offerTrial && checkoutEnabled),
     showPlans: true
   };
 }
@@ -3309,25 +3414,45 @@ function updateTrialScreen() {
   const presentation = trialPagePresentation(
     state.subscription,
     state.trialPageChecking,
-    state.trialBusy,
-    Boolean(state.user?.id)
+    state.trialPayBusy,
+    Boolean(state.user?.id),
+    state.trialOffer
   );
   const heading = document.getElementById('trial-page-heading');
-  const usedNote = document.getElementById('trial-page-used-note');
-  const activate = document.getElementById('btn-trial-activate');
+  const description = document.getElementById('trial-page-description');
+  const checkout = document.getElementById('trial-checkout-box');
+  const pay = document.getElementById('btn-trial-pay');
+  const check = document.getElementById('btn-trial-check');
   const plans = document.getElementById('btn-trial-plans');
+  const error = document.getElementById('trial-error');
+  const status = document.getElementById('trial-payment-status');
+  const consent = document.getElementById('trial-autorenew-consent');
   if (heading) heading.textContent = presentation.heading;
-  if (usedNote) {
-    usedNote.textContent = presentation.usedNote;
-    usedNote.classList.toggle('hidden', !presentation.showUsedNote);
+  if (description) description.textContent = presentation.description;
+  checkout?.classList.toggle('hidden', !presentation.showCheckout);
+  if (pay) {
+    pay.classList.toggle('hidden', !presentation.showCheckout);
+    pay.disabled = presentation.payDisabled || !(consent?.checked === true);
+    pay.textContent = presentation.payLabel;
+    pay.setAttribute('aria-busy', String(state.trialPayBusy));
   }
-  if (activate) {
-    activate.classList.toggle('hidden', !presentation.canActivate);
-    activate.disabled = presentation.activateDisabled;
-    activate.textContent = presentation.activateLabel;
-    activate.setAttribute('aria-busy', String(state.trialBusy));
+  if (check) {
+    check.classList.toggle('hidden', !(presentation.showCheck && state.trialPaymentStarted));
+    check.disabled = state.trialPayBusy;
   }
   if (plans) plans.classList.toggle('hidden', !presentation.showPlans);
+  if (error) {
+    error.textContent = state.trialError || '';
+    error.classList.toggle('hidden', !state.trialError);
+  }
+  if (status) {
+    const text = state.trialPaymentStarted
+      ? uiText('После оплаты вернитесь сюда и нажмите «Проверить статус оплаты».', 'Return here after payment and press “Check payment status”.')
+      : '';
+    status.textContent = text;
+    status.classList.toggle('hidden', !text);
+    status.classList.toggle('fulfilled', false);
+  }
 }
 
 // UI Updaters
@@ -3638,7 +3763,8 @@ function renewalPagePresentation(checked, refreshing, enabled, canEnable) {
     statusLine: `${uiText('Статус:', 'Status:')} ${status}`,
     showCancel: checked && enabled === true,
     showEnable: checked && enabled === false && canEnable === true,
-    showTelegram: checked && enabled === false && canEnable === false,
+    showTelegram: false,
+    showPricing: checked && enabled === false && canEnable === false,
     showSavedMethodHint: checked && enabled === false && canEnable === false,
     refreshLabel: refreshing ? uiText('Обновляем…', 'Refreshing…')
       : uiText('Обновить статус', 'Refresh status')
@@ -3669,7 +3795,7 @@ function updateRenewalUi() {
     enable.disabled = state.renewalBusy;
   }
   if (telegram) {
-    telegram.classList.toggle('hidden', !presentation.showTelegram);
+    telegram.classList.toggle('hidden', !presentation.showPricing);
     telegram.disabled = state.renewalBusy;
   }
   savedMethodHint?.classList?.toggle('hidden', !presentation.showSavedMethodHint);
@@ -3889,6 +4015,7 @@ function updateSubscriptionUi() {
 
   updateRenewalUi();
   updateTrialScreen();
+  updateWhitelistScreen();
 }
 
 function updateDevicesUi() {
@@ -4682,24 +4809,8 @@ const TRIAL_ACTION_IDS = [
   'btn-paywall-trial'
 ];
 
-function setTrialPending(pending) {
-  state.trialBusy = pending;
-  for (const id of TRIAL_ACTION_IDS) {
-    const button = document.getElementById(id);
-    if (button) {
-      button.disabled = pending;
-      button.setAttribute('aria-busy', String(pending));
-    }
-  }
-  updateNoPlanPresentation();
-  updateTrialScreen();
-  updateVpnUi();
-}
-
 function trialActivationMessage(error) {
   const raw = String(typeof error === 'string' ? error : error?.message || '');
-  // Match Android's AccountActionErrorMessages: explain recoverable cases
-  // without dumping raw backend payloads or untranslated internal errors.
   if (/\(HTTP 401\)|\[UNAUTHORIZED\]|Сначала войдите/i.test(raw)) {
     return uiText('Сеанс завершился. Войдите заново и повторите попытку.',
       'Your session expired. Sign in again and retry.');
@@ -4713,91 +4824,388 @@ function trialActivationMessage(error) {
       'This device could not be verified. Restart the app.');
   }
   if (/\(HTTP 5\d\d\)/.test(raw)) {
-    return uiText('Сервис пробного доступа временно недоступен. Повторите позже.',
-      'The trial service is temporarily unavailable. Try again later.');
+    return uiText('Сервис оплаты временно недоступен. Повторите позже.',
+      'The payment service is temporarily unavailable. Try again later.');
   }
   if (/связаться|подключени|NETWORK_ERROR|fetch|network|timeout/i.test(raw)) {
     return uiText('Не удалось связаться с сервером. Проверьте интернет.',
       'Could not reach the server. Check your internet connection.');
   }
-  return uiText('Не удалось активировать пробный период. Повторите попытку.',
-    'Could not activate your free trial. Please try again.');
+  return uiText('Не удалось создать счёт. Повторите попытку.',
+    'Could not create the invoice. Please try again.');
 }
 
-async function handleActivateTrial() {
-  // Android V2 parity: never issue multiple trial activations for one user.
-  if (state.trialBusy) return;
+function checkoutRequestId() {
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+      return 'req_' + crypto.randomUUID().replace(/-/g, '');
+    }
+  } catch (_) { /* fall through */ }
+  return 'req_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+}
+
+async function refreshTrialOffer() {
+  const epoch = state.sessionEpoch;
   if (!state.user?.id) {
-    showToast(uiText('Войдите в аккаунт для активации пробного периода.', 'Sign in to activate your free trial.'), true);
+    state.trialOffer = null;
+    updateTrialScreen();
+    return;
+  }
+  try {
+    const offer = await invoke('get_trial_offer');
+    if (epoch !== state.sessionEpoch) return;
+    state.trialOffer = offer && typeof offer === 'object'
+      ? { checkout_enabled: offer.checkout_enabled === true, available: offer.available === true }
+      : { checkout_enabled: false, available: false };
+  } catch (_) {
+    if (epoch === state.sessionEpoch) state.trialOffer = { checkout_enabled: false, available: false };
+  }
+  updateTrialScreen();
+}
+
+async function handlePayPaidTrial() {
+  if (state.trialPayBusy) return;
+  if (!state.user?.id) {
+    showToast(uiText('Войдите в аккаунт, чтобы оформить предложение.', 'Sign in to get this offer.'), true);
+    return;
+  }
+  const consent = document.getElementById('trial-autorenew-consent');
+  if (consent?.checked !== true) {
+    state.trialError = uiText('Отметьте согласие на автопродление, чтобы продолжить.', 'Tick the auto-renewal consent to continue.');
+    updateTrialScreen();
     return;
   }
   const epoch = state.sessionEpoch;
-  const accountId = String(state.user.id);
-  const sameAccount = () => state.sessionEpoch === epoch &&
-    String(state.user?.id ?? '') === accountId;
+  state.trialPayBusy = true;
   state.trialError = '';
-  setTrialPending(true);
+  updateTrialScreen();
   try {
-    // Eligibility can change after login or another device's activation.
-    // Match Android: refresh the account first and fail closed on unknown state.
-    const snapshot = await invoke('account_snapshot');
-    if (!sameAccount()) return;
-    if (!snapshot?.subscription) {
-      throw new Error(uiText(
-        'Не удалось проверить право на пробный период.',
-        'Could not verify free-trial eligibility.'
-      ));
+    const checkout = await invoke('create_paid_trial', {
+      autoRenewConsent: true,
+      requestId: checkoutRequestId()
+    });
+    if (epoch !== state.sessionEpoch) return;
+    if (!checkout?.invoice_id || !checkout?.payment_url) {
+      throw new Error(uiText('Сервер не вернул номер платежа. Оплата не запускалась.', 'The server did not return a payment reference. Checkout was not opened.'));
     }
-    setSubscription(snapshot.subscription);
-    updateSubscriptionUi();
-    updateVpnUi();
-    const freshSub = state.subscription;
-    const hasActiveAccess = ['active', 'trial', 'grace'].includes(freshSub.status);
-    if (freshSub.status === 'unknown' || hasActiveAccess || freshSub.trial_available !== true) {
-      showToast(freshSub.status === 'unknown'
-        ? uiText('Не удалось проверить пробный доступ. Повторите позже.',
-          'Could not verify free-trial eligibility. Try again later.')
-        : uiText('Пробный период сейчас недоступен для аккаунта.',
-          'A free trial is not currently available for this account.'), true);
+    state.trialPaymentStarted = true;
+    state.trialAutoRenew = checkout.auto_renew === true;
+    await invoke('open_external_url', { url: checkout.payment_url });
+    updateTrialScreen();
+  } catch (err) {
+    if (epoch !== state.sessionEpoch) return;
+    state.trialError = trialActivationMessage(err);
+    if (state.currentTab !== 'tab-trial') showToast(state.trialError, true);
+  } finally {
+    state.trialPayBusy = false;
+    if (epoch === state.sessionEpoch) updateTrialScreen();
+  }
+}
+
+async function handleCheckTrialPayment() {
+  if (state.trialBusy || !state.user?.id) return;
+  const epoch = state.sessionEpoch;
+  state.trialBusy = true;
+  state.trialError = '';
+  updateTrialScreen();
+  try {
+    const pending = await invoke('get_pending_payment');
+    if (epoch !== state.sessionEpoch) return;
+    if (!pending?.invoice_id) {
+      state.trialError = uiText('Счёт не найден. Создайте новый платёж.', 'No invoice found. Create a new payment.');
       return;
     }
-    const res = await invoke('activate_trial');
-    // A successful backend response for a previous signed-in identity must
-    // never overwrite a newly signed-in account after an async race.
-    if (!sameAccount()) return;
-    if (!res || !['active', 'trial', 'grace'].includes(res.status)) {
-      throw new Error(uiText(
-        'Сервер не подтвердил активацию пробного периода.',
-        'The server did not confirm free-trial activation.'
-      ));
+    const result = await invoke('check_payment', { invoiceId: pending.invoice_id });
+    if (epoch !== state.sessionEpoch) return;
+    const status = String(result?.status || '').toLowerCase();
+    if (['succeeded', 'paid', 'completed'].includes(status) && result?.is_active === true) {
+      state.trialPaymentStarted = false;
+      await refreshAccountSnapshot();
+      document.getElementById('trial-success-servers-pending')?.classList.add('hidden');
+      const desc = document.querySelector('#modal-trial-success [data-i18n="trial_success_desc"]');
+      if (desc) desc.textContent = uiText('Вам доступны 7 дней ByMeVPN. Приятного пользования!', '7 days of ByMeVPN are available. Enjoy!');
+      openModal('modal-trial-success');
+    } else if (['failed', 'canceled', 'cancelled', 'expired'].includes(status)) {
+      state.trialPaymentStarted = false;
+      state.trialError = uiText('Оплата не завершена. Можно создать новый счёт.', 'Payment was not completed. You can create a new invoice.');
+    } else {
+      state.trialError = uiText('Оплата ещё подтверждается. Проверьте статус через минуту.', 'Payment is still being confirmed. Check again in a minute.');
     }
-    setSubscription(res);
-    updateSubscriptionUi();
-    updateVpnUi();
-    closeModal('modal-paywall');
-    switchTab('tab-home');
-    state.trialPreparing = true;
-    updateVpnUi();
-    let serversReady = false;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (!sameAccount()) return;
-      serversReady = await loadAvailableServers();
-      if (serversReady || attempt === 1) break;
-      await new Promise(resolve => setTimeout(resolve, 750));
-    }
-    if (!sameAccount()) return;
-    state.trialPreparing = false;
-    document.getElementById('trial-success-servers-pending')?.classList.toggle('hidden', serversReady);
-    openModal('modal-trial-success');
   } catch (err) {
-    if (!sameAccount()) return;
-    state.trialError = trialActivationMessage(err);
-    updateNoPlanPresentation();
-    if (state.currentTab !== 'tab-home') showToast(state.trialError, true);
+    if (epoch === state.sessionEpoch) state.trialError = trialActivationMessage(err);
   } finally {
-    state.trialPreparing = false;
-    setTrialPending(false);
+    if (epoch === state.sessionEpoch) {
+      state.trialBusy = false;
+      updateTrialScreen();
+    }
   }
+}
+
+
+// ---------- Allowlist traffic (Android WhitelistScreen.kt) ----------
+function whitelistHasActivePlan() {
+  const sub = state.subscription;
+  return Boolean(sub && ['active', 'trial', 'grace'].includes(sub.status) && !subscriptionExpired(sub));
+}
+
+function openWhitelistScreen() {
+  if (!state.whitelistRequestId) state.whitelistRequestId = checkoutRequestId();
+  switchTab('tab-whitelist');
+  updateWhitelistScreen();
+  void loadWhitelistCatalog();
+}
+
+async function loadWhitelistCatalog() {
+  const epoch = state.sessionEpoch;
+  state.whitelistLoading = true;
+  state.whitelistError = '';
+  updateWhitelistScreen();
+  try {
+    const catalog = await invoke('get_whitelist_packages');
+    if (epoch !== state.sessionEpoch) return;
+    const packages = Array.isArray(catalog?.packages)
+      ? catalog.packages.filter(p => [10, 20, 50, 100].includes(p?.package_gb) && Number.isSafeInteger(p?.price_rub) && p.price_rub > 0)
+      : [];
+    state.whitelistPackages = packages;
+    state.whitelistPurchaseEnabled = catalog?.purchase_enabled === true;
+    if (!packages.some(p => p.package_gb === state.whitelistSelectedGb)) {
+      state.whitelistSelectedGb = packages[0]?.package_gb ?? 20;
+    }
+  } catch (err) {
+    if (epoch === state.sessionEpoch) {
+      state.whitelistError = uiText('Не удалось загрузить пакеты.', 'Could not load packages.');
+    }
+  } finally {
+    if (epoch === state.sessionEpoch) {
+      state.whitelistLoading = false;
+      updateWhitelistScreen();
+    }
+  }
+}
+
+function updateWhitelistScreen() {
+  const box = document.getElementById('whitelist-packages');
+  const hasPlan = whitelistHasActivePlan();
+  const busy = state.whitelistPaying || Boolean(state.whitelistOrderId);
+  if (box) {
+    box.textContent = '';
+    if (state.whitelistLoading) {
+      const loading = document.createElement('p');
+      loading.className = 'whitelist-note';
+      loading.textContent = uiText('Загружаем пакеты…', 'Loading packages…');
+      box.appendChild(loading);
+    }
+    for (const pack of state.whitelistPackages) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'whitelist-package' + (pack.package_gb === state.whitelistSelectedGb ? ' selected' : '');
+      btn.setAttribute('role', 'listitem');
+      btn.disabled = state.whitelistPaying || Boolean(state.whitelistOrderId);
+      const copy = document.createElement('span');
+      copy.className = 'whitelist-package-copy';
+      const gb = document.createElement('strong');
+      gb.textContent = `${pack.package_gb} ${uiText('ГБ', 'GB')}`;
+      const rate = document.createElement('span');
+      const perGb = (pack.price_rub / pack.package_gb).toFixed(2).replace('.', uiText(',', '.'));
+      rate.textContent = uiText(`${perGb} ₽ за 1 ГБ`, `${perGb} RUB per GB`);
+      copy.append(gb, rate);
+      const price = document.createElement('span');
+      price.className = 'whitelist-package-price';
+      price.textContent = `${pack.price_rub} ₽`;
+      btn.append(copy, price);
+      btn.addEventListener('click', () => {
+        state.whitelistSelectedGb = pack.package_gb;
+        state.whitelistRequestId = checkoutRequestId();
+        updateWhitelistScreen();
+      });
+      box.appendChild(btn);
+    }
+  }
+  const noPlan = document.getElementById('whitelist-no-plan');
+  if (noPlan) noPlan.classList.toggle('hidden', hasPlan);
+  const disabled = document.getElementById('whitelist-disabled');
+  if (disabled) disabled.classList.toggle('hidden', hasPlan || state.whitelistPurchaseEnabled || state.whitelistLoading);
+  const error = document.getElementById('whitelist-error');
+  if (error) {
+    error.textContent = state.whitelistError || '';
+    error.classList.toggle('hidden', !state.whitelistError);
+  }
+  const pay = document.getElementById('btn-whitelist-pay');
+  if (pay) {
+    const label = state.whitelistPaying ? uiText('Создаём счёт…', 'Preparing payment…')
+      : !hasPlan ? uiText('Выбрать основную подписку', 'Choose a main subscription')
+        : uiText('Оплатить пакет', 'Pay for package');
+    pay.textContent = label;
+    const hasPackage = state.whitelistPackages.some(p => p.package_gb === state.whitelistSelectedGb);
+    pay.disabled = state.whitelistLoading || state.whitelistPaying || Boolean(state.whitelistOrderId) ||
+      (hasPlan && (!state.whitelistPurchaseEnabled || !hasPackage));
+  }
+  const status = document.getElementById('whitelist-status');
+  if (status) {
+    let text = '';
+    if (state.whitelistPaymentStatus === 'fulfilled') text = uiText('Пакет оплачен и активирован.', 'Package paid and activated.');
+    else if (state.whitelistPaymentStatus === 'reconciliation_required') text = uiText('Платёж проверяется поддержкой. Не оплачивайте повторно.', 'Payment is under review. Do not pay again.');
+    else if (state.whitelistOrderId) text = uiText('После оплаты вернитесь сюда и проверьте статус.', 'Return here after payment and check its status.');
+    status.textContent = text;
+    status.classList.toggle('hidden', !text);
+    status.classList.toggle('fulfilled', state.whitelistPaymentStatus === 'fulfilled');
+  }
+  const check = document.getElementById('btn-whitelist-check');
+  if (check) {
+    check.classList.toggle('hidden', !state.whitelistOrderId || state.whitelistPaymentStatus === 'fulfilled');
+    check.disabled = state.whitelistChecking;
+    check.textContent = state.whitelistChecking ? uiText('Проверяем статус…', 'Checking status…') : uiText('Проверить статус оплаты', 'Check payment status');
+  }
+  const profile = document.getElementById('btn-whitelist-open-profile');
+  if (profile) profile.classList.toggle('hidden', !state.whitelistProfileUrl);
+  const again = document.getElementById('btn-whitelist-again');
+  if (again) again.classList.toggle('hidden', state.whitelistPaymentStatus !== 'fulfilled');
+}
+
+async function handleWhitelistPay() {
+  if (state.whitelistPaying || state.whitelistOrderId) return;
+  if (!whitelistHasActivePlan()) {
+    state.pricingReturnTab = 'tab-account';
+    openPricingScreen(2);
+    return;
+  }
+  if (!state.whitelistPurchaseEnabled) return;
+  const epoch = state.sessionEpoch;
+  state.whitelistPaying = true;
+  state.whitelistError = '';
+  updateWhitelistScreen();
+  try {
+    const invoice = await invoke('create_whitelist_payment', {
+      packageGb: state.whitelistSelectedGb,
+      requestId: state.whitelistRequestId || checkoutRequestId()
+    });
+    if (epoch !== state.sessionEpoch) return;
+    if (!invoice?.order_id || !invoice?.payment_url) {
+      throw new Error(uiText('Сервер не вернул данные заказа.', 'The server did not return the order details.'));
+    }
+    state.whitelistOrderId = invoice.order_id;
+    state.whitelistPaymentUrl = invoice.payment_url;
+    state.whitelistPaymentStatus = invoice.status || 'pending';
+    await invoke('open_external_url', { url: invoice.payment_url });
+  } catch (err) {
+    if (epoch === state.sessionEpoch) {
+      state.whitelistError = typeof err === 'string' ? err : err?.message || uiText('Не удалось создать счёт. Повторите попытку.', 'Could not create the invoice. Please try again.');
+    }
+  } finally {
+    state.whitelistPaying = false;
+    if (epoch === state.sessionEpoch) updateWhitelistScreen();
+  }
+}
+
+async function handleWhitelistCheck() {
+  if (state.whitelistChecking || !state.whitelistOrderId) return;
+  const epoch = state.sessionEpoch;
+  state.whitelistChecking = true;
+  state.whitelistError = '';
+  updateWhitelistScreen();
+  try {
+    const result = await invoke('check_whitelist_payment', { orderId: state.whitelistOrderId });
+    if (epoch !== state.sessionEpoch) return;
+    state.whitelistPaymentStatus = result?.status || 'pending';
+    state.whitelistProfileUrl = result?.subscription_url || null;
+    if (state.whitelistPaymentStatus === 'fulfilled') await refreshAccountSnapshot();
+  } catch (err) {
+    if (epoch === state.sessionEpoch) state.whitelistError = uiText('Не удалось проверить оплату.', 'Could not check payment.');
+  } finally {
+    state.whitelistChecking = false;
+    if (epoch === state.sessionEpoch) updateWhitelistScreen();
+  }
+}
+
+function handleWhitelistAgain() {
+  state.whitelistOrderId = null;
+  state.whitelistPaymentUrl = null;
+  state.whitelistPaymentStatus = null;
+  state.whitelistProfileUrl = null;
+  state.whitelistRequestId = checkoutRequestId();
+  updateWhitelistScreen();
+}
+
+// ---------- Winter experience (snowfall, countdown, flyby, New Year) ----------
+let winterCountdownTimer = null;
+let winterFlybyTimer = null;
+
+function initWinterExperience() {
+  const snow = document.getElementById('winter-snow');
+  if (snow && !snow.childElementCount) {
+    const crystals = ['❄', '❄', '✻', '❄', '•', '✻', '❄', '•'];
+    for (let i = 0; i < 24; i += 1) {
+      const flake = document.createElement('span');
+      flake.className = 'winter-snowflake' + (i % 3 === 0 ? ' crystal' : '');
+      flake.textContent = crystals[i % crystals.length];
+      const size = 6 + (i * 7) % 9;
+      flake.style.left = `${(i * 37 + 5) % 100}%`;
+      flake.style.fontSize = `${size}px`;
+      flake.style.opacity = String(0.32 + ((i * 13) % 40) / 100);
+      flake.style.animationDuration = `${14 + (i * 5) % 16}s, ${9 + (i * 3) % 14}s`;
+      flake.style.animationDelay = `${-((i * 17) % 24)}s, ${-((i * 11) % 12)}s`;
+      flake.style.setProperty('--drift', `${-22 + (i * 19) % 44}px`);
+      snow.appendChild(flake);
+    }
+  }
+  const pause = () => document.documentElement.classList.toggle('winter-paused', document.hidden);
+  document.addEventListener('visibilitychange', pause);
+  pause();
+  updateWinterClock();
+  if (!winterCountdownTimer) winterCountdownTimer = setInterval(updateWinterClock, 1000);
+  updateWinterFlybyCaption();
+  if (!winterFlybyTimer) winterFlybyTimer = setInterval(updateWinterFlybyCaption, 12000);
+}
+
+function winterCalendar(now) {
+  const isNewYearDay = now.getMonth() === 0 && now.getDate() === 1;
+  const celebrationWindow = isNewYearDay && now.getHours() < 6;
+  return { isNewYearDay, celebrationWindow };
+}
+
+function updateWinterClock() {
+  const now = new Date();
+  const { isNewYearDay, celebrationWindow } = winterCalendar(now);
+  const countdown = document.getElementById('winter-countdown');
+  const celebration = document.getElementById('winter-celebration');
+  const atmosphere = document.getElementById('winter-atmosphere');
+  atmosphere?.classList.toggle('active', isNewYearDay);
+  if (isNewYearDay) {
+    countdown?.classList.add('hidden');
+    celebration?.classList.remove('hidden');
+    const note = document.getElementById('winter-celebration-note');
+    if (note) note.textContent = celebrationWindow
+      ? uiText('Пусть этот год начнётся ярко.', 'Let the year begin with a little magic.')
+      : uiText('Спасибо, что вы с ByMeVPN.', 'Thank you for being with ByMeVPN.');
+    return;
+  }
+  celebration?.classList.add('hidden');
+  countdown?.classList.remove('hidden');
+  const next = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0, 0);
+  const left = Math.max(0, next.getTime() - now.getTime());
+  const days = Math.floor(left / 86400000);
+  const hours = Math.floor(left / 3600000) % 24;
+  const minutes = Math.floor(left / 60000) % 60;
+  const pad = n => String(n).padStart(2, '0');
+  const d = document.getElementById('winter-days');
+  const h = document.getElementById('winter-hours');
+  const m = document.getElementById('winter-minutes');
+  if (d) d.textContent = pad(days);
+  if (h) h.textContent = pad(hours);
+  if (m) m.textContent = pad(minutes);
+}
+
+let winterCaptionIndex = 0;
+function updateWinterFlybyCaption() {
+  const caption = document.getElementById('winter-flyby-caption');
+  if (!caption) return;
+  const captions = [
+    uiText('С наступающим!', 'Wishing you a bright New Year!'),
+    uiText('Скорость. Анонимность. Честность.', 'Speed. Privacy. Honesty.'),
+    uiText('ByMeVPN — всегда на связи', 'ByMeVPN — stay connected')
+  ];
+  caption.textContent = captions[winterCaptionIndex % captions.length];
+  winterCaptionIndex += 1;
 }
 
 async function handlePayYooKassa() {

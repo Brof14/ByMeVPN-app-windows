@@ -100,14 +100,13 @@ test('Support preserves the Android source tab and returns there on Back', () =>
 
 test('Support page follows current Android Telegram hero, email row, and information groups', () => {
   const support = html.slice(html.indexOf('id="tab-support"'), html.indexOf('id="tab-advanced"'));
-  assert.match(support, /id="btn-open-support-telegram"/);
+  assert.match(support, /id="btn-open-support-email"/);
   assert.match(support, /support_contact_desc/);
   assert.match(support, /id="card-support-email"/);
   assert.match(support, /support_faq_title/);
   assert.match(support, /support_legal/);
   assert.match(support, /class="version-num"/);
   assert.doesNotMatch(support, /support_bonus_explained|support-news|card-support-channel/);
-  assert.match(source, /https:\/\/t\.me\/ByMeVPNSupportBot/);
   assert.match(source, /invoke\('open_support_email', \{ isRussian: effectiveLanguage\(\) === 'ru' \}\)/);
   assert.match(nativeMain, /service::open_support_email/);
   assert.match(native, /mailto:support@bymevpn\.com\?subject=ByMeVPN%20support/);
@@ -312,8 +311,8 @@ test('Android primary settings contains the everyday connection toggles and lang
   // The DNS provider choice did not change anything the user could see, and
   // support belongs on the main Settings screen instead of Advanced.
   assert.doesNotMatch(advanced, /id="set-dns-mode"/);
-  assert.doesNotMatch(advanced, /id="tile-support-telegram"/);
-  assert.match(primary, /id="tile-support-telegram"/);
+  assert.doesNotMatch(advanced, /id="tile-support-telegram"|id="btn-open-support-telegram"/);
+  assert.doesNotMatch(primary, /id="tile-support-telegram"|id="btn-open-support-telegram"/);
   // Аварийная защита теперь настоящая: её выполняет отдельная служба, поэтому
   // переключатель стоит рядом с остальными настройками Windows. Он обязан быть
   // связан с командами службы, а не только менять надпись.

@@ -36,7 +36,7 @@ test('unknown or unavailable entitlement never renders active VPN controls', () 
 test('all clickable non-button cards are keyboard-operable', () => {
   const ids = [
     'btn-acc-open-devices', 'btn-open-server-picker', 'btn-active-location-pill',
-    'row-server-info', 'btn-open-manage-pricing', 'tile-faq-modal', 'tile-support-telegram',
+    'row-server-info', 'btn-open-manage-pricing', 'tile-faq-modal',
     'tile-privacy-policy', 'tile-terms-of-use'
   ];
   for (const id of ids) {

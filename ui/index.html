@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./mobile-parity.css">
   <link rel="stylesheet" href="./desktop-layout.css">
+  <link rel="stylesheet" href="./winter.css">
   <style>
     /* The first frame the window paints. Inline on purpose: it must not wait
        for a stylesheet or for app.js, and app.js removes it as soon as the
@@ -47,6 +48,8 @@
   </style>
 </head>
 <body>
+  <div id="winter-snow" class="winter-snow" aria-hidden="true"></div>
+  <div id="winter-atmosphere" class="winter-atmosphere" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
   <div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
     <div class="boot-stage">
       <span class="boot-halo" aria-hidden="true"></span>
@@ -181,29 +184,6 @@
               </button>
             </form>
 
-            <div class="telegram-banner-box">
-              <div class="tg-info-row">
-                <div class="tg-badge">
-                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none">
-                    <path d="M21.5 3L2 10.5l7 2.5 2.5 7 3-3.5 5 4L21.5 3z" fill="#fff"/>
-                  </svg>
-                </div>
-                <div class="tg-text">
-                  <strong data-i18n="auth_telegram_title">Войти через Telegram</strong>
-                  <p data-i18n="auth_telegram_desc">Подтвердите вход в боте. Для восстановления подписки используйте прежний Telegram-аккаунт.</p>
-                </div>
-              </div>
-              <button type="button" id="btn-tg-login-modal" class="btn-telegram-inner">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" style="vertical-align: middle;">
-                  <path d="M21.5 3L2 10.5l7 2.5 2.5 7 3-3.5 5 4L21.5 3z" fill="currentColor"/>
-                </svg>
-                <span data-i18n="auth_telegram_continue">Продолжить через Telegram</span>
-                <span class="btn-arrow">›</span>
-              </button>
-
-
-            </div>
-
             <div id="auth-session-recovery" class="auth-session-recovery hidden">
               <p id="auth-session-message" class="auth-form-error" role="status"></p>
               <button type="button" id="btn-retry-session" class="btn-secondary" data-i18n="auth_retry_session">Повторить проверку аккаунта</button>
@@ -252,8 +232,6 @@
                 <span data-i18n="create_account">Создать аккаунт</span>
               </button>
             </form>
-
-            <button type="button" id="btn-tg-register-modal" class="neon-link auth-register-telegram" data-i18n="auth_telegram_continue">Продолжить через Telegram</button>
 
             <div class="auth-switch-link">
               <span data-i18n="auth_already_registered">Уже есть аккаунт?</span>
@@ -332,6 +310,37 @@
 
             <!-- Home follows Android HomeScreen.kt: no plan / off / on, one shared bottom dock. -->
             <div id="tab-home" class="tab-content active mobile-home">
+              <div id="winter-home-flyby" class="winter-flyby" aria-hidden="true">
+                <div class="winter-convoy">
+                  <span id="winter-flyby-caption" class="winter-convoy-banner">С наступающим!</span>
+                  <svg viewBox="0 0 260 86" fill="none" aria-hidden="true">
+                    <path d="M8 64c22 2 30-8 48-4m-10 6c12-4 20 2 30 0" stroke="#8fb6d9" stroke-width="2" stroke-linecap="round" opacity=".35"/>
+                    <g stroke="#d8b77a" stroke-width="1.4" fill="none"><path d="M56 42h22M79 41h20"/></g>
+                    <g fill="#8a5a3c">
+                      <path d="M92 38c0-5 5-7 8-4 4-4 8-1 7 4-1 4-5 6-7 10-2-4-8-6-8-10Z"/>
+                      <path d="M92 39c-4-3-8-5-12-4m12 6c-5-1-9-2-12-1" stroke="#8a5a3c" stroke-width="1.7" stroke-linecap="round"/>
+                    </g>
+                    <g fill="#7a4d33">
+                      <path d="M124 37c0-5 5-7 8-4 4-4 8-1 7 4-1 4-5 6-7 10-2-4-8-6-8-10Z"/>
+                      <path d="M124 38c-4-3-8-5-12-4m12 6c-5-1-9-2-12-1" stroke="#7a4d33" stroke-width="1.7" stroke-linecap="round"/>
+                    </g>
+                    <g fill="#6b432d">
+                      <path d="M156 36c0-5 5-7 8-4 4-4 8-1 7 4-1 4-5 6-7 10-2-4-8-6-8-10Z"/>
+                      <path d="M156 37c-4-3-8-5-12-4m12 6c-5-1-9-2-12-1" stroke="#6b432d" stroke-width="1.7" stroke-linecap="round"/>
+                    </g>
+                    <g stroke="#8a5a3c" stroke-width="2.4" stroke-linecap="round">
+                      <path d="M100 46l-5 10m8-8l5 9M132 45l-5 10m8-8l5 9M164 44l-5 10m8-8l5 9"/>
+                    </g>
+                    <path d="M18 48h34c4 0 6 3 6 6l2 8H14c-3 0-4-2-3-5l2-6c1-2 2-3 5-3Z" fill="#b6424d"/>
+                    <path d="M20 47c7-11 22-15 34-11 4 2 2 7-3 9-9 4-19 4-31 2Z" fill="#c94f5a"/>
+                    <circle cx="46" cy="34" r="6" fill="#f2c79c"/>
+                    <path d="M42 29c4-3 9-2 11 2l-1 4c-3-3-6-4-10-6Z" fill="#d95661"/>
+                    <path d="M54 39c4 1 7 4 8 8" stroke="#f2c79c" stroke-width="2.4" stroke-linecap="round"/>
+                    <path d="M14 62h48" stroke="#d8b77a" stroke-width="2" stroke-linecap="round"/>
+                    <g fill="#d95661"><rect x="22" y="52" width="8" height="8" rx="1.5"/><rect x="34" y="54" width="9" height="7" rx="1.5" fill="#58b88a"/><rect x="46" y="52" width="8" height="8" rx="1.5" fill="#ffd18b"/></g>
+                  </svg>
+                </div>
+              </div>
               <div id="home-state-no-plan" class="home-state-box hidden">
                 <div class="mobile-no-plan">
                   <div class="mobile-no-plan-hero">
@@ -340,17 +349,19 @@
                     <p class="no-plan-desc" data-i18n="no_plan_desc">Подключайтесь, когда вам нужен VPN.</p>
                   </div>
                   <div class="no-plan-trial-dock">
-                    <h3 id="no-plan-trial-heading" data-i18n="no_plan_trial_heading">3 дня бесплатно</h3>
-                    <p id="no-plan-trial-desc" data-i18n="no_plan_trial_desc">Попробуйте сервис перед покупкой.</p>
+                    <h3 id="no-plan-trial-heading" data-i18n="no_plan_trial_heading">7 дней за 10 ₽</h3>
+                    <p id="no-plan-trial-desc" data-i18n="no_plan_trial_desc">Полный доступ на 7 дней для 2 устройств.</p>
+                    <div class="trial-feature-list">
+                      <span class="trial-feature-row"><i>✓</i><span data-i18n="no_plan_perk_connection">VPN-подключение</span></span>
+                      <span class="trial-feature-row"><i>✓</i><span data-i18n="trial_perk_devices">До 2 устройств</span></span>
+                      <span class="trial-feature-row"><i>✓</i><span data-i18n="trial_perk_yookassa">Оплата 10 ₽ через ЮKassa в приложении</span></span>
+                    </div>
                     <button type="button" id="btn-no-plan-trial" class="btn-primary mobile-primary-cta">
-                      <span data-i18n="no_plan_trial_button">Активировать бесплатно</span>
+                      <span data-i18n="no_plan_trial_button">Оформить за 10 ₽</span>
                       <svg class="mobile-cta-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
                     </button>
                     <p id="no-plan-trial-error" class="no-plan-trial-error hidden" role="status" aria-live="polite"></p>
                   </div>
-                  <button type="button" id="btn-no-plan-telegram" class="no-plan-telegram-recovery hidden" data-i18n="no_plan_telegram_restore">
-                    Подписка оформлена в Telegram? Войти через Telegram
-                  </button>
                   <button type="button" id="btn-no-plan-pricing" class="mobile-pricing-link">
                     <span data-i18n="no_plan_pricing_button">Посмотреть все тарифы</span>
                     <span aria-hidden="true">›</span>
@@ -424,6 +435,20 @@
               </div>
 
               <div id="home-shared-dock" class="mobile-home-dock hidden">
+                <div id="winter-celebration" class="winter-celebration hidden" role="status">
+                  <div class="winter-celebration-copy">
+                    <strong data-i18n="new_year_title">С Новым годом!</strong>
+                    <span id="winter-celebration-note" data-i18n="new_year_note">Спасибо, что вы с ByMeVPN.</span>
+                  </div>
+                </div>
+                <div id="winter-countdown" class="winter-countdown" role="status">
+                  <span class="winter-countdown-label" data-i18n="new_year_countdown">До Нового года</span>
+                  <div class="winter-countdown-cells">
+                    <span class="winter-countdown-cell"><strong id="winter-days">00</strong><span data-i18n="new_year_days">ДНЕЙ</span></span>
+                    <span class="winter-countdown-cell"><strong id="winter-hours">00</strong><span data-i18n="new_year_hours">ЧАСОВ</span></span>
+                    <span class="winter-countdown-cell"><strong id="winter-minutes">00</strong><span data-i18n="new_year_minutes">МИН</span></span>
+                  </div>
+                </div>
                 <button type="button" id="home-error-support" class="mobile-error-support hidden">
                   <span class="mobile-error-support-icon" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4.3 2c-1 .8-1.8 1.2-1.8 2.5M12 17h.01"/></svg>
@@ -480,17 +505,51 @@
               </div>
             </div>
 
-            <!-- TrialScreen.kt: account eligibility is refreshed before activation. -->
+            <!-- TrialScreen.kt: paid introductory offer, 7 days for 10 RUB via YooKassa. -->
             <div id="tab-trial" class="tab-content mobile-trial">
               <div class="mobile-trial-content">
-                <h2 id="trial-page-heading" data-i18n="trial_page_heading">Пробный период</h2>
-                <p data-i18n="trial_page_description">Доступность пробного периода зависит от аккаунта.</p>
-                <p id="trial-page-used-note" class="hidden" role="status" aria-live="polite" data-i18n="trial_page_used_note">Пробный период уже использован.</p>
+                <h2 id="trial-page-heading" data-i18n="trial_page_heading">7 дней за 10 ₽</h2>
+                <p id="trial-page-description" data-i18n="trial_page_description">Полный доступ на 7 дней для 2 устройств. Оплата проходит напрямую через защищённую страницу ЮKassa — Telegram для покупки не нужен.</p>
+                <div class="mobile-trial-features">
+                  <div class="trial-feature-row"><span class="trial-feature-check">✓</span><span data-i18n="trial_feature_1">7 дней доступа за 10 ₽</span></div>
+                  <div class="trial-feature-row"><span class="trial-feature-check">✓</span><span data-i18n="trial_feature_2">До 2 устройств</span></div>
+                  <div class="trial-feature-row"><span class="trial-feature-check">✓</span><span data-i18n="trial_feature_3">Все доступные серверы и протоколы</span></div>
+                  <div class="trial-feature-row"><span class="trial-feature-check">✓</span><span data-i18n="trial_feature_4">ЮKassa: автопродление 119 ₽ за 30 дней только при явном согласии.</span></div>
+                </div>
+                <div id="trial-checkout-box" class="trial-checkout-box hidden">
+                  <p class="trial-checkout-label" data-i18n="trial_payment_via">Оплата через ЮKassa</p>
+                  <label class="trial-consent">
+                    <input type="checkbox" id="trial-autorenew-consent" />
+                    <span data-i18n="trial_consent_text">Согласен на автопродление: 119 ₽ за каждые следующие 30 дней. Отключить можно в настройках подписки.</span>
+                  </label>
+                </div>
+                <p id="trial-error" class="trial-error hidden" role="status" aria-live="polite"></p>
+                <p id="trial-payment-status" class="trial-payment-status hidden"></p>
                 <div class="mobile-trial-actions">
-                  <button type="button" id="btn-trial-activate" class="btn-primary" data-i18n="trial_page_activate">Активировать бесплатно</button>
+                  <button type="button" id="btn-trial-pay" class="btn-primary hidden" data-i18n="trial_pay_action">Оплатить 10 ₽</button>
+                  <button type="button" id="btn-trial-check" class="btn-secondary hidden" data-i18n="trial_check_action">Проверить статус оплаты</button>
                   <button type="button" id="btn-trial-plans" class="btn-primary" data-i18n="trial_page_plans">Посмотреть тарифы</button>
                 </div>
               </div>
+            </div>
+
+            <!-- WhitelistScreen.kt: allowlist traffic packages, bought via YooKassa. -->
+            <div id="tab-whitelist" class="tab-content mobile-whitelist">
+              <div class="mobile-whitelist-head">
+                <button type="button" id="btn-whitelist-back" class="btn-subpage-back" aria-label="Назад" data-i18n-title="back">‹</button>
+                <h2 data-i18n="whitelist_title">Белые списки</h2>
+              </div>
+              <p class="whitelist-desc" data-i18n="whitelist_desc">Дополнительный трафик для сервисов из белых списков.</p>
+              <p class="whitelist-pay-note" data-i18n="whitelist_pay_note">Оплата напрямую через ЮKassa.</p>
+              <div id="whitelist-packages" class="whitelist-packages" role="list"></div>
+              <p id="whitelist-no-plan" class="whitelist-note hidden" data-i18n="whitelist_need_plan">Покупка пакета доступна после оформления основной подписки ByMeVPN.</p>
+              <p id="whitelist-disabled" class="whitelist-note hidden" data-i18n="whitelist_disabled">Покупка из приложения пока не включена на сервере.</p>
+              <p id="whitelist-error" class="whitelist-error hidden" role="status" aria-live="polite"></p>
+              <button type="button" id="btn-whitelist-pay" class="btn-primary" data-i18n="whitelist_pay_action">Оплатить пакет</button>
+              <p id="whitelist-status" class="whitelist-status hidden" role="status"></p>
+              <button type="button" id="btn-whitelist-check" class="btn-secondary hidden" data-i18n="whitelist_check_action">Проверить статус оплаты</button>
+              <button type="button" id="btn-whitelist-open-profile" class="whitelist-link hidden" data-i18n="whitelist_open_profile">Профиль пакета готов. Открыть ссылку</button>
+              <button type="button" id="btn-whitelist-again" class="whitelist-link hidden" data-i18n="whitelist_buy_again">Купить ещё пакет</button>
             </div>
 
             <!-- PricingScreen.kt: Android chooser, one 51dp device switch and vertical 95dp offers. -->
@@ -574,7 +633,6 @@
 
               <div class="pricing-pay-actions">
                 <button type="button" id="btn-pay-yookassa" class="btn-primary btn-pay-large" data-i18n="pricing_pay_action">Оплатить</button>
-                <button type="button" id="btn-pay-telegram-bot" class="hidden" data-i18n="pay_telegram_bot">Оплатить через Telegram-бота</button>
               </div>
               <p class="mobile-pricing-secure" data-i18n="pricing_secure">Безопасная оплата через ЮKassa</p>
               <div class="payment-footnotes">
@@ -673,8 +731,8 @@
                   <div id="account-inactive-state" class="mobile-account-inactive hidden">
                     <span class="mobile-account-kicker" data-i18n="account_access_eyebrow">ВАШ ДОСТУП</span>
                     <h3 id="acc-inactive-title" data-i18n="account_inactive_title">Подписка не активна</h3>
-                    <p data-i18n="account_inactive_desc">Оформите подписку, чтобы подключаться к серверам ByMeVPN.</p>
-                    <button type="button" id="btn-account-trial" class="btn-primary" data-i18n="account_free_trial">3 дня бесплатно</button>
+                    <p id="acc-inactive-desc" data-i18n="account_inactive_desc">Выберите тариф, чтобы подключиться к ByMeVPN.</p>
+                    <button type="button" id="btn-account-trial" class="btn-primary hidden" data-i18n="account_free_trial">Оформить 7 дней за 10 ₽</button>
                     <button type="button" id="btn-account-pricing" class="mobile-pricing-link" data-i18n="account_view_plans">Посмотреть тарифы</button>
                   </div>
                   <p id="acc-plan-validity" class="hidden"></p>
@@ -702,6 +760,16 @@
                   <span class="mobile-account-row-copy">
                     <strong data-i18n="account_manage_plans">Тарифы и оплата</strong>
                     <span data-i18n="account_manage_plans_desc">Выбрать или продлить тариф</span>
+                  </span>
+                  <span class="mobile-account-row-arrow" aria-hidden="true">›</span>
+                </button>
+                <button type="button" id="btn-account-open-whitelist" class="mobile-account-settings-row">
+                  <span class="mobile-account-row-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 20 6v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+                  </span>
+                  <span class="mobile-account-row-copy">
+                    <strong data-i18n="account_manage_whitelist">Белые списки</strong>
+                    <span data-i18n="account_manage_whitelist_desc">Пакеты 10–100 ГБ · от 39 ₽</span>
                   </span>
                   <span class="mobile-account-row-arrow" aria-hidden="true">›</span>
                 </button>
@@ -783,11 +851,6 @@
                   </div>
 
                   <div class="settings-links-grid-2x2">
-                    <div class="setting-link-tile" id="tile-support-telegram" role="button" tabindex="0">
-                      <span class="tile-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M21.7 3.2 18.6 20c-.2 1.2-.9 1.5-1.8 1l-5-3.7-2.4 2.3c-.3.3-.6.6-1.2.6l.4-5.1 9.3-8.4c.4-.4-.1-.6-.6-.3L5.8 13.7.9 12.2c-1.1-.3-1.1-1.1.2-1.6L20.2 3c.9-.3 1.7.2 1.5 1.2Z"/></svg></span>
-                      <strong data-i18n="tile_telegram">Поддержка в Telegram</strong>
-                      <span class="tile-arrow">›</span>
-                    </div>
                     <div class="setting-link-tile" id="tile-privacy-policy" role="button" tabindex="0">
                       <span class="tile-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M14 3.5v5h5M8 13h8m-8 4h8"/></svg></span>
                       <strong data-i18n="tile_privacy">Политика конфиденциальности</strong>
@@ -865,9 +928,8 @@
               <p id="devices-empty-other" class="devices-empty-other hidden" data-i18n="devices_only_current">Пока отображается только это устройство.</p>
               <div id="devices-upgrade-card" class="glass-card devices-upgrade-card hidden">
                 <strong id="devices-upgrade-title" data-i18n="devices_upgrade_title">Нужно больше устройств?</strong>
-                <p data-i18n="devices_upgrade_help">Доплата за 5 или 10 устройств рассчитывается за оставшийся срок вашей подписки. Выберите лимит и проверьте сумму в Telegram-боте перед оплатой.</p>
-                <button type="button" id="btn-devices-upgrade" class="btn-primary" data-i18n="devices_upgrade_action">Увеличить лимит в Telegram</button>
-                <p class="devices-upgrade-bot-hint" data-i18n="devices_upgrade_bot_hint">В боте откройте подписку → Мои устройства → Увеличить лимит.</p>
+                <p data-i18n="devices_upgrade_help">Лимит можно увеличить, выбрав тариф на 5 или 10 устройств в приложении.</p>
+                <button type="button" id="btn-devices-upgrade" class="btn-primary" data-i18n="devices_upgrade_action">Выбрать тариф</button>
               </div>
               <div class="glass-card devices-add-card">
                 <strong data-i18n="devices_add_title">ДОБАВИТЬ УСТРОЙСТВО</strong>
@@ -879,7 +941,7 @@
             <div id="tab-renewal" class="tab-content mobile-renewal">
               <div class="mobile-renewal-content">
                 <p id="renewal-status-line" class="mobile-renewal-status" role="status" aria-live="polite">Статус: Не удалось проверить</p>
-                <p class="mobile-renewal-intro" data-i18n="renewal_intro">Отключение автопродления не отменяет уже оплаченную подписку. Подключить его можно через Telegram-бота.</p>
+                <p class="mobile-renewal-intro" data-i18n="renewal_intro">Отключение автопродления не отменяет уже оплаченную подписку. Чтобы подключить его, оформите оплату в приложении и разрешите сохранение способа оплаты.</p>
                 <p class="mobile-renewal-note" data-i18n="renewal_billing_unavailable">Дата следующего списания, сумма и привязанная карта не предоставляются текущим API приложения. Мы не показываем неподтверждённые данные.</p>
                 <div class="mobile-renewal-actions">
                   <button type="button" id="btn-renewal-cancel" class="btn-primary hidden">
@@ -891,7 +953,7 @@
                     <svg class="renewal-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   </button>
                   <button type="button" id="btn-renewal-telegram" class="btn-secondary hidden">
-                    <span data-i18n="renewal_setup_telegram">Настроить способ оплаты в Telegram</span>
+                    <span data-i18n="renewal_setup_telegram">Перейти к тарифам</span>
                     <svg class="renewal-chevron" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m9 5 7 7-7 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                   </button>
                   <p id="renewal-saved-method-hint" class="hidden" data-i18n="renewal_saved_method_hint">Для автопродления нужен ранее сохранённый способ оплаты с вашим согласием.</p>
@@ -912,8 +974,8 @@
                   </div>
                   <h2 class="support-hero-title" data-i18n="support_hero_title">Мы рядом, если&#10;нужна помощь</h2>
                   <p class="support-hero-subtitle" data-i18n="support_contact_desc">Напишите нам о проблеме или задайте вопрос по работе ByMeVPN.</p>
-                  <button type="button" id="btn-open-support-telegram" class="btn-primary mobile-primary-cta">
-                    <span data-i18n="support_contact_telegram">Написать в поддержку</span>
+                  <button type="button" id="btn-open-support-email" class="btn-primary mobile-primary-cta">
+                    <span data-i18n="support_contact_email">Написать по email</span>
                     <svg class="mobile-cta-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
                   </button>
                 </section>
@@ -958,7 +1020,7 @@
                 <div class="android-support-card-group">
                   <button type="button" class="android-support-row" id="card-support-feedback">
                     <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 6.2a2.5 2.5 0 0 1 5 0"/><path d="M7.5 10.5h9a3.5 3.5 0 0 1 0 7h-9a3.5 3.5 0 0 1 0-7Z"/><path d="M4.5 12.5h3M16.5 12.5h3M6 8.5l1.7 1.7M18 8.5l-1.7 1.7M6 19.5l1.7-1.7M18 19.5l-1.7-1.7"/></svg></span>
-                    <span class="android-support-row-copy"><strong data-i18n="support_feedback_row">Написать в поддержку в Telegram</strong><span data-i18n="support_feedback_row_desc">За найденный баг или принятую идею — дни VPN в подарок</span></span>
+                    <span class="android-support-row-copy"><strong data-i18n="support_feedback_row">Написать в поддержку</strong><span data-i18n="support_feedback_row_desc">За найденный баг или принятую идею — дни VPN в подарок</span></span>
                     <span class="android-support-row-arrow" aria-hidden="true">›</span>
                   </button>
                 </div>
@@ -967,7 +1029,7 @@
                 <div class="android-support-card-group">
                   <button type="button" class="android-support-row" id="card-support-about">
                     <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></span>
-                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="0.0.7">Версия 0.0.7</span></span>
+                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="0.0.8">Версия 0.0.8</span></span>
                     <span class="android-support-row-arrow" aria-hidden="true">›</span>
                   </button>
                   <button type="button" class="android-support-row" id="card-support-legal">
@@ -1110,7 +1172,7 @@
                         <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#vShieldGrad)"/>
                       </svg>
                     </div>
-                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="0.0.7">Версия 0.0.7</span></span>
+                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="0.0.8">Версия 0.0.8</span></span>
                   </div>
                 </div>
               </section>
@@ -1289,10 +1351,6 @@
           <span class="btn-arrow">›</span>
         </button>
 
-        <button type="button" id="btn-paywall-tg-action" class="btn-secondary btn-wide" style="height: 44px; margin-top: 8px;">
-          <span data-i18n="paywall_pay_telegram">Оплатить через Telegram-бота</span>
-          <span class="btn-arrow">›</span>
-        </button>
       </div>
     </div>
 
@@ -1413,7 +1471,7 @@
               <span class="faq-disclosure" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5 12 15.5 18 9.5"/></svg></span>
             </button>
             <div id="faq-answer-6" class="faq-item-body" aria-hidden="true">
-              <div class="faq-item-body-inner" data-i18n="faq_a6">Пробный период активируется на главном экране один раз на аккаунт. Освободить слот можно в «Моих устройствах», увеличить лимит — в Telegram-боте.</div>
+              <div class="faq-item-body-inner" data-i18n="faq_a6">Вводное предложение «7 дней за 10 ₽» доступно один раз на аккаунт и оплачивается в приложении. Освободить слот можно в «Моих устройствах», увеличить лимит — тарифом на 5 или 10 устройств.</div>
             </div>
           </div>
         </div>

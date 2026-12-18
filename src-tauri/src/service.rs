@@ -1405,7 +1405,7 @@ pub async fn get_servers(
 /// Android V2 sells exact, device-scoped plans (1m_d2, 3m_d5, etc.).
 /// Never infer prices/durations from legacy flat catalogs or other tiers.
 fn mobile_plan_duration(code: &str, devices: i64) -> Option<i64> {
-    for (base, days) in [("1m", 30), ("3m", 120), ("6m", 240), ("12m", 450)] {
+    for (base, days) in [("1m", 30), ("3m", 90), ("6m", 180), ("12m", 360)] {
         if code == format!("{base}_d{devices}") {
             return Some(days);
         }
@@ -1910,6 +1910,229 @@ pub async fn check_payment(app: AppHandle, invoice_id: String) -> Result<Value, 
         clear_pending_payment();
     }
     Ok(result)
+}
+
+fn valid_request_id(request_id: &str) -> bool {
+    (8..=128).contains(&request_id.len())
+        && request_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
+/// Android 0.0.16+: the introductory offer is 7 days for 10 RUB through
+/// in-app YooKassa checkout. The server owns the price and renewal terms.
+#[tauri::command]
+pub async fn get_trial_offer(app: AppHandle) -> Result<Value, String> {
+    let generation = AUTH_GENERATION.load(Ordering::SeqCst);
+    let value = request_in_session(
+        &app,
+        Method::GET,
+        "/mobile/v2/plans?devices=2",
+        None,
+        true,
+        false,
+        Some(generation),
+    )
+    .await?;
+    let available = value
+        .get("trial")
+        .and_then(|trial| trial.get("available"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let purchase_enabled = value
+        .get("purchase_enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Ok(json!({
+        "checkout_enabled": available && purchase_enabled,
+        "available": available
+    }))
+}
+
+#[tauri::command]
+pub async fn create_paid_trial(
+    app: AppHandle,
+    auto_renew_consent: bool,
+    request_id: Option<String>,
+) -> Result<Value, String> {
+    let generation = AUTH_GENERATION.load(Ordering::SeqCst);
+    let request_id = request_id.unwrap_or_else(|| format!("req_{}", Uuid::new_v4().simple()));
+    if !valid_request_id(&request_id) {
+        return Err("Некорректный идентификатор платежа.".into());
+    }
+    let result = request_in_session(
+        &app,
+        Method::POST,
+        "/mobile/v2/trial/payment/create",
+        Some(json!({
+            "request_id": request_id,
+            "provider": "yookassa",
+            "auto_renew_consent": auto_renew_consent
+        })),
+        true,
+        false,
+        Some(generation),
+    )
+    .await?;
+    let invoice = result
+        .get("invoice_id")
+        .and_then(Value::as_str)
+        .ok_or("Сервер не вернул номер платежа. Оплата не запускалась.")?;
+    if invoice.is_empty()
+        || invoice.len() > 128
+        || !invoice
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return Err("Сервер не вернул номер платежа. Оплата не запускалась.".into());
+    }
+    let payment_url = result
+        .get("payment_url")
+        .and_then(Value::as_str)
+        .ok_or("Сервер не вернул ссылку на оплату.")?;
+    if !payment_url_is_allowed(payment_url) {
+        return Err("Ссылка оплаты не принадлежит проверенному провайдеру.".into());
+    }
+    let pending = json!({
+        "plan_code": "paid_trial", "devices": 2, "price_rub": 10, "days": 7,
+        "invoice_id": invoice, "payment_url": payment_url, "request_id": request_id,
+        "provider": "yookassa"
+    });
+    let _guard = REFRESH_LOCK.lock().await;
+    require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))?;
+    save_secret(PENDING_PAYMENT_KEY, &pending.to_string())?;
+    Ok(json!({
+        "invoice_id": invoice,
+        "payment_url": payment_url,
+        "provider": result.get("provider").and_then(Value::as_str).unwrap_or("yookassa"),
+        "claim_id": result.get("claim_id").and_then(Value::as_str).unwrap_or(""),
+        "status": result.get("status").and_then(Value::as_str).unwrap_or("pending"),
+        "auto_renew": result.get("auto_renew").and_then(Value::as_bool).unwrap_or(false)
+    }))
+}
+
+/// Allowlist traffic packages: 10/20/50/100 GB, bought directly via YooKassa.
+#[tauri::command]
+pub async fn get_whitelist_packages(app: AppHandle) -> Result<Value, String> {
+    let generation = AUTH_GENERATION.load(Ordering::SeqCst);
+    let value = request_in_session(
+        &app,
+        Method::GET,
+        "/mobile/v2/whitelist/packages",
+        None,
+        true,
+        false,
+        Some(generation),
+    )
+    .await?;
+    let packages: Vec<Value> = value
+        .get("packages")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    let gb = item.get("package_gb").and_then(Value::as_i64)?;
+                    let price = item.get("price_rub").and_then(Value::as_i64)?;
+                    if matches!(gb, 10 | 20 | 50 | 100) && price > 0 {
+                        Some(json!({"package_gb": gb, "price_rub": price}))
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(json!({
+        "purchase_enabled": value.get("purchase_enabled").and_then(Value::as_bool).unwrap_or(false),
+        "packages": packages
+    }))
+}
+
+#[tauri::command]
+pub async fn create_whitelist_payment(
+    app: AppHandle,
+    package_gb: i64,
+    request_id: Option<String>,
+) -> Result<Value, String> {
+    if !matches!(package_gb, 10 | 20 | 50 | 100) {
+        return Err("Неизвестный пакет трафика.".into());
+    }
+    let generation = AUTH_GENERATION.load(Ordering::SeqCst);
+    let request_id = request_id.unwrap_or_else(|| format!("req_{}", Uuid::new_v4().simple()));
+    if !valid_request_id(&request_id) {
+        return Err("Некорректный идентификатор платежа.".into());
+    }
+    let result = request_in_session(
+        &app,
+        Method::POST,
+        "/mobile/v2/whitelist/payment/create",
+        Some(json!({
+            "package_gb": package_gb,
+            "request_id": request_id,
+            "provider": "yookassa"
+        })),
+        true,
+        false,
+        Some(generation),
+    )
+    .await?;
+    let payment_url = result
+        .get("payment_url")
+        .and_then(Value::as_str)
+        .ok_or("Сервер не вернул ссылку на оплату.")?;
+    if !payment_url_is_allowed(payment_url) {
+        return Err("Ссылка оплаты не принадлежит проверенному провайдеру.".into());
+    }
+    let order_id = result
+        .get("order_id")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if order_id.is_empty()
+        || order_id.len() > 64
+        || !order_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return Err("Сервер не вернул номер заказа.".into());
+    }
+    Ok(json!({
+        "order_id": order_id,
+        "invoice_id": result.get("invoice_id").and_then(Value::as_str).unwrap_or(""),
+        "payment_url": payment_url,
+        "provider": result.get("provider").and_then(Value::as_str).unwrap_or("yookassa"),
+        "package_gb": result.get("package_gb").and_then(Value::as_i64).unwrap_or(package_gb),
+        "price_rub": result.get("price_rub").and_then(Value::as_i64).unwrap_or(0),
+        "status": result.get("status").and_then(Value::as_str).unwrap_or("pending")
+    }))
+}
+
+#[tauri::command]
+pub async fn check_whitelist_payment(app: AppHandle, order_id: String) -> Result<Value, String> {
+    if !(16..=64).contains(&order_id.len())
+        || !order_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return Err("Некорректный номер заказа.".into());
+    }
+    let generation = AUTH_GENERATION.load(Ordering::SeqCst);
+    let result = request_in_session(
+        &app,
+        Method::GET,
+        &format!("/mobile/v2/whitelist/payment/check?order_id={order_id}"),
+        None,
+        true,
+        false,
+        Some(generation),
+    )
+    .await?;
+    Ok(json!({
+        "status": result.get("status").and_then(Value::as_str).unwrap_or("pending"),
+        "package_gb": result.get("package_gb").and_then(Value::as_i64).unwrap_or(0),
+        "price_rub": result.get("price_rub").and_then(Value::as_i64).unwrap_or(0),
+        "subscription_url": result.get("subscription_url").and_then(Value::as_str)
+    }))
 }
 
 fn default_settings() -> Value {
@@ -3423,11 +3646,11 @@ mod tests {
 
     #[test]
     fn missing_explicit_payment_capability_disables_checkout() {
-        let catalog = json!({"plans":[{"code":"3m_d5","devices":5,"price_rub":396,"days":120}]});
+        let catalog = json!({"plans":[{"code":"3m_d5","devices":5,"price_rub":396,"days":90}]});
         let found = mobile_catalog_plans(&catalog, 5);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0]["purchase_enabled"], false);
-        assert_eq!(mobile_plan_duration("3m_d5", 5), Some(120));
+        assert_eq!(mobile_plan_duration("3m_d5", 5), Some(90));
         assert_eq!(mobile_plan_duration("3m_d2", 5), None);
     }
 

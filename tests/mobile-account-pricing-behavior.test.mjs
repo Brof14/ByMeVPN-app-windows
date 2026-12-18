@@ -25,7 +25,9 @@ function makeHarness() {
         setAttribute(name, value) { this[name] = value; },
         removeAttribute(name) { delete this[name]; },
         toggleAttribute(name, val) { this[name] = val; },
-        querySelector(){return null}
+        querySelector(){return null},
+        appendChild(){},
+        append(){}
       });
     }
     return nodes.get(id);
@@ -36,6 +38,7 @@ function makeHarness() {
       querySelector() { return null; },
       querySelectorAll() { return []; },
       addEventListener() {},
+      createElement() { return { className: '', style: {}, dataset: {}, children: [], textContent: '', classList: { add() {}, remove() {}, toggle() {} }, append(...c) { this.children.push(...c); }, appendChild(c) { this.children.push(c); }, setAttribute() {}, addEventListener() {}, querySelector() { return null; } }; },
       documentElement: {lang:'ru'}
     },
     navigator: {language:'ru-RU'},
@@ -49,13 +52,13 @@ function makeHarness() {
 test('home trial card follows Android entitlement states and routes its primary action correctly', () => {
   const app = makeHarness();
   const trial = app.run("homeNoPlanPresentation({status:'none',trial_available:true},false)");
-  assert.equal(trial.heading, '3 дня бесплатно');
+  assert.equal(trial.heading, '7 дней за 10 ₽');
   assert.equal(trial.action, 'trial');
-  assert.equal(trial.button, 'Активировать бесплатно');
+  assert.equal(trial.button, 'Оформить за 10 ₽');
 
   const used = app.run("homeNoPlanPresentation({status:'none',trial_available:false,trial_unavailable_reason:'trial_already_used'},false)");
   assert.equal(used.heading, 'Пробный период использован');
-  assert.equal(used.description, 'Выберите тариф, чтобы продолжить пользоваться VPN.');
+  assert.match(used.description, /уже использован/);
   assert.equal(used.button, 'Посмотреть тарифы');
   assert.equal(used.action, 'plans');
   assert.equal(used.disabled, false);
@@ -66,7 +69,7 @@ test('home trial card follows Android entitlement states and routes its primary 
   assert.equal(pending.action, 'refresh');
 
   const busy = app.run("homeNoPlanPresentation({status:'none',trial_available:true},true)");
-  assert.equal(busy.button, 'Подключаем пробный период…');
+  assert.equal(busy.button, 'Создаём счёт…');
   assert.equal(busy.disabled, true);
 
   const checking = app.run("homeNoPlanPresentation({status:'unknown'},false,true)");
@@ -74,83 +77,80 @@ test('home trial card follows Android entitlement states and routes its primary 
   assert.equal(checking.button, 'Проверяем…');
   assert.equal(checking.disabled, true);
 
-  const preparing = app.run("homeNoPlanPresentation({status:'active'},true,false,true)");
-  assert.equal(preparing.button, 'Готовим серверы…');
-  assert.equal(preparing.disabled, true);
-
   app.run("state.settings.language='en'");
   const english = app.run("homeNoPlanPresentation({status:'none',trial_available:false},false)");
-  assert.equal(english.heading, 'Subscription inactive');
+  assert.equal(english.heading, 'Access inactive');
   assert.equal(english.description, 'Choose a plan that works for you.');
   assert.equal(english.button, 'View plans');
   assert.equal(english.action, 'plans');
   assert.equal(english.disabled, false);
 });
 
-test('home recovery actions match Android unknown, inactive, and Telegram account states', () => {
+test('home recovery actions match Android unknown and inactive account states without Telegram', () => {
   const app = makeHarness();
   const unavailable = app.run("homeNoPlanPresentation({status:'none',trial_available:false},false)");
-  assert.equal(unavailable.heading, 'Подписка не активна');
+  assert.equal(unavailable.heading, 'Доступ не активен');
   assert.equal(unavailable.button, 'Посмотреть тарифы');
   assert.equal(unavailable.action, 'plans');
 
   app.run("state.user={id:'user',email:'user@example.com',is_google:true}; state.subscription={status:'none'}; updateNoPlanPresentation()");
-  assert.equal(app.get('btn-no-plan-telegram').hidden, false);
   assert.equal(app.get('btn-no-plan-pricing').hidden, false);
+  assert.doesNotMatch(html, /btn-no-plan-telegram/);
   app.run("state.subscription={status:'unknown'}; updateVpnUi(); updateNoPlanPresentation()");
   assert.equal(app.get('home-state-no-plan').hidden, false);
   assert.equal(app.get('home-state-disconnected').hidden, true);
-  assert.equal(app.get('btn-no-plan-telegram').hidden, true);
   assert.equal(app.get('btn-no-plan-pricing').hidden, true);
   assert.equal(app.get('no-plan-trial-heading').textContent, 'Не удалось проверить подписку');
 });
 
-test('home Telegram recovery is an accessible native action and trial errors remain inline', () => {
+test('home no-plan card keeps trial errors inline and routes to the trial screen', () => {
   assert.match(html, /id="no-plan-trial-error"[^>]*role="status"[^>]*aria-live="polite"/);
   const noPlan = html.slice(html.indexOf('id="home-state-no-plan"'), html.indexOf('id="home-state-connected"'));
-  assert.match(noPlan, /<button type="button" id="btn-no-plan-telegram"[^>]*data-i18n="no_plan_telegram_restore"/);
+  assert.doesNotMatch(noPlan, /btn-no-plan-telegram/);
   assert.match(html, /id="btn-no-plan-trial"[^>]*>[\s\S]*?class="mobile-cta-arrow"/);
-  assert.match(source, /btn-no-plan-telegram'\)\?\.addEventListener\('click', startTelegramAuthFlow\)/);
+  assert.match(source, /if \(action === 'trial'\) return openTrialScreen\(\);/);
   const parityCss = read('ui/mobile-parity.css');
-  assert.match(parityCss, /\.no-plan-telegram-recovery:focus-visible/);
   assert.match(parityCss, /\.mobile-primary-cta:disabled\s*\{[^}]*background:\s*linear-gradient\(90deg,\s*#11254e,\s*#14284e\)/);
   assert.match(parityCss, /\.no-plan-trial-dock p\s*\{[^}]*text-align:\s*left/);
   const app = makeHarness();
   assert.equal(app.run('I18N.en.no_plan_pricing_button'), 'See all plans');
 });
 
-test('home Telegram recovery reflects session creation while sign-in starts', async () => {
+test('home no-plan actions route to the trial screen or pricing', () => {
   const app = makeHarness();
-  app.run("state.user={id:'user',email:'user@example.com'}; state.subscription={status:'none'}; window.__TAURI__={core:{invoke:(cmd)=>cmd==='telegram_create_session' ? new Promise(resolve=>{window.resolveTelegramSession=resolve}) : Promise.resolve()}}; showToast=()=>{}; updateNoPlanPresentation(); window.telegramAuthPromise=startTelegramAuthFlow()");
-  assert.equal(app.get('btn-no-plan-telegram').disabled, true);
-  assert.equal(app.get('btn-no-plan-telegram')['aria-busy'], 'true');
-
-  app.run("window.resolveTelegramSession({session_token:'session-token',bot_url:'https://t.me/example_bot'});");
-  await app.run('window.telegramAuthPromise');
-  assert.equal(app.get('btn-no-plan-telegram').disabled, false);
-  assert.equal(app.get('btn-no-plan-telegram')['aria-busy'], 'false');
-  app.run('cancelTelegramPolling()');
+  app.run("state.currentTab='tab-account'; state.subscription={status:'none',trial_available:true}; handleHomeNoPlanAction()");
+  assert.equal(app.run('state.currentTab'), 'tab-trial');
+  app.run("state.currentTab='tab-account'; state.subscription={status:'none',trial_available:false}; handleHomeNoPlanAction()");
+  assert.equal(app.run('state.currentTab'), 'tab-pricing');
 });
 
 test('trial page follows the current Android eligibility and navigation flow', () => {
   const app = makeHarness();
-  const available = app.run("trialPagePresentation({status:'none',trial_available:true},true,false)");
-  assert.equal(available.heading, 'Пробный период');
-  assert.equal(available.description, 'Доступность пробного периода зависит от аккаунта.');
-  assert.equal(available.canActivate, true);
-  assert.equal(available.activateDisabled, true);
-  assert.equal(available.showUsedNote, false);
+  const offer = "{checkout_enabled:true,available:true}";
+  const available = app.run(`trialPagePresentation({status:'none',trial_available:true},false,false,true,${offer})`);
+  assert.equal(available.heading, '7 дней за 10 ₽');
+  assert.match(available.description, /ЮKassa/);
+  assert.equal(available.canPay, true);
+  assert.equal(available.showCheckout, true);
+  assert.equal(available.showPlans, true);
+
+  const blocked = app.run(`trialPagePresentation({status:'none',trial_available:true},false,false,true,{checkout_enabled:false,available:true})`);
+  assert.equal(blocked.canPay, false);
+  assert.equal(blocked.showCheckout, false);
+
+  const checking = app.run("trialPagePresentation({status:'none',trial_available:true},true,false,true,null)");
+  assert.equal(checking.canPay, false);
 
   const used = app.run("trialPagePresentation({status:'none',trial_available:false,trial_unavailable_reason:'trial_already_used'},false,false)");
   assert.equal(used.heading, 'Пробный период использован');
-  assert.equal(used.usedNote, 'Пробный период уже использован.');
-  assert.equal(used.canActivate, false);
+  assert.equal(used.canPay, false);
   assert.equal(used.showPlans, true);
 
   const active = app.run("trialPagePresentation({status:'active',trial_available:true},false,false)");
-  assert.equal(active.canActivate, false);
+  assert.equal(active.heading, 'Подписка активна');
+  assert.equal(active.canPay, false);
   const unknown = app.run("trialPagePresentation({status:'unknown',trial_available:true},false,false)");
-  assert.equal(unknown.canActivate, false);
+  assert.equal(unknown.canPay, false);
 
   app.run("state.currentTab='tab-account'; openTrialScreen()");
   assert.equal(app.run('state.currentTab'), 'tab-trial');
@@ -168,15 +168,19 @@ test('trial page follows the current Android eligibility and navigation flow', (
 
   assert.match(html, /id="tab-trial"/);
   assert.match(source, /btn-account-trial'\)\?\.addEventListener\('click', openTrialScreen\)/);
-  assert.match(html, /id="btn-trial-activate"/);
+  assert.match(html, /id="btn-trial-pay"/);
+  assert.match(html, /id="trial-autorenew-consent"/);
+  assert.match(html, /id="btn-trial-check"/);
   assert.match(html, /id="btn-trial-plans"/);
 });
 
-test('trial activation follows Android directly and confirms success after bounded server refresh', () => {
-  const activation = source.slice(source.indexOf('async function handleActivateTrial('), source.indexOf('async function handlePayYooKassa('));
-  assert.doesNotMatch(activation, /showConfirm\(/);
-  assert.match(activation, /attempt < 2/);
-  assert.match(activation, /openModal\('modal-trial-success'\)/);
+test('paid trial checkout follows Android directly and confirms success after server payment check', () => {
+  const flow = source.slice(source.indexOf('async function handlePayPaidTrial('), source.indexOf('async function handlePayYooKassa('));
+  assert.doesNotMatch(flow, /showConfirm\(/);
+  assert.match(flow, /invoke\('create_paid_trial'/);
+  assert.match(flow, /invoke\('open_external_url'/);
+  assert.match(flow, /invoke\('check_payment', \{ invoiceId: pending\.invoice_id \}\)/);
+  assert.match(flow, /openModal\('modal-trial-success'\)/);
   assert.match(html, /id="modal-trial-success"/);
 });
 
@@ -247,6 +251,7 @@ test('renewal screen exposes only confirmed actions and binds Android actions', 
   assert.equal(unchecked.showCancel, false);
   assert.equal(unchecked.showEnable, false);
   assert.equal(unchecked.showTelegram, false);
+  assert.equal(unchecked.showPricing, false);
 
   const refreshing = app.run('renewalPagePresentation(false,true,null,false)');
   assert.equal(refreshing.statusLine, 'Статус: Проверяем…');
@@ -255,11 +260,13 @@ test('renewal screen exposes only confirmed actions and binds Android actions', 
   const eligible = app.run('renewalPagePresentation(true,false,false,true)');
   assert.equal(eligible.showEnable, true);
   assert.equal(eligible.showTelegram, false);
+  assert.equal(eligible.showPricing, false);
   assert.equal(eligible.showSavedMethodHint, false);
 
   const notEligible = app.run('renewalPagePresentation(true,false,false,false)');
   assert.equal(notEligible.showEnable, false);
-  assert.equal(notEligible.showTelegram, true);
+  assert.equal(notEligible.showTelegram, false);
+  assert.equal(notEligible.showPricing, true);
   assert.equal(notEligible.showSavedMethodHint, true);
 
   const enabled = app.run('renewalPagePresentation(true,false,true,false)');
@@ -267,7 +274,7 @@ test('renewal screen exposes only confirmed actions and binds Android actions', 
   assert.equal(enabled.showEnable, false);
 
   assert.match(source, /btn-renewal-enable'\)\?\.addEventListener\('click', confirmEnableRenewal\)/);
-  assert.match(source, /btn-renewal-telegram'\)\?\.addEventListener\('click', openRenewalTelegram\)/);
+  assert.match(source, /btn-renewal-telegram'\)\?\.addEventListener\('click', \(\) => openPricingScreen\(2\)\)/);
   assert.doesNotMatch(source, /btn-renewal-switch-pricing/);
 });
 
@@ -300,12 +307,36 @@ test('a changed account cannot confirm an old renewal action', async () => {
   assert.equal(app.run('window.calls.length'), 0);
 });
 
-test('trial activation starts from the Android CTA without an extra confirmation prompt', () => {
-  const activation = source.slice(source.indexOf('async function handleActivateTrial('), source.indexOf('async function handlePayYooKassa('));
-  assert.doesNotMatch(activation, /showConfirm\(/);
-  assert.match(activation, /const accountId = String\(state\.user\.id\)/);
-  assert.match(activation, /if \(!sameAccount\(\)\) return;/);
+test('paid trial starts from the Android CTA without an extra confirmation prompt', () => {
+  const flow = source.slice(source.indexOf('async function handlePayPaidTrial('), source.indexOf('async function handlePayYooKassa('));
+  assert.doesNotMatch(flow, /showConfirm\(/);
+  assert.match(flow, /const epoch = state\.sessionEpoch;/);
+  assert.match(flow, /if \(epoch !== state\.sessionEpoch\) return;/);
+  assert.match(flow, /invoke\('create_paid_trial', \{/);
   assert.match(source, /btn-no-plan-trial'\)\?\.addEventListener\('click', handleHomeNoPlanAction\)/);
+});
+
+test('allowlist traffic screen buys a package only with an active plan and confirms fulfilment', async () => {
+  const app = makeHarness();
+  app.run("state.subscription={status:'active',seconds_remaining:86400}; state.whitelistPackages=[{package_gb:10,price_rub:39},{package_gb:20,price_rub:69},{package_gb:50,price_rub:149},{package_gb:100,price_rub:249}]; state.whitelistPurchaseEnabled=true; state.whitelistSelectedGb=20; updateWhitelistScreen()");
+  assert.equal(app.get('btn-whitelist-pay').disabled, false);
+  assert.equal(app.get('btn-whitelist-pay').textContent, 'Оплатить пакет');
+  assert.equal(app.get('whitelist-no-plan').hidden, true);
+  app.run("state.subscription={status:'none'}; updateWhitelistScreen()");
+  assert.equal(app.get('btn-whitelist-pay').textContent, 'Выбрать основную подписку');
+  assert.equal(app.get('whitelist-no-plan').hidden, false);
+
+  app.run("state.subscription={status:'active',seconds_remaining:86400}; state.whitelistOrderId='ord-1'; state.whitelistPaymentStatus='pending'; updateWhitelistScreen()");
+  assert.match(app.get('whitelist-status').textContent, /проверьте статус/);
+  app.run("state.whitelistPaymentStatus='fulfilled'; state.whitelistProfileUrl='https://example.test/profile'; updateWhitelistScreen()");
+  assert.match(app.get('whitelist-status').textContent, /активирован/);
+  assert.equal(app.get('btn-whitelist-open-profile').hidden, false);
+  assert.equal(app.get('btn-whitelist-again').hidden, false);
+  assert.match(html, /id="tab-whitelist"/);
+  assert.match(html, /id="btn-account-open-whitelist"/);
+  assert.match(source, /invoke\('get_whitelist_packages'\)/);
+  assert.match(source, /invoke\('create_whitelist_payment', \{/);
+  assert.match(source, /invoke\('check_whitelist_payment', \{ orderId: state\.whitelistOrderId \}\)/);
 });
 
 test('account deletion confirmation cannot act on a changed account', async () => {
@@ -451,11 +482,11 @@ test('checkout amount is always hydrated from server-confirmed SKU; never invent
   app.run("state.selectedPlanCode='year';state.selectedDevicesCount=2;state.catalogReady=false;updatePricingMatrixUi()");
   assert.equal(app.get('pricing-selected-plan-price').textContent,'Цена не подтверждена');
   assert.equal(app.get('btn-pay-yookassa').disabled,true);
-  app.run("PRICING_MATRIX[2].year={price:885,purchaseEnabled:true,days:450,planCode:'12m_d2'};state.catalogReady=true;updatePricingMatrixUi()");
+  app.run("PRICING_MATRIX[2].year={price:885,purchaseEnabled:true,days:360,planCode:'12m_d2'};state.catalogReady=true;updatePricingMatrixUi()");
   assert.equal(app.get('pricing-selected-plan-price').textContent,'885 ₽');
   assert.equal(app.get('btn-pay-yookassa').textContent,'Оплатить · 885 ₽');
   assert.equal(app.get('btn-pay-yookassa').disabled,false);
-  assert.equal(app.get('pricing-selected-plan-note').textContent,'Доступ на 15 мес. · до 2 устройств');
+  assert.equal(app.get('pricing-selected-plan-note').textContent,'Доступ на 12 мес. · до 2 устройств');
   app.run("PRICING_MATRIX[2].year.purchaseEnabled=false;updatePricingMatrixUi()");
   assert.equal(app.get('btn-pay-yookassa').disabled,true);
   assert.equal(app.get('pricing-selected-plan-price').textContent,'885 ₽');
@@ -473,8 +504,8 @@ test('pricing follows Android default selection, best-value eligibility, and ret
   assert.match(html, /class="tariff-card selected" data-plan="month"[^>]*aria-pressed="true"/);
   assert.match(html, /id="pricing-catalog-status"[^>]*role="status"[^>]*aria-live="polite"/);
   assert.match(html, /id="btn-pricing-retry"/);
-  assert.equal(app.run("androidBestValuePlan({month:{price:300,days:30},quarter:{price:800,days:120},half_year:{price:1600,days:240},year:{price:2700,days:450}})"), 'year');
-  assert.equal(app.run("androidBestValuePlan({month:{price:300,days:30},quarter:{price:800,days:120}})"), null);
+  assert.equal(app.run("androidBestValuePlan({month:{price:300,days:30},quarter:{price:800,days:90},half_year:{price:1600,days:180},year:{price:2700,days:360}})"), 'year');
+  assert.equal(app.run("androidBestValuePlan({month:{price:300,days:30},quarter:{price:800,days:90}})"), null);
   assert.equal(app.run("pricingCatalogPresentation({pricingLoading:true,catalogReady:false,pricingLoadError:''},{})").retry, false);
   assert.equal(app.run("pricingCatalogPresentation({pricingLoading:false,catalogReady:false,pricingLoadError:'load failed'},{}).retry"), true);
   assert.match(source, /state\.pricingLoading \? uiText\('Проверяем цену…'/);

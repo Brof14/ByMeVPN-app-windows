@@ -54,15 +54,14 @@ test('overlapping account refreshes share one native request', () => {
   assert.match(js, /if \(entry\.notify\) showToast\('Данные аккаунта обновлены'\)/);
 });
 
-test('sign-in errors render beside the email field and recovery remains available for sessions', () => {
-  assert.match(js, /function setFieldError\\(errorId, message, inputId = ''\\)/);
-  assert.match(js, /setFieldError\\('login-auth-error', message\\)/);
-  assert.match(js, /setFieldError\\('register-auth-error', message\\)/);
-  assert.match(js, /function validEmailFormat\\(email\\)/);
-  assert.match(js, /recovery\\?\\.classList\\.toggle\\('hidden', !restoreFailed\\)/);
-  assert.doesNotMatch(js, /btn\\.textContent = visible \\? '🙈' : '👁'/);
+test('sign-in errors render beside the email field and the retry panel can appear', () => {
+  assert.ok(js.includes("function setFieldError(errorId, message, inputId = '')"));
+  assert.ok(js.includes("setFieldError('login-auth-error', message)"));
+  assert.ok(js.includes("setFieldError('register-auth-error', message)"));
+  assert.ok(js.includes("function validEmailFormat(email)"));
+  assert.ok(js.includes("recovery?.classList.toggle('hidden', !restoreFailed)"));
 });
-
+ 
 test('Windows email sign-in and registration use passwordless OTP only', () => {
   const service = read('src-tauri/src/service.rs');
   const native = read('src-tauri/src/main.rs');

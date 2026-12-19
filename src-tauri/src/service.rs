@@ -830,68 +830,97 @@ pub async fn telegram_check_session(
 }
 
 #[tauri::command]
-pub async fn auth_login(
+pub async fn auth_request_email_code(
     app: AppHandle,
     email: String,
-    password: String,
-) -> Result<AuthResult, String> {
-    let generation = AUTH_GENERATION.load(Ordering::SeqCst);
+    name: Option<String>,
+) -> Result<(), String> {
+    let normalized_email = email.trim().to_lowercase();
+    if normalized_email.is_empty()
+        || normalized_email.len() > 254
+        || !normalized_email.contains('@')
+        || normalized_email.chars().any(char::is_whitespace)
+    {
+        return Err("Введите корректный email.".into());
+    }
+    let display_name = name
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| {
+            normalized_email
+                .split('@')
+                .next()
+                .unwrap_or("User")
+                .to_string()
+        });
     let id = install_id(&app)?;
     let value = request(
         &app,
         Method::POST,
-        "/auth/login",
-        Some(json!({"email":email.trim(),"password":password,"install_id":id})),
-        false,
-        false,
-    )
-    .await?;
-    store_auth(value, generation).await
-}
-
-#[tauri::command]
-pub async fn auth_request_password_reset(app: AppHandle, email: String) -> Result<(), String> {
-    let email = email.trim();
-    if email.is_empty() || email.len() > 254 || !email.contains('@') {
-        return Err("Введите корректный email.".into());
-    }
-    let value = request(
-        &app,
-        Method::POST,
-        "/auth/password-reset/request",
-        Some(json!({"email": email})),
+        "/auth/email/request-code",
+        Some(json!({
+            "email": normalized_email,
+            "name": display_name,
+            "install_id": id
+        })),
         false,
         false,
     )
     .await?;
     if value.get("status").and_then(Value::as_str) != Some("accepted") {
-        return Err("Сервер не подтвердил запрос восстановления пароля.".into());
+        return Err("Сервер не подтвердил отправку кода.".into());
     }
     Ok(())
 }
 
+fn validate_email_code(code: &str) -> Result<(), String> {
+    if code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()) {
+        Ok(())
+    } else {
+        Err("Введите шестизначный код из письма.".into())
+    }
+}
+
 #[tauri::command]
-pub async fn auth_register(
+pub async fn auth_verify_email_code(
     app: AppHandle,
     email: String,
-    password: String,
-    name: String,
+    code: String,
 ) -> Result<AuthResult, String> {
+    let normalized_email = email.trim();
+    validate_email_code(&code)?;
     let generation = AUTH_GENERATION.load(Ordering::SeqCst);
-    if password.chars().count() < 6 {
-        return Err("Пароль должен содержать не менее 6 символов.".into());
-    }
-    let id = install_id(&app)?;
     let value = request(
         &app,
         Method::POST,
-        "/auth/register",
-        Some(json!({"email":email.trim(),"password":password,"name":name.trim(),"install_id":id})),
+        "/auth/email/verify-code",
+        Some(json!({"email": normalized_email, "code": code})),
         false,
         false,
     )
     .await?;
     store_auth(value, generation).await
+}
+
+#[tauri::command]
+pub async fn auth_resend_email_code(app: AppHandle, email: String) -> Result<(), String> {
+    let normalized_email = email.trim();
+    if normalized_email.is_empty() || normalized_email.len() > 254 {
+        return Err("Введите корректный email.".into());
+    }
+    let value = request(
+        &app,
+        Method::POST,
+        "/auth/email/resend-code",
+        Some(json!({"email": normalized_email})),
+        false,
+        false,
+    )
+    .await?;
+    if value.get("status").and_then(Value::as_str) != Some("accepted") {
+        return Err("Сервер не подтвердил повторную отправку кода.".into());
+    }
+    Ok(())
 }
 
 /// One local shutdown path for manual disconnect, logout and cleanup retries.
@@ -2932,6 +2961,16 @@ fn support_mailto(is_russian: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn email_otp_requires_six_ascii_digits() {
+        assert!(validate_email_code("012345").is_ok());
+        assert!(validate_email_code("000000").is_ok());
+        assert!(validate_email_code("12345").is_err());
+        assert!(validate_email_code("1234567").is_err());
+        assert!(validate_email_code("12a456").is_err());
+        assert!(validate_email_code("１２３４５６").is_err());
+    }
 
     #[test]
     fn renewal_changes_are_accepted_only_with_explicit_server_confirmation() {

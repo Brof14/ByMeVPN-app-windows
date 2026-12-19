@@ -337,7 +337,7 @@ test('Android account places devices, plans, and renewal in the management group
   assert.match(account, /id="btn-account-settings-open"/);
   assert.doesNotMatch(settings, /btn-account-open-pricing|btn-account-open-renewal|account-summary-/);
   assert.match(settings, /class="account-settings-profile-card"[\s\S]*?account-settings-profile-name[\s\S]*?account-settings-profile-email/);
-  assert.match(settings, /id="btn-account-password-reset"/);
+  assert.doesNotMatch(settings, /btn-account-password-reset|password-reset/);
   assert.match(settings, /id="btn-acc-open-support"/);
   assert.match(settings, /id="btn-account-refresh"[\s\S]*?id="btn-acc-logout"[\s\S]*?id="btn-acc-delete"/);
   assert.match(source, /btn-account-open-pricing.*openPricingScreen/);

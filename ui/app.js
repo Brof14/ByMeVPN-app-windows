@@ -310,8 +310,6 @@ const I18N = {
     account_settings_advanced_desc: "Сеть, маршруты и диагностика",
     account_settings_help_desc: "Связаться со службой поддержки",
     account_settings_logout_desc: "Завершить текущий сеанс",
-    account_password_reset: "Сменить пароль",
-    account_password_reset_desc: "Получить ссылку на почту",
     account_settings_delete_desc: "Удалить аккаунт и доступ к VPN",
     language_short_title: "Язык",
     language_dialog_title: "Язык приложения",
@@ -386,9 +384,12 @@ const I18N = {
     terms_and: " и ",
     privacy_link: "Политикой конфиденциальности",
     email_placeholder: "Адрес эл. почты",
-    password_placeholder: "Пароль",
-    new_password_placeholder: "Придумайте пароль",
-    repeat_password_placeholder: "Повторите пароль",
+    send_email_code: "Получить код",
+    email_code_title: "Проверьте почту",
+    email_code_label: "Код из письма",
+    email_code_verify: "Подтвердить email",
+    email_code_resend: "Отправить код повторно",
+    email_code_change: "Изменить email",
     name_placeholder: "Имя пользователя",
     server_search_placeholder: "Поиск сервера или страны...",
     dns_title: 'DNS-провайдер',
@@ -413,13 +414,9 @@ const I18N = {
     auth_telegram_continue: 'Продолжить через Telegram',
     auth_retry_session: 'Повторить проверку аккаунта',
     auth_register_divider: 'ИЛИ ПО ПОЧТЕ',
+    send_email_code: 'Получить код',
     auth_already_registered: 'Уже есть аккаунт?',
-    auth_reset_title: 'Восстановление пароля',
-    auth_reset_success: 'Если аккаунт с этим email существует, мы отправим ссылку для смены пароля.',
-    auth_reset_intro: 'Введите email аккаунта. Ссылка придёт на почту.',
-    auth_reset_send: 'Отправить',
     login_title: 'Вход',
-    reset_password: 'Забыли пароль?',
     login_subtitle: 'Войдите в свой аккаунт ByMeVPN',
     continue_google: 'Продолжить с Google',
     or_email: 'или по почте',
@@ -733,8 +730,6 @@ const I18N = {
     account_settings_advanced_desc: "Network, routing and diagnostics",
     account_settings_help_desc: "Contact support",
     account_settings_logout_desc: "End the current session",
-    account_password_reset: "Change password",
-    account_password_reset_desc: "Receive a reset link by email",
     account_settings_delete_desc: "Delete your account and VPN access",
     language_short_title: "Language",
     language_dialog_title: "App language",
@@ -809,9 +804,12 @@ const I18N = {
     terms_and: " and ",
     privacy_link: "Privacy Policy",
     email_placeholder: "Email address",
-    password_placeholder: "Password",
-    new_password_placeholder: "Create password",
-    repeat_password_placeholder: "Confirm password",
+    send_email_code: "Send sign-in code",
+    email_code_title: "Check your email",
+    email_code_label: "Email verification code",
+    email_code_verify: "Verify email",
+    email_code_resend: "Resend code",
+    email_code_change: "Change email",
     name_placeholder: "Display name",
     server_search_placeholder: "Search servers or countries...",
     dns_title: 'DNS provider',
@@ -836,13 +834,9 @@ const I18N = {
     auth_telegram_continue: 'Continue with Telegram',
     auth_retry_session: 'Retry account verification',
     auth_register_divider: 'OR USE EMAIL',
+    send_email_code: 'Send code',
     auth_already_registered: 'Already have an account?',
-    auth_reset_title: 'Password recovery',
-    auth_reset_success: 'If an account with this email exists, we will send a password reset link.',
-    auth_reset_intro: 'Enter your account email. The link will arrive by email.',
-    auth_reset_send: 'Send',
     login_title: 'Sign In',
-    reset_password: 'Forgot password?',
     login_subtitle: 'Sign in to your ByMeVPN account',
     continue_google: 'Continue with Google',
     or_email: 'or with email',
@@ -1627,32 +1621,10 @@ function setupEventListeners() {
     });
   });
 
-  // Password visibility toggles. Keep the SVG intact and express the state
-  // with aria-pressed so the icon cannot degrade to a platform emoji.
-  document.querySelectorAll('.btn-password-toggle').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      const box = btn.closest('.input-field-box');
-      const input = box?.querySelector('input');
-      if (input) {
-        const visible = input.type === 'password';
-        input.type = visible ? 'text' : 'password';
-        btn.setAttribute('aria-pressed', String(visible));
-        btn.setAttribute('aria-label', visible
-          ? uiText('Скрыть пароль', 'Hide password')
-          : uiText('Показать пароль', 'Show password'));
-        input.focus({ preventScroll: true });
-      }
-    });
-  });
-
   // Clear a field error as soon as the user corrects that field.
   for (const [inputId, errorId] of [
     ['login-email', 'login-email-error'],
-    ['login-password', 'login-password-error'],
-    ['register-email', 'register-email-error'],
-    ['register-password', 'register-password-error'],
-    ['register-password-confirm', 'register-password-confirm-error']
+    ['register-email', 'register-email-error']
   ]) {
     document.getElementById(inputId)?.addEventListener('input', () => {
       setFieldError(errorId, '', inputId);
@@ -1661,8 +1633,18 @@ function setupEventListeners() {
 
   // Forms submission
   document.getElementById('form-login')?.addEventListener('submit', handleLogin);
-  document.getElementById('btn-reset-password')?.addEventListener('click', handlePasswordReset);
   document.getElementById('form-register')?.addEventListener('submit', handleRegister);
+  document.getElementById('btn-email-code-verify')?.addEventListener('click', handleEmailVerification);
+  document.getElementById('btn-email-code-resend')?.addEventListener('click', handleEmailCodeResend);
+  document.getElementById('btn-email-code-change')?.addEventListener('click', returnToEmailForm);
+  document.getElementById('email-verification-code')?.addEventListener('input', event => {
+    event.target.value = String(event.target.value || '').replace(/[^0-9]/g, '').slice(0, 6);
+    const error = document.getElementById('email-code-error');
+    if (error) {
+      error.textContent = '';
+      error.classList.add('hidden');
+    }
+  });
   document.getElementById('btn-retry-session')?.addEventListener('click', async () => {
     document.getElementById('btn-retry-session')?.classList.add('hidden');
     await loadInitialData();
@@ -1713,7 +1695,6 @@ function setupEventListeners() {
     await refreshAccountSnapshot(true);
     await loadAvailableServers();
   });
-  document.getElementById('btn-account-password-reset')?.addEventListener('click', handleAccountPasswordReset);
   document.getElementById('btn-account-copy-id')?.addEventListener('click', handleCopyAccountId);
   document.getElementById('btn-account-settings-open')?.addEventListener('click', () => openModal('modal-account-settings'));
   document.getElementById('btn-language-dialog')?.addEventListener('click', () => openModal('modal-language'));
@@ -1999,20 +1980,26 @@ function setupEventListeners() {
 // Authentication Handlers
 function setAuthPending(pending) {
   state.authBusy = pending;
-  for (const id of ['btn-submit-login', 'btn-submit-register', 'btn-tg-login-modal', 'btn-tg-register-modal', 'btn-google-login', 'btn-google-register', 'btn-reset-password']) {
-    const el = document.getElementById(id);
-    if (el) {
-      el.disabled = pending;
-      el.setAttribute('aria-busy', String(pending));
+  for (const id of [
+    'btn-submit-login', 'btn-submit-register',
+    'btn-tg-login-modal', 'btn-tg-register-modal',
+    'btn-google-login', 'btn-google-register',
+    'btn-email-code-verify', 'btn-email-code-resend',
+    'btn-email-code-change', 'email-verification-code'
+  ]) {
+    const element = document.getElementById(id);
+    if (element) {
+      element.disabled = pending;
+      element.setAttribute('aria-busy', String(pending));
     }
   }
 }
 
 function setFieldError(errorId, message, inputId = '') {
-  const el = document.getElementById(errorId);
-  if (el) {
-    el.textContent = message || '';
-    el.classList.toggle('hidden', !message);
+  const element = document.getElementById(errorId);
+  if (element) {
+    element.textContent = message || '';
+    element.classList.toggle('hidden', !message);
   }
   const input = inputId ? document.getElementById(inputId) : null;
   if (input) input.setAttribute('aria-invalid', message ? 'true' : 'false');
@@ -2020,9 +2007,7 @@ function setFieldError(errorId, message, inputId = '') {
 
 function clearAuthErrors(mode = 'login') {
   const prefix = mode === 'register' ? 'register' : 'login';
-  for (const field of ['email', 'password', 'password-confirm']) {
-    setFieldError(`${prefix}-${field}-error`, '', `${prefix}-${field}`);
-  }
+  setFieldError(`${prefix}-email-error`, '', `${prefix}-email`);
   setFieldError(`${prefix}-auth-error`, '');
 }
 
@@ -2030,42 +2015,171 @@ function validEmailFormat(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ''));
 }
 
-async function handlePasswordReset() {
+let pendingEmailAuth = '';
+let pendingEmailAuthMode = 'login';
+
+function showEmailCodePanel(email, mode) {
+  pendingEmailAuth = String(email || '').trim().toLowerCase();
+  pendingEmailAuthMode = mode === 'register' ? 'register' : 'login';
+  document.getElementById('auth-box-login')?.classList.add('hidden');
+  document.getElementById('auth-box-register')?.classList.add('hidden');
+
+  const panel = document.getElementById('email-code-panel');
+  const input = document.getElementById('email-verification-code');
+  const description = document.getElementById('email-code-description');
+  const error = document.getElementById('email-code-error');
+  if (input) {
+    input.value = '';
+    input.disabled = false;
+  }
+  if (description) {
+    description.textContent = uiText(
+      `Введите шестизначный код из письма, отправленного на ${pendingEmailAuth}. Код действует 10 минут.`,
+      `Enter the six-digit code sent to ${pendingEmailAuth}. It is valid for 10 minutes.`
+    );
+  }
+  if (error) {
+    error.textContent = '';
+    error.classList.add('hidden');
+  }
+  panel?.classList.remove('hidden');
+  input?.focus();
+}
+
+function returnToEmailForm() {
+  const mode = pendingEmailAuthMode;
+  pendingEmailAuth = '';
+  const input = document.getElementById('email-verification-code');
+  const error = document.getElementById('email-code-error');
+  if (input) input.value = '';
+  if (error) {
+    error.textContent = '';
+    error.classList.add('hidden');
+  }
+  document.getElementById('email-code-panel')?.classList.add('hidden');
+  showAuthScreen(mode);
+  const emailInput = document.getElementById(mode === 'register' ? 'register-email' : 'login-email');
+  if (emailInput) emailInput.value = '';
+  emailInput?.focus();
+}
+
+async function requestEmailCode(mode, event) {
+  event?.preventDefault();
   if (state.authBusy) return;
-  const input = document.getElementById('login-email');
-  const email = input?.value?.trim();
-  if (!email || !input.checkValidity()) {
-    showToast(uiText('Введите корректный email.', 'Enter a valid email address.'), true);
-    input?.focus();
+  const normalizedMode = mode === 'register' ? 'register' : 'login';
+  clearAuthErrors(normalizedMode);
+  const inputId = normalizedMode === 'register' ? 'register-email' : 'login-email';
+  const email = document.getElementById(inputId)?.value?.trim().toLowerCase();
+  const errorId = normalizedMode === 'register' ? 'register-email-error' : 'login-email-error';
+  if (!validEmailFormat(email)) {
+    setFieldError(
+      errorId,
+      uiText('Введите корректный email.', 'Enter a valid email address.'),
+      inputId
+    );
+    document.getElementById(inputId)?.focus();
     return;
   }
+
   setAuthPending(true);
   try {
-    await invoke('auth_request_password_reset', { email });
-    showToast(uiText('Если аккаунт существует, письмо для восстановления отправлено.', 'If an account exists, a recovery email has been sent.'));
-  } catch (err) {
-    showToast(typeof err === 'string' ? err : err?.message || uiText('Не удалось запросить восстановление.', 'Could not request password recovery.'), true);
+    await invoke('auth_request_email_code', { email });
+    showEmailCodePanel(email, normalizedMode);
+    showToast(uiText(
+      'Код входа отправлен на почту. Он действует 10 минут.',
+      'A sign-in code was sent to your email. It is valid for 10 minutes.'
+    ));
+  } catch (error) {
+    const message = typeof error === 'string'
+      ? error
+      : error?.message || uiText('Не удалось отправить код. Попробуйте позже.', 'Could not send the code. Try again later.');
+    setFieldError(normalizedMode === 'register' ? 'register-auth-error' : 'login-auth-error', message);
+    showToast(message, true);
   } finally {
     setAuthPending(false);
   }
 }
 
-async function handleAccountPasswordReset() {
-  const user = state.user;
-  const email = typeof user?.email === 'string' ? user.email.trim() : '';
-  if (state.accountPasswordResetBusy || user?.is_google === true || !email.includes('@') || email === 'user@bymevpn.app') return;
-  const epoch = state.sessionEpoch;
-  state.accountPasswordResetBusy = true;
-  const button = document.getElementById('btn-account-password-reset');
-  if (button) button.disabled = true;
+async function handleLogin(event) {
+  await requestEmailCode('login', event);
+}
+
+async function handleRegister(event) {
+  await requestEmailCode('register', event);
+}
+
+async function handleEmailVerification() {
+  if (state.authBusy) return;
+  const email = pendingEmailAuth;
+  const input = document.getElementById('email-verification-code');
+  const code = String(input?.value || '').trim();
+  const error = document.getElementById('email-code-error');
+  if (!email) {
+    if (error) {
+      error.textContent = uiText('Сначала введите email.', 'Enter your email first.');
+      error.classList.remove('hidden');
+    }
+    return;
+  }
+  if (!/^[0-9]{6}$/.test(code)) {
+    if (error) {
+      error.textContent = uiText('Введите шестизначный код из письма.', 'Enter the six-digit code from your email.');
+      error.classList.remove('hidden');
+    }
+    input?.focus();
+    return;
+  }
+  if (error) {
+    error.textContent = '';
+    error.classList.add('hidden');
+  }
+  setAuthPending(true);
   try {
-    await invoke('auth_request_password_reset', { email });
-    if (epoch === state.sessionEpoch) showToast(uiText('Если пароль доступен для этого аккаунта, ссылка придёт на почту.', 'If password reset is available, a link will be sent to your email.'));
-  } catch (_) {
-    if (epoch === state.sessionEpoch) showToast(uiText('Не удалось запросить восстановление. Повторите позже.', 'Could not request password recovery. Try again later.'), true);
+    const result = await invoke('auth_verify_email_code', { email, code });
+    if (!result?.user?.id) {
+      throw new Error(uiText('Сервер не подтвердил вход.', 'The server did not confirm sign-in.'));
+    }
+    pendingEmailAuth = '';
+    state.sessionEpoch += 1;
+    state.user = result.user;
+    setSubscription(result.subscription);
+    showAppShell();
+    showToast(uiText('Вход выполнен.', 'Signed in successfully.'));
+  } catch (errorResult) {
+    const message = typeof errorResult === 'string'
+      ? errorResult
+      : errorResult?.message || uiText('Код недействителен или истёк.', 'The code is invalid or expired.');
+    if (error) {
+      error.textContent = message;
+      error.classList.remove('hidden');
+    }
+    input?.focus();
   } finally {
-    state.accountPasswordResetBusy = false;
-    if (button) button.disabled = false;
+    setAuthPending(false);
+  }
+}
+
+async function handleEmailCodeResend() {
+  if (state.authBusy || !pendingEmailAuth) return;
+  const error = document.getElementById('email-code-error');
+  if (error) {
+    error.textContent = '';
+    error.classList.add('hidden');
+  }
+  setAuthPending(true);
+  try {
+    await invoke('auth_resend_email_code', { email: pendingEmailAuth });
+    showToast(uiText('Если адрес доступен, новый код отправлен.', 'A new code has been sent if the address is eligible.'));
+  } catch (errorResult) {
+    const message = typeof errorResult === 'string'
+      ? errorResult
+      : errorResult?.message || uiText('Не удалось отправить код. Попробуйте позже.', 'Could not resend the code. Try again later.');
+    if (error) {
+      error.textContent = message;
+      error.classList.remove('hidden');
+    }
+  } finally {
+    setAuthPending(false);
   }
 }
 
@@ -2088,102 +2202,6 @@ async function handleCopyAccountId() {
       button.disabled = !String(state.user?.id ?? '').trim();
       button.setAttribute('aria-busy', 'false');
     }
-  }
-}
-
-async function handleLogin(e) {
-  e.preventDefault();
-  if (state.authBusy) return;
-  clearAuthErrors('login');
-  const email = document.getElementById('login-email')?.value?.trim();
-  const password = document.getElementById('login-password')?.value;
-  if (!email) {
-    setFieldError('login-email-error', uiText('Введите email.', 'Enter your email.'), 'login-email');
-    document.getElementById('login-email')?.focus();
-    return;
-  }
-  if (!validEmailFormat(email)) {
-    setFieldError('login-email-error', uiText('Введите корректный email.', 'Enter a valid email address.'), 'login-email');
-    document.getElementById('login-email')?.focus();
-    return;
-  }
-  if (!password) {
-    setFieldError('login-password-error', uiText('Введите пароль.', 'Enter your password.'), 'login-password');
-    document.getElementById('login-password')?.focus();
-    return;
-  }
-  setAuthPending(true);
-  try {
-    const res = await invoke('auth_login', { email, password });
-    if (!res?.user?.id) throw new Error(uiText('Сервер не подтвердил вход в аккаунт', 'The server did not confirm the sign-in.'));
-    state.sessionEpoch += 1;
-    state.user = res.user;
-    setSubscription(res.subscription);
-    showAppShell();
-    showToast(uiText('Вход выполнен', 'Signed in successfully.'));
-    const passwordInput = document.getElementById('login-password');
-    if (passwordInput) passwordInput.value = '';
-  } catch (err) {
-    const message = typeof err === 'string' ? err : err?.message || uiText('Не удалось войти', 'Sign-in failed.');
-    setFieldError('login-auth-error', message);
-    showToast(message, true);
-  } finally {
-    setAuthPending(false);
-  }
-}
-
-async function handleRegister(e) {
-  e.preventDefault();
-  if (state.authBusy) return;
-  clearAuthErrors('register');
-  const name = document.getElementById('register-name')?.value?.trim() || uiText('Пользователь', 'User');
-  const email = document.getElementById('register-email')?.value?.trim();
-  const password = document.getElementById('register-password')?.value;
-  const confirm = document.getElementById('register-password-confirm')?.value;
-  if (!email) {
-    setFieldError('register-email-error', uiText('Введите email.', 'Enter your email.'), 'register-email');
-    document.getElementById('register-email')?.focus();
-    return;
-  }
-  if (!validEmailFormat(email)) {
-    setFieldError('register-email-error', uiText('Введите корректный email.', 'Enter a valid email address.'), 'register-email');
-    document.getElementById('register-email')?.focus();
-    return;
-  }
-  if (!password) {
-    setFieldError('register-password-error', uiText('Введите пароль.', 'Enter a password.'), 'register-password');
-    document.getElementById('register-password')?.focus();
-    return;
-  }
-  if (password.length < 6) {
-    setFieldError('register-password-error', uiText('Минимальная длина пароля — 6 символов', 'Use a password of at least 6 characters.'), 'register-password');
-    document.getElementById('register-password')?.focus();
-    return;
-  }
-  if (password !== confirm) {
-    setFieldError('register-password-confirm-error', uiText('Пароли не совпадают', 'Passwords do not match.'), 'register-password-confirm');
-    document.getElementById('register-password-confirm')?.focus();
-    return;
-  }
-  setAuthPending(true);
-  try {
-    const res = await invoke('auth_register', { email, password, name });
-    if (!res?.user?.id) throw new Error(uiText('Сервер не подтвердил регистрацию', 'The server did not confirm the registration.'));
-    state.sessionEpoch += 1;
-    state.user = res.user;
-    setSubscription(res.subscription);
-    showAppShell();
-    showToast(uiText('Аккаунт создан', 'Account created.'));
-    const passwordInput = document.getElementById('register-password');
-    const confirmInput = document.getElementById('register-password-confirm');
-    if (passwordInput) passwordInput.value = '';
-    if (confirmInput) confirmInput.value = '';
-  } catch (err) {
-    const message = typeof err === 'string' ? err : err?.message || uiText('Не удалось зарегистрироваться', 'Could not create your account.');
-    setFieldError('register-auth-error', message);
-    showToast(message, true);
-  } finally {
-    setAuthPending(false);
   }
 }
 
@@ -2945,13 +2963,12 @@ const TOAST_EN = Object.freeze({
   "ID аккаунта скопирован": "Account ID copied.",
   "Не удалось скопировать ID": "Could not copy the account ID.",
   "Копирование недоступно на этом устройстве": "Copy is unavailable on this device.",
-  "Введите email и пароль": "Enter your email and password.",
   "Вход выполнен": "Signed in successfully.",
+  "Код входа отправлен на почту. Он действует 10 минут.": "A sign-in code was sent to your email. It is valid for 10 minutes.",
   "Не удалось войти": "Sign-in failed.",
   "Заполните обязательные поля": "Complete the required fields.",
-  "Минимальная длина пароля — 6 символов": "Use a password of at least 6 characters.",
-  "Пароли не совпадают": "Passwords do not match.",
   "Аккаунт создан": "Account created.",
+  "Введите шестизначный код из письма.": "Enter the six-digit code from your email.",
   "Не удалось зарегистрироваться": "Could not create your account.",
   "Вход через Google отменён.": "Google sign-in canceled.",
   "Вход через Telegram подтверждён": "Telegram sign-in confirmed.",
@@ -3431,9 +3448,6 @@ function updateUserUi() {
   if (profileEmail) profileEmail.textContent = state.user.email || 'ByMeVPN';
   const copyId = document.getElementById('btn-account-copy-id');
   if (copyId) copyId.disabled = !String(state.user.id ?? '').trim();
-  const reset = document.getElementById('btn-account-password-reset');
-  const email = typeof state.user.email === 'string' ? state.user.email.trim() : '';
-  reset?.classList?.toggle('hidden', state.user.is_google === true || !email.includes('@') || email === 'user@bymevpn.app');
 }
 
 function renewalStatusPresentation(value) {
@@ -5299,13 +5313,6 @@ function applyLanguage(lang) {
       el.title = value;
       el.setAttribute('aria-label', value);
     }
-  });
-
-  document.querySelectorAll('.btn-password-toggle').forEach(btn => {
-    const visible = btn.closest('.input-field-box')?.querySelector('input')?.type === 'text';
-    btn.setAttribute('aria-label', visible
-      ? uiText('Скрыть пароль', 'Hide password')
-      : uiText('Показать пароль', 'Show password'));
   });
 
   // Recompute dynamic server/account/status labels as well as static titles.

@@ -40,7 +40,7 @@ test('unknown auto-renewal is neutral and does not imply disabled payments', () 
 test('account settings remain functionally complete and accessible', () => {
   const section = html.split('id="modal-account-settings"')[1]?.split('id="modal-language"')[0] || '';
   for (const id of ['btn-account-refresh','btn-account-copy-id','btn-acc-open-support',
-    'btn-acc-logout','btn-acc-delete','btn-account-password-reset']) {
+    'btn-acc-logout','btn-acc-delete']) {
     assert.match(section, new RegExp('id="' + id + '"'));
   }
   const accountScreen = html.split('id="tab-account"')[1]?.split('id="tab-settings"')[0] || '';
@@ -48,6 +48,7 @@ test('account settings remain functionally complete and accessible', () => {
     'btn-account-open-renewal','btn-account-settings-open']) {
     assert.match(accountScreen, new RegExp('id="' + id + '"'));
   }
+  assert.doesNotMatch(section, /btn-account-password-reset|password-reset/);
   assert.match(section, /data-i18n="account_id_label"[\s\S]*?id="btn-account-copy-id"[^>]*data-i18n="account_copy_id"/);
   assert.match(app, /btn-account-copy-id'\)\?\.addEventListener\('click', handleCopyAccountId\)/);
   assert.match(desktop, /\.account-settings-section/);

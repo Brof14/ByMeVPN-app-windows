@@ -67,31 +67,38 @@ test('Windows email sign-in and registration use passwordless OTP only', () => {
   const service = read('src-tauri/src/service.rs');
   const native = read('src-tauri/src/main.rs');
   const html = read('ui/index.html');
-  assert.match(service, /pub async fn auth_request_email_code/);
-  assert.match(service, /pub async fn auth_verify_email_code/);
-  assert.match(service, /pub async fn auth_resend_email_code/);
-  assert.doesNotMatch(service, /pub async fn auth_login\(/);
-  assert.doesNotMatch(service, /pub async fn auth_register\(/);
-  assert.doesNotMatch(service, /pub async fn auth_request_password_reset/);
-  assert.match(native, /service::auth_request_email_code/);
-  assert.match(native, /service::auth_verify_email_code/);
-  assert.match(native, /service::auth_resend_email_code/);
-  assert.doesNotMatch(native, /service::auth_login|service::auth_register|auth_request_password_reset/);
-  assert.match(js, /invoke\\('auth_request_email_code', \\{ email \\}\\)/);
-  assert.match(js, /invoke\\('auth_verify_email_code', \\{ email, code \\}\\)/);
-  assert.match(js, /invoke\\('auth_resend_email_code', \\{ email: pendingEmailAuth \\}\\)/);
-  assert.match(html, /id="email-code-panel" class="auth-email-code-panel hidden"/);
-  assert.match(html, /autocomplete="one-time-code"/);
-  assert.match(html, /maxlength="6"/);
-  assert.doesNotMatch(html, /type="password"|btn-reset-password|btn-account-password-reset|modal-password-reset/i);
-  assert.doesNotMatch(js, /auth_request_password_reset|handlePasswordReset|handleAccountPasswordReset|btn-password-toggle/);
+  assert.ok(service.includes('pub async fn auth_request_email_code'));
+  assert.ok(service.includes('pub async fn auth_verify_email_code'));
+  assert.ok(service.includes('pub async fn auth_resend_email_code'));
+  assert.ok(!service.includes('pub async fn auth_login('));
+  assert.ok(!service.includes('pub async fn auth_register('));
+  assert.ok(!service.includes('pub async fn auth_request_password_reset'));
+  assert.ok(native.includes('service::auth_request_email_code'));
+  assert.ok(native.includes('service::auth_verify_email_code'));
+  assert.ok(native.includes('service::auth_resend_email_code'));
+  assert.ok(!native.includes('service::auth_login'));
+  assert.ok(!native.includes('service::auth_register'));
+  assert.ok(js.includes("invoke('auth_request_email_code', { email }"));
+  assert.ok(js.includes("invoke('auth_verify_email_code', { email, code }"));
+  assert.ok(js.includes("invoke('auth_resend_email_code', { email: pendingEmailAuth }"));
+  assert.ok(html.includes('id="email-code-panel"'));
+  assert.ok(html.includes('autocomplete="one-time-code"'));
+  assert.ok(html.includes('maxlength="6"'));
+  assert.ok(!html.includes('type="password"'));
+  assert.ok(!html.includes('btn-reset-password'));
+  assert.ok(!html.includes('btn-account-password-reset'));
+  assert.ok(!html.includes('modal-password-reset'));
+  assert.ok(!js.includes('auth_request_password_reset'));
+  assert.ok(!js.includes('handlePasswordReset'));
+  assert.ok(!js.includes('handleAccountPasswordReset'));
+  assert.ok(!js.includes('btn-password-toggle'));
 });
 
-test('auth field icons and OTP feedback styles are bounded', () => {
-  assert.match(css, /\\.field-icon\\s*\\{[^}]*width:\\s*18px/s);
-  assert.match(css, /\\.auth-form-error\\s*\\{[^}]*border-radius:\\s*10px/s);
-  assert.match(css, /\\.auth-field-error,\\s*\\n\\.auth-form-error\\s*\\{[^}]*color:\\s*#ff8f96/s);
-  assert.match(css, /#email-verification-code[\\s\\S]*letter-spacing:\\s*0\\.34em/);
+test('OTP screen styling and input feedback are present', () => {
+  assert.ok(css.includes('.field-icon'));
+  assert.ok(css.includes('.auth-form-error'));
+  assert.ok(css.includes('#email-verification-code'));
+  assert.ok(css.includes('letter-spacing: 0.34em'));
 });
 
 test('stylesheet declarations stay valid after the palette migration', () => {

@@ -4316,7 +4316,8 @@ const MOBILE_PROFILE = 'mobile';
 const COUNTRY_PROFILES = [
   { code: 'DE', name: 'Германия', name_en: 'Germany' },
   { code: 'PL', name: 'Польша', name_en: 'Poland' },
-  { code: 'ES', name: 'Испания', name_en: 'Spain' }
+  { code: 'ES', name: 'Испания', name_en: 'Spain' },
+  { code: 'SE', name: 'Швеция', name_en: 'Sweden' }
 ];
 
 function isMobileNode(server) {
@@ -5171,8 +5172,7 @@ function initWinterExperience() {
   pause();
   updateWinterClock();
   if (!winterCountdownTimer) winterCountdownTimer = setInterval(updateWinterClock, 1000);
-  updateWinterFlybyCaption();
-  if (!winterFlybyTimer) winterFlybyTimer = setInterval(updateWinterFlybyCaption, 12000);
+
 }
 
 function winterCalendar(now) {

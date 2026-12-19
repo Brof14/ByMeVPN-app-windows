@@ -54,46 +54,44 @@ test('overlapping account refreshes share one native request', () => {
   assert.match(js, /if \(entry\.notify\) showToast\('Данные аккаунта обновлены'\)/);
 });
 
-test('sign-in errors render beside the field and the retry panel can appear', () => {
-  assert.match(js, /function setFieldError\(errorId, message, inputId = ''\)/);
-  assert.match(js, /setFieldError\('login-auth-error', message\)/);
-  assert.match(js, /setFieldError\('register-auth-error', message\)/);
-  assert.match(js, /setFieldError\('register-password-confirm-error'/);
-  assert.match(js, /function validEmailFormat\(email\)/);
-  assert.match(js, /recovery\?\.classList\.toggle\('hidden', !restoreFailed\)/);
-  assert.doesNotMatch(js, /btn\.textContent = visible \? '🙈' : '👁'/);
+test('sign-in errors render beside the email field and recovery remains available for sessions', () => {
+  assert.match(js, /function setFieldError\\(errorId, message, inputId = ''\\)/);
+  assert.match(js, /setFieldError\\('login-auth-error', message\\)/);
+  assert.match(js, /setFieldError\\('register-auth-error', message\\)/);
+  assert.match(js, /function validEmailFormat\\(email\\)/);
+  assert.match(js, /recovery\\?\\.classList\\.toggle\\('hidden', !restoreFailed\\)/);
+  assert.doesNotMatch(js, /btn\\.textContent = visible \\? '🙈' : '👁'/);
 });
 
-test('Windows email signup requires explicit OTP verification before completing auth', () => {
+test('Windows email sign-in and registration use passwordless OTP only', () => {
   const service = read('src-tauri/src/service.rs');
+  const native = read('src-tauri/src/main.rs');
   const html = read('ui/index.html');
-  assert.match(service, /"supports_email_code": true/);
-  assert.match(service, /verification_required/);
+  assert.match(service, /pub async fn auth_request_email_code/);
   assert.match(service, /pub async fn auth_verify_email_code/);
   assert.match(service, /pub async fn auth_resend_email_code/);
-  assert.match(service, /store_auth\(value, generation\)\.await/);
-  assert.match(js, /res\?\.verification_required === true/);
-  assert.match(js, /invoke\('auth_verify_email_code', \{ email, code \}\)/);
-  assert.match(js, /invoke\('auth_resend_email_code', \{ email: pendingRegistrationEmail \}\)/);
+  assert.doesNotMatch(service, /pub async fn auth_login\\(/);
+  assert.doesNotMatch(service, /pub async fn auth_register\\(/);
+  assert.doesNotMatch(service, /pub async fn auth_request_password_reset/);
+  assert.match(native, /service::auth_request_email_code/);
+  assert.match(native, /service::auth_verify_email_code/);
+  assert.match(native, /service::auth_resend_email_code/);
+  assert.doesNotMatch(native, /service::auth_login|service::auth_register|auth_request_password_reset/);
+  assert.match(js, /invoke\\('auth_request_email_code', \\{ email \\}\\)/);
+  assert.match(js, /invoke\\('auth_verify_email_code', \\{ email, code \\}\\)/);
+  assert.match(js, /invoke\\('auth_resend_email_code', \\{ email: pendingEmailAuth \\}\\)/);
   assert.match(html, /id="email-code-panel" class="auth-email-code-panel hidden"/);
   assert.match(html, /autocomplete="one-time-code"/);
   assert.match(html, /maxlength="6"/);
+  assert.doesNotMatch(html, /type="password"|btn-reset-password|btn-account-password-reset|modal-password-reset/i);
+  assert.doesNotMatch(js, /auth_request_password_reset|handlePasswordReset|handleAccountPasswordReset|btn-password-toggle/);
 });
 
-test('Windows registration password policy matches the server range', () => {
-  const service = read('src-tauri/src/service.rs');
-  const html = read('ui/index.html');
-  assert.match(service, /\!\(10\.\.\=128\)\.contains\(&password_length\)/);
-  assert.match(js, /passwordLength < 10 \|\| passwordLength > 128/);
-  assert.match(html, /Пароль \(от 10 символов\)/);
-});
-
-test('auth field icons are bounded and feedback styles exist', () => {
-  assert.match(css, /\.field-icon\s*\{[^}]*width:\s*18px/s);
-  assert.match(css, /\.btn-password-toggle svg\s*\{[^}]*width:\s*18px/s);
-  assert.match(css, /\.btn-password-toggle\[aria-pressed="true"\] \.auth-eye-slash\s*\{\s*display:\s*inline/s);
-  assert.match(css, /\.auth-form-error\s*\{[^}]*border-radius:\s*10px/s);
-  assert.match(css, /\.auth-field-error,\s*\n\.auth-form-error\s*\{[^}]*color:\s*#ff8f96/s);
+test('auth field icons and OTP feedback styles are bounded', () => {
+  assert.match(css, /\\.field-icon\\s*\\{[^}]*width:\\s*18px/s);
+  assert.match(css, /\\.auth-form-error\\s*\\{[^}]*border-radius:\\s*10px/s);
+  assert.match(css, /\\.auth-field-error,\\s*\\n\\.auth-form-error\\s*\\{[^}]*color:\\s*#ff8f96/s);
+  assert.match(css, /#email-verification-code[\\s\\S]*letter-spacing:\\s*0\\.34em/);
 });
 
 test('stylesheet declarations stay valid after the palette migration', () => {

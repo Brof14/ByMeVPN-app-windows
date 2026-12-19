@@ -846,7 +846,13 @@ pub async fn auth_request_email_code(
     let display_name = name
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| normalized_email.split('@').next().unwrap_or("User").to_string());
+        .unwrap_or_else(|| {
+            normalized_email
+                .split('@')
+                .next()
+                .unwrap_or("User")
+                .to_string()
+        });
     let id = install_id(&app)?;
     let value = request(
         &app,

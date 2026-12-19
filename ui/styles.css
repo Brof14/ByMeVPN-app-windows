@@ -4023,3 +4023,14 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   background: linear-gradient(135deg, #ff5a5a, #c62828);
   clip-path: polygon(15% 100%, 50% 0, 85% 100%);
 }
+.neon-green .new-year-hat::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff;
+}

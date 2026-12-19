@@ -7,8 +7,8 @@ const win = JSON.parse(read('src-tauri/tauri.conf.json')).app.windows[0];
 const source = read('src-tauri/src/window_layout.rs');
 
 test('desktop launches wide and remains resizable', () => {
-  assert.equal(win.width, 720);
-  assert.equal(win.height, 540);
+  assert.equal(win.width, 960);
+  assert.equal(win.height, 640);
   assert.ok(win.width > win.height);
   assert.ok(win.minWidth <= win.width);
   assert.ok(win.minHeight <= win.height);

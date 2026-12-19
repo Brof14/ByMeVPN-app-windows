@@ -12,8 +12,8 @@
       {
         "label": "main",
         "title": "ByMeVPN",
-        "width": 720,
-        "height": 540,
+        "width": 960,
+        "height": 640,
         "minWidth": 600,
         "minHeight": 420,
         "decorations": false,

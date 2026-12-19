@@ -5156,14 +5156,14 @@ function initWinterExperience() {
   const snow = document.getElementById('winter-snow');
   if (snow && !snow.childElementCount) {
     const crystals = ['❄', '✻', '❅', '❆', '❄', '•', '❄', '✻'];
-    for (let i = 0; i < 90; i += 1) {
+    for (let i = 0; i < 45; i += 1) {
       const flake = document.createElement('span');
       flake.className = 'winter-snowflake' + (i % 4 === 0 ? ' crystal' : '');
       flake.textContent = crystals[i % crystals.length];
-      const size = 4 + (i * 11) % 13;
+      const size = 3 + (i * 7) % 8;
       flake.style.left = `${(i * 37 + 13) % 100}%`;
       flake.style.fontSize = `${size}px`;
-      flake.style.opacity = String(0.25 + ((i * 17) % 55) / 100);
+      flake.style.opacity = String(0.18 + ((i * 11) % 40) / 100);
       flake.style.animationDuration = `${10 + (i * 7) % 18}s, ${7 + (i * 5) % 12}s`;
       flake.style.animationDelay = `${-((i * 19) % 28)}s, ${-((i * 13) % 14)}s`;
       flake.style.setProperty('--drift', `${-36 + (i * 23) % 72}px`);

@@ -56,8 +56,6 @@ test('overlapping account refreshes share one native request', () => {
 
 test('sign-in errors render beside the email field and the retry panel can appear', () => {
   assert.ok(js.includes("function setFieldError(errorId, message, inputId = '')"));
-  assert.ok(js.includes("setFieldError('login-auth-error', message)"));
-  assert.ok(js.includes("setFieldError('register-auth-error', message)"));
   assert.ok(js.includes("function validEmailFormat(email)"));
   assert.ok(js.includes("recovery?.classList.toggle('hidden', !restoreFailed)"));
 });

@@ -159,9 +159,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             api_transport::api_transport_encrypted,
-            service::auth_login,
-            service::auth_request_password_reset,
-            service::auth_register,
+            service::auth_request_email_code,
             service::auth_verify_email_code,
             service::auth_resend_email_code,
             service::auth_google,

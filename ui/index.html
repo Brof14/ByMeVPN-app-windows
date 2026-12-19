@@ -88,7 +88,6 @@
         </div>
 
         <div class="auth-card-side">
-          <!-- LOGIN FORM -->
           <div id="auth-box-login" class="auth-card">
             <button type="button" id="btn-google-login" class="btn-google">
               <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -98,32 +97,7 @@
                 <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z"/>
               </svg>
               <span data-i18n="continue_google">Продолжить с Google</span>
-              <span class="btn-arrow">›</span>
             </button>
-
-            <div class="auth-divider">
-              <span data-i18n="or_email">или по почте</span>
-            </div>
-
-            <form id="form-login" class="auth-form-fields" novalidate>
-              <div class="input-field-box">
-                <svg class="field-icon" aria-hidden="true"><use href="#auth-mail-icon"/></svg>
-                <input type="email" id="login-email" data-i18n-placeholder="email_placeholder" placeholder="Адрес эл. почты" required autocomplete="email" aria-describedby="login-email-error" />
-              </div>
-              <p id="login-email-error" class="auth-field-error hidden" role="status"></p>
-              <div class="input-field-box">
-                <svg class="field-icon" aria-hidden="true"><use href="#auth-lock-icon"/></svg>
-                <input type="password" id="login-password" data-i18n-placeholder="password_placeholder" placeholder="Пароль" required autocomplete="current-password" aria-describedby="login-password-error" />
-                <button type="button" class="btn-password-toggle" aria-label="Показать пароль" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#auth-eye-icon"/><path class="auth-eye-slash" d="m4 4 16 16"/></svg></button>
-              </div>
-              <p id="login-password-error" class="auth-field-error hidden" role="status"></p>
-              <button type="button" id="btn-reset-password" class="neon-link auth-reset" data-i18n="reset_password">Забыли пароль?</button>
-              <p id="login-auth-error" class="auth-form-error hidden" role="alert"></p>
-              <button type="submit" id="btn-submit-login" class="btn-primary auth-submit-btn">
-                <span data-i18n="sign_in">Войти</span>
-                <span class="btn-arrow">›</span>
-              </button>
-            </form>
 
             <div class="telegram-banner-box">
               <div class="tg-info-row">
@@ -134,7 +108,7 @@
                 </div>
                 <div class="tg-text">
                   <strong data-i18n="auth_telegram_title">Войти через Telegram</strong>
-                  <p data-i18n="auth_telegram_desc">Подтвердите вход в боте. Для восстановления подписки используйте прежний Telegram-аккаунт.</p>
+                  <p data-i18n="auth_telegram_desc">Для восстановления подписки используйте прежний Telegram-аккаунт.</p>
                 </div>
               </div>
               <button type="button" id="btn-tg-login-modal" class="btn-telegram-inner">
@@ -144,21 +118,29 @@
                 <span data-i18n="auth_telegram_continue">Продолжить через Telegram</span>
                 <span class="btn-arrow">›</span>
               </button>
-
-
             </div>
 
-            <div id="auth-session-recovery" class="auth-session-recovery hidden">
-              <p id="auth-session-message" class="auth-form-error" role="status"></p>
-              <button type="button" id="btn-retry-session" class="btn-secondary" data-i18n="auth_retry_session">Повторить проверку аккаунта</button>
-            </div>
+            <div class="auth-divider"><span data-i18n="or_email">или по почте</span></div>
+            <form id="form-login" class="auth-form-fields" novalidate>
+              <div class="input-field-box">
+                <svg class="field-icon" aria-hidden="true"><use href="#auth-mail-icon"/></svg>
+                <input type="email" id="login-email" data-i18n-placeholder="email_placeholder"
+                  placeholder="Адрес эл. почты" required autocomplete="email"
+                  aria-describedby="login-email-error"/>
+              </div>
+              <p id="login-email-error" class="auth-field-error hidden" role="status"></p>
+              <p id="login-auth-error" class="auth-form-error hidden" role="alert"></p>
+              <button type="submit" id="btn-submit-login" class="btn-primary auth-submit-btn">
+                <span data-i18n="send_email_code">Получить код</span>
+                <span class="btn-arrow">›</span>
+              </button>
+            </form>
             <div class="auth-switch-link">
               <span data-i18n="no_account">Нет аккаунта?</span>
               <a href="#" id="link-goto-register" class="neon-link" data-i18n="register_link">Зарегистрироваться ›</a>
             </div>
           </div>
 
-          <!-- REGISTER FORM -->
           <div id="auth-box-register" class="auth-card hidden">
             <button type="button" id="btn-google-register" class="btn-google">
               <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true">
@@ -169,70 +151,51 @@
               </svg>
               <span data-i18n="continue_google">Продолжить с Google</span>
             </button>
-
-            <div class="auth-divider">
-              <span data-i18n="auth_register_divider">ИЛИ ПО ПОЧТЕ</span>
-            </div>
-
+            <button type="button" id="btn-tg-register-modal" class="btn-telegram-inner">
+              <span data-i18n="auth_telegram_continue">Продолжить через Telegram</span>
+            </button>
+            <div class="auth-divider"><span data-i18n="or_email">или по почте</span></div>
             <form id="form-register" class="auth-form-fields" novalidate>
               <div class="input-field-box">
                 <svg class="field-icon" aria-hidden="true"><use href="#auth-mail-icon"/></svg>
-                <input type="email" id="register-email" data-i18n-placeholder="email_placeholder" placeholder="Адрес эл. почты" required autocomplete="email" aria-describedby="register-email-error" />
+                <input type="email" id="register-email" data-i18n-placeholder="email_placeholder"
+                  placeholder="Адрес эл. почты" required autocomplete="email"
+                  aria-describedby="register-email-error"/>
               </div>
               <p id="register-email-error" class="auth-field-error hidden" role="status"></p>
-              <div class="input-field-box">
-                <svg class="field-icon" aria-hidden="true"><use href="#auth-lock-icon"/></svg>
-                <input type="password" id="register-password" data-i18n-placeholder="new_password_placeholder" placeholder="Пароль (от 10 символов)" required autocomplete="new-password" aria-describedby="register-password-error" />
-                <button type="button" class="btn-password-toggle" aria-label="Показать пароль" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#auth-eye-icon"/><path class="auth-eye-slash" d="m4 4 16 16"/></svg></button>
-              </div>
-              <p id="register-password-error" class="auth-field-error hidden" role="status"></p>
-              <div class="input-field-box">
-                <svg class="field-icon" aria-hidden="true"><use href="#auth-lock-icon"/></svg>
-                <input type="password" id="register-password-confirm" data-i18n-placeholder="repeat_password_placeholder" placeholder="Повторите пароль" required autocomplete="new-password" aria-describedby="register-password-confirm-error" />
-              </div>
-              <p id="register-password-confirm-error" class="auth-field-error hidden" role="status"></p>
               <p id="register-auth-error" class="auth-form-error hidden" role="alert"></p>
               <button type="submit" id="btn-submit-register" class="btn-primary auth-submit-btn">
-                <span data-i18n="create_account">Создать аккаунт</span>
+                <span data-i18n="send_email_code">Получить код</span>
+                <span class="btn-arrow">›</span>
               </button>
             </form>
-
-
-            <section id="email-code-panel" class="auth-email-code-panel hidden" aria-live="polite">
-              <h3 data-i18n="email_code_title">Проверьте почту</h3>
-              <p id="email-code-description">Введите код, отправленный на вашу почту. Он действует 10 минут.</p>
-              <label class="email-code-label" for="email-verification-code" data-i18n="email_code_label">Код из письма</label>
-              <div class="input-field-box">
-                <svg class="field-icon" aria-hidden="true"><use href="#auth-mail-icon"/></svg>
-                <input
-                  type="text"
-                  id="email-verification-code"
-                  inputmode="numeric"
-                  autocomplete="one-time-code"
-                  pattern="[0-9]{6}"
-                  maxlength="6"
-                  placeholder="Шестизначный код"
-                />
-              </div>
-              <p id="email-code-error" class="auth-form-error hidden" role="alert"></p>
-              <button type="button" id="btn-email-code-verify" class="btn-primary auth-submit-btn">
-                <span data-i18n="email_code_verify">Подтвердить email</span>
-              </button>
-              <button type="button" id="btn-email-code-resend" class="neon-link auth-email-code-action">
-                <span data-i18n="email_code_resend">Отправить код повторно</span>
-              </button>
-              <button type="button" id="btn-email-code-change" class="neon-link auth-email-code-action">
-                <span data-i18n="email_code_change">Изменить email</span>
-              </button>
-            </section>
-
-            <button type="button" id="btn-tg-register-modal" class="neon-link auth-register-telegram" data-i18n="auth_telegram_continue">Продолжить через Telegram</button>
-
             <div class="auth-switch-link">
               <span data-i18n="auth_already_registered">Уже есть аккаунт?</span>
               <a href="#" id="link-goto-login" class="neon-link" data-i18n="sign_in">Войти</a>
             </div>
           </div>
+
+          <section id="email-code-panel" class="auth-email-code-panel hidden" aria-live="polite">
+            <h3 data-i18n="email_code_title">Проверьте почту</h3>
+            <p id="email-code-description">Введите код, отправленный на вашу почту. Он действует 10 минут.</p>
+            <label class="email-code-label" for="email-verification-code" data-i18n="email_code_label">Код из письма</label>
+            <div class="input-field-box">
+              <svg class="field-icon" aria-hidden="true"><use href="#auth-mail-icon"/></svg>
+              <input type="text" id="email-verification-code" inputmode="numeric"
+                autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6"
+                placeholder="Шестизначный код" aria-label="Шестизначный код из письма"/>
+            </div>
+            <p id="email-code-error" class="auth-form-error hidden" role="alert"></p>
+            <button type="button" id="btn-email-code-verify" class="btn-primary auth-submit-btn">
+              <span data-i18n="email_code_verify">Подтвердить и войти</span>
+            </button>
+            <button type="button" id="btn-email-code-resend" class="neon-link auth-email-code-action">
+              <span data-i18n="email_code_resend">Отправить код повторно</span>
+            </button>
+            <button type="button" id="btn-email-code-change" class="neon-link auth-email-code-action">
+              <span data-i18n="email_code_change">Изменить email</span>
+            </button>
+          </section>
         </div>
       </section>
 

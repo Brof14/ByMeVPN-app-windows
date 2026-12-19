@@ -70,8 +70,8 @@ test('Windows email sign-in and registration use passwordless OTP only', () => {
   assert.match(service, /pub async fn auth_request_email_code/);
   assert.match(service, /pub async fn auth_verify_email_code/);
   assert.match(service, /pub async fn auth_resend_email_code/);
-  assert.doesNotMatch(service, /pub async fn auth_login\\(/);
-  assert.doesNotMatch(service, /pub async fn auth_register\\(/);
+  assert.doesNotMatch(service, /pub async fn auth_login\(/);
+  assert.doesNotMatch(service, /pub async fn auth_register\(/);
   assert.doesNotMatch(service, /pub async fn auth_request_password_reset/);
   assert.match(native, /service::auth_request_email_code/);
   assert.match(native, /service::auth_verify_email_code/);

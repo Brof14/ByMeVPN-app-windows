@@ -643,6 +643,7 @@
 /* PC layout: keep Home compact but move primary navigation to the left. */
 @media (min-width: 900px) {
   .app-shell-layout {
+    display: flex;
     flex-direction: row;
   }
   .app-shell-layout .app-sidebar {

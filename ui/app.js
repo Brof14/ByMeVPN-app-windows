@@ -1111,7 +1111,7 @@ const I18N = {
 // The boot screen is plain HTML in index.html, so it paints before this module
 // runs. It is removed by the first real screen, and by this deadline, so a slow
 // network can never trap the user behind it.
-const BOOT_SPLASH_DEADLINE_MS = 4000;
+const BOOT_SPLASH_DEADLINE_MS = 1500;
 
 function hideBootSplash() {
   const splash = document.getElementById('boot-splash');
@@ -1705,7 +1705,6 @@ function switchTab(tabId) {
   titleEl?.classList?.toggle('hidden', homeHeader || tabId === 'tab-pricing');
   if (tabId === 'tab-trial') updateTrialScreen();
   if (tabId === 'tab-whitelist') updateWhitelistScreen();
-  if (typeof updateWinterFlybyCaption === 'function') updateWinterFlybyCaption();
 }
 
 function getPageBackTarget(tabId) {
@@ -5150,13 +5149,12 @@ function handleWhitelistAgain() {
 
 // ---------- Winter experience (snowfall, countdown, flyby, New Year) ----------
 let winterCountdownTimer = null;
-let winterFlybyTimer = null;
 
 function initWinterExperience() {
   const snow = document.getElementById('winter-snow');
   if (snow && !snow.childElementCount) {
     const crystals = ['❄', '✻', '❅', '❆', '❄', '•', '❄', '✻'];
-    for (let i = 0; i < 45; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       const flake = document.createElement('span');
       flake.className = 'winter-snowflake' + (i % 4 === 0 ? ' crystal' : '');
       flake.textContent = crystals[i % crystals.length];
@@ -5214,19 +5212,6 @@ function updateWinterClock() {
   if (d) d.textContent = pad(days);
   if (h) h.textContent = pad(hours);
   if (m) m.textContent = pad(minutes);
-}
-
-let winterCaptionIndex = 0;
-function updateWinterFlybyCaption() {
-  const caption = document.getElementById('winter-flyby-caption');
-  if (!caption) return;
-  const captions = [
-    uiText('С наступающим!', 'Wishing you a bright New Year!'),
-    uiText('Скорость. Анонимность. Честность.', 'Speed. Privacy. Honesty.'),
-    uiText('ByMeVPN — всегда на связи', 'ByMeVPN — stay connected')
-  ];
-  caption.textContent = captions[winterCaptionIndex % captions.length];
-  winterCaptionIndex += 1;
 }
 
 async function handlePayYooKassa() {
@@ -6047,7 +6032,6 @@ function applyLanguage(lang) {
   });
 
   // Recompute dynamic server/account/status labels as well as static titles.
-  if (typeof updateWinterFlybyCaption === 'function') updateWinterFlybyCaption();
   if (typeof updateWinterClock === 'function') updateWinterClock();
   switchTab(state.currentTab);
   updateVpnUi();

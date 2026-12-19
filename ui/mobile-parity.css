@@ -63,6 +63,7 @@ html, body, .app-root, .app-shell-layout {
   white-space: nowrap;
 }
 .mobile-header-brand strong { font-weight: inherit; color: #9eb4d4; }
+.mobile-header-brand strong.neon-green { color: #42f59b; text-shadow: 0 0 10px rgba(66, 245, 155, .42); }
 .mobile-header-shield {
   display: block;
   width: 38px;
@@ -1617,142 +1618,6 @@ html, body, .app-root, .app-shell-layout {
   padding: 0 26px 28px;
 }
 
-/* FaqDialog.kt: один список вопросов в общей карточке, без нумерации. */
-#modal-faq .modal-faq-window {
-  display: flex;
-  flex-direction: column;
-  width: min(94vw, 480px);
-  max-width: 480px;
-  max-height: 84dvh;
-  padding: 22px;
-  overflow: hidden;
-  border: 1px solid var(--border-subtle);
-  border-radius: 24px;
-  background: var(--bg-surface);
-}
-#modal-faq .faq-modal-head {
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 12px;
-  margin: 0 0 16px;
-  padding: 0 0 16px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-#modal-faq .faq-heading-copy { flex: 1 1 auto; min-width: 0; }
-#modal-faq .faq-heading-copy h3 {
-  margin: 0;
-  color: var(--android-text);
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -.01em;
-}
-#modal-faq .btn-modal-close {
-  flex: 0 0 44px;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: 0;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--android-secondary);
-  font-size: 16px;
-}
-#modal-faq .btn-modal-close:focus-visible,
-#modal-faq .faq-item-toggle:focus-visible {
-  outline: 2px solid var(--android-mint);
-  outline-offset: -2px;
-}
-#modal-faq .faq-accordion-list {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  background: rgba(255, 255, 255, .015);
-}
-#modal-faq .faq-accordion-item {
-  flex: 0 0 auto;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  transition: background-color 180ms ease;
-}
-#modal-faq .faq-accordion-item + .faq-accordion-item {
-  border-top: 1px solid var(--border-subtle);
-}
-#modal-faq .faq-accordion-item.expanded { background: var(--bg-card-selected); }
-#modal-faq .faq-item-toggle {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 20px;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  min-height: 58px;
-  padding: 17px 18px;
-  border: 0;
-  background: transparent;
-  color: var(--android-text);
-  font-size: 14.5px;
-  font-weight: 600;
-  line-height: 20px;
-  letter-spacing: -.005em;
-  text-align: left;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-#modal-faq .faq-question {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-#modal-faq .faq-disclosure {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  color: var(--android-secondary);
-  transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1), color 160ms ease;
-}
-#modal-faq .faq-disclosure svg {
-  width: 20px;
-  height: 20px;
-}
-#modal-faq .faq-accordion-item.expanded .faq-disclosure {
-  transform: rotate(180deg);
-  color: var(--android-mint);
-}
-@media (hover: hover) and (pointer: fine) {
-  #modal-faq .faq-accordion-item:not(.expanded):hover { background: var(--bg-card-hover); }
-  #modal-faq .btn-modal-close:hover { background: var(--bg-card-hover); }
-}
-/* Плавное раскрытие: трек 0fr -> 1fr, содержимое обрезается по мере роста. */
-#modal-faq .faq-item-body {
-  display: grid;
-  grid-template-rows: 0fr;
-  overflow: hidden;
-  opacity: 0;
-  transition: grid-template-rows 220ms cubic-bezier(0.23, 1, 0.32, 1), opacity 140ms ease;
-}
-#modal-faq .faq-accordion-item.expanded .faq-item-body {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-#modal-faq .faq-item-body-inner {
-  min-height: 0;
-  overflow: hidden;
-  padding: 0 18px 18px;
-  color: var(--android-secondary);
-  font-size: 13.5px;
-  line-height: 21px;
-  overflow-wrap: anywhere;
-}
-@media (prefers-reduced-motion: reduce) {
-  #modal-faq .faq-item-body { transition: opacity 150ms ease; }
-  #modal-faq .faq-disclosure { transition: color 160ms ease; }
-}
 #tab-pricing .mobile-pricing-topbar {
   display: flex;
   align-items: center;
@@ -2111,16 +1976,44 @@ html, body, .app-root, .app-shell-layout {
 }
 #tab-servers .servers-top-bar {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: flex-start;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 8px;
   width: 100%;
-  margin: 0 0 4px;
+  margin: 0 0 6px;
   padding: 0;
   border: 0;
   background: transparent;
 }
-#tab-servers .search-input-box { display: none; }
+#tab-servers .search-input-box {
+  display: flex;
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 42px;
+  align-items: center;
+  padding: 0 12px;
+  border: 1px solid #224178;
+  border-radius: 12px;
+  background: #07122b;
+}
+#tab-servers .search-input-box input {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #f0f6ff;
+  font-size: 13px;
+}
+.recommended-server-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0 0 24px;
+}
+#tab-servers .recommended-server-grid .recommended-server-card { margin: 0; }
 #tab-servers .btn-refresh-servers {
   display: inline-flex;
   align-items: center;
@@ -2211,12 +2104,12 @@ html, body, .app-root, .app-shell-layout {
   letter-spacing: 1.2px;
 }
 #tab-servers .servers-cards-stack {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-  overflow-y: auto;
+  overflow: visible;
   min-height: 0;
-  max-height: 43dvh;
+  max-height: none;
 }
 #tab-servers .server-stack-item {
   display: flex;

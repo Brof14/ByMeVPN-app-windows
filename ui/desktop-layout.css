@@ -530,57 +530,6 @@
   }
 }
 
-/* Вопросы открываются круглым значком «?» — не текстовой плашкой. */
-.header-faq-btn {
-  display: grid;
-  place-items: center;
-}
-.header-faq-btn svg {
-  width: 18px;
-  height: 18px;
-}
-
-/* FAQ: один плотный список. Карточки на каждом пункте давали много пустого
-   места под коротким вопросом — вместо них один контейнер и тонкие разделители. */
-#modal-faq .modal-faq-window {
-  width: min(94vw, 560px);
-  max-width: 560px;
-  padding: 18px;
-}
-#modal-faq .faq-modal-head {
-  margin: 0 0 10px;
-  padding: 0 0 10px;
-}
-#modal-faq .faq-accordion-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  padding: 0;
-}
-#modal-faq .faq-accordion-item {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  transition: background-color 160ms ease;
-}
-#modal-faq .faq-accordion-item + .faq-accordion-item {
-  border-top: 1px solid var(--border-subtle);
-}
-#modal-faq .faq-accordion-item.expanded {
-  background: var(--bg-card-selected);
-}
-#modal-faq .faq-item-toggle {
-  min-height: 50px;
-  padding: 11px 16px;
-  font-size: 13.5px;
-  line-height: 19px;
-}
-#modal-faq .faq-item-body-inner {
-  padding: 0 16px 12px;
-  font-size: 12.5px;
-  line-height: 19px;
-}
-
 /* Connection failure: a readable notice instead of a red paragraph. */
 #tab-home #home-connection-error.connection-error {
   display: block;
@@ -640,7 +589,14 @@
   }
 }
 
-/* PC layout: keep Home compact but move primary navigation to the left. */
+/* Keep the top bar above the decorative garland. */
+.app-shell-layout .app-top-header {
+  position: relative;
+  z-index: 16;
+}
+
+/* PC layout: comfortable use of the whole window, left navigation, and a
+   single coherent content column. */
 @media (min-width: 900px) {
   .app-shell-layout {
     display: flex;
@@ -649,9 +605,11 @@
   .app-shell-layout .app-sidebar {
     position: relative;
     inset: auto;
-    width: 180px;
+    width: 196px;
     height: 100%;
+    padding: 20px 12px;
     flex-direction: column;
+    align-items: stretch;
     border-top: 0;
     border-right: 1px solid #1c3566;
     z-index: 20;
@@ -660,24 +618,238 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 12px 10px;
+    padding: 4px 10px 24px;
   }
   .app-shell-layout .sidebar-nav {
+    display: grid;
+    flex: 0 0 auto;
     grid-template-columns: 1fr;
+    grid-auto-rows: 46px;
+    align-content: start;
     gap: 6px;
     width: 100%;
-    padding: 8px;
+    height: auto;
+    padding: 0;
   }
   .app-shell-layout .sidebar-tab {
     flex-direction: row;
     justify-content: flex-start;
     gap: 10px;
     width: 100%;
-    height: 44px;
+    height: 46px;
+    min-height: 46px;
+    padding: 0 14px;
+    border: 1px solid transparent;
     border-radius: 12px;
+    font-size: 13px;
+    text-align: left;
   }
+  .app-shell-layout .sidebar-tab .tab-icon {
+    width: 21px;
+    flex: 0 0 21px;
+    line-height: 1;
+  }
+  .app-shell-layout .sidebar-tab:hover {
+    background: rgba(158, 180, 212, .08);
+    color: #f0f6ff;
+  }
+  .app-shell-layout .sidebar-tab.active {
+    background: rgba(46, 233, 184, .10);
+    border-color: rgba(46, 233, 184, .30);
+    color: #f0f6ff;
+  }
+  .app-shell-layout .sidebar-tab.active::after { display: none; }
   .app-shell-layout .app-main-frame {
     height: 100%;
     flex: 1 1 auto;
+    min-width: 0;
   }
+  .app-shell-layout .app-top-header {
+    padding: 11px max(28px, calc((100% - 900px) / 2));
+  }
+  .app-shell-layout .app-tab-pages > .tab-content:not(#tab-home) {
+    width: min(100%, 780px);
+    max-width: 780px;
+    padding: 10px 28px 30px;
+  }
+
+  /* Home: use the horizontal space instead of a narrow phone column. */
+  .app-shell-layout #tab-home .mobile-status-layout {
+    max-width: 980px;
+    margin-inline: auto;
+    padding: 6px clamp(24px, 4vw, 48px) 0;
+  }
+  .app-shell-layout #tab-home .mobile-home-dock {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 8px clamp(24px, 4vw, 48px) 20px;
+    gap: 10px;
+  }
+  #tab-home .winter-countdown {
+    min-height: clamp(46px, 7.2dvh, 62px);
+    padding: 8px 18px;
+    border-radius: 17px;
+  }
+  #tab-home .winter-countdown-label { font-size: clamp(13px, 1.8dvh, 16px); }
+  #tab-home .winter-countdown-cells { gap: 7px; }
+  #tab-home .winter-countdown-cell {
+    min-width: clamp(44px, 5.6dvh, 62px);
+    padding: 4px 10px;
+    border-radius: 10px;
+  }
+  #tab-home .winter-countdown-cell strong { font-size: clamp(16px, 2.4dvh, 21px); }
+  #tab-home .winter-countdown-cell span { font-size: clamp(8px, 1.1dvh, 10px); }
+  #tab-home .mobile-server-card {
+    min-height: clamp(86px, 13.5dvh, 112px);
+    padding: clamp(12px, 1.9dvh, 18px) 22px;
+    border-radius: 20px;
+  }
+  #tab-home .mobile-location-title { margin-bottom: 7px; font-size: 11px; }
+  #tab-home .mobile-location-row { gap: 13px; }
+  #tab-home .mobile-location-row .chip-flag {
+    min-width: 42px;
+    height: 32px;
+    border-radius: 9px;
+    font-size: 14px;
+  }
+  #tab-home .mobile-server-copy { gap: 4px; }
+  #tab-home .mobile-server-copy strong { font-size: clamp(17px, 2.3dvh, 21px); }
+  #tab-home .mobile-server-copy > span { font-size: clamp(11.5px, 1.5dvh, 13px); }
+  #tab-home .mobile-server-status { gap: 9px; margin-top: 2px; }
+  #tab-home .mobile-server-protocol,
+  #tab-home .mobile-server-transport { padding: 3px 8px; font-size: 11px; }
+  #tab-home .mobile-server-ping,
+  #tab-home .mobile-server-connected { font-size: 12px; }
+  #tab-home .mobile-card-chevron {
+    flex-basis: 40px;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    font-size: 28px;
+  }
+  #tab-home .mobile-subscription-card {
+    min-height: clamp(60px, 9dvh, 80px);
+    padding: clamp(10px, 1.5dvh, 15px) 22px;
+    gap: 14px;
+    border-radius: 18px;
+  }
+  #tab-home .mobile-subscription-clock {
+    flex-basis: 40px;
+    width: 40px;
+    height: 40px;
+  }
+  #tab-home .mobile-subscription-clock svg { width: 20px; height: 20px; }
+  #tab-home .mobile-subscription-copy strong { font-size: clamp(14px, 1.9dvh, 17px); }
+  #tab-home .mobile-subscription-copy > span { font-size: clamp(11.5px, 1.5dvh, 13px); }
+  #tab-home .mobile-subscription-arrow { font-size: 27px; }
+
+  /* Servers: a real page with a natural page scroll, search, two-column
+     automatic modes and a two-column country grid. No tiny inner scroller. */
+  .app-shell-layout .app-tab-pages > #tab-servers.active {
+    position: static !important;
+    inset: auto;
+    z-index: auto;
+    display: block !important;
+    width: min(100%, 960px) !important;
+    max-width: 960px !important;
+    height: auto;
+    min-height: 0;
+    margin: 0 auto;
+    padding: 10px 28px 34px !important;
+    overflow: visible;
+    background: transparent;
+  }
+  #tab-servers .servers-view-container {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #tab-servers .mobile-sheet-drag { display: none; }
+  #tab-servers .mobile-server-sheet-title h2 { font-size: 30px; letter-spacing: -1px; }
+  #tab-servers .mobile-sheet-close {
+    width: 40px;
+    height: 40px;
+    border: 1px solid #1c3566;
+    background: #0e1f45;
+    color: #b3d5ee;
+  }
+  #tab-servers .mobile-sheet-close:hover { background: #152b55; }
+  #tab-servers .mobile-server-sheet-desc { margin: 8px 0 18px; font-size: 13px; }
+  #tab-servers .servers-top-bar { margin-bottom: 10px; gap: 10px; }
+  #tab-servers .search-input-box {
+    flex: 1 1 320px;
+    height: 46px;
+    border-radius: 14px;
+  }
+  #tab-servers .search-input-box input { font-size: 14px; }
+  #tab-servers .btn-refresh-servers {
+    min-height: 46px;
+    padding: 0 16px;
+    border: 1px solid #1c3566;
+    border-radius: 13px;
+    background: #0e1f45;
+    color: #eaf4ff;
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+  #tab-servers .btn-refresh-servers:hover { border-color: #2b4d82; background: #11254e; }
+  #tab-servers .btn-measure-server-latency {
+    border-color: rgba(46, 233, 184, .26);
+    background: rgba(46, 233, 184, .08);
+    color: #2ee9b8;
+  }
+  #tab-servers .server-latency-help { margin: -2px 2px 18px; font-size: 12px; }
+  #tab-servers .recommended-server-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin: 0 0 24px;
+  }
+  #tab-servers .recommended-server-card {
+    min-height: 86px;
+    margin: 0;
+    padding: 14px 16px;
+    border: 1px solid #2b4d82;
+    border-radius: 18px;
+    background: #0e2046;
+    transition: border-color .16s ease, background .16s ease, transform .16s ease;
+  }
+  #tab-servers .recommended-server-card:hover { border-color: #3b6cb5; background: #11254e; }
+  #tab-servers .recommended-server-card.selected {
+    border-color: #2ee9b8;
+    background: linear-gradient(135deg, rgba(46, 233, 184, .14), rgba(14, 32, 70, .95));
+  }
+  #tab-servers .rec-server-info strong { font-size: 14.5px; }
+  #tab-servers .rec-server-info span { font-size: 12px; }
+  #tab-servers .servers-cards-stack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    max-height: none;
+    overflow: visible;
+  }
+  #tab-servers .server-stack-item {
+    min-height: 84px;
+    padding: 14px 16px;
+    border-radius: 17px;
+    transition: border-color .16s ease, background .16s ease, transform .16s ease;
+  }
+  #tab-servers .server-stack-item:hover { border-color: #2b4d82; background: #0e2046; }
+  #tab-servers .server-stack-item.selected { border-color: #2ee9b8; background: #0c2a33; }
+  #tab-servers .server-item-text strong { font-size: 14.5px; }
+  #tab-servers .server-item-text span { font-size: 11.5px; }
+  #tab-servers .mobile-server-sheet-footnote { margin-top: 20px; }
+}
+
+@media (min-width: 900px) and (max-height: 660px) {
+  #tab-home .mobile-server-card { min-height: 78px; padding-block: 10px; }
+  #tab-home .mobile-subscription-card { min-height: 54px; padding-block: 8px; }
+  #tab-home .winter-countdown { min-height: 44px; padding-block: 6px; }
 }

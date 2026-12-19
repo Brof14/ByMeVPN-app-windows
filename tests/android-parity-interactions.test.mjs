@@ -8,6 +8,7 @@ const source = read('ui/app.js');
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const parityCss = read('ui/mobile-parity.css');
+const desktopLayout = read('ui/desktop-layout.css');
 const native = read('src-tauri/src/service.rs');
 const nativeMain = read('src-tauri/src/main.rs');
 
@@ -103,7 +104,7 @@ test('Support page follows current Android Telegram hero, email row, and informa
   assert.match(support, /id="btn-open-support-email"/);
   assert.match(support, /support_contact_desc/);
   assert.match(support, /id="card-support-email"/);
-  assert.match(support, /support_faq_title/);
+  assert.doesNotMatch(support, /id="card-support-faq"/);
   assert.match(support, /support_legal/);
   assert.match(support, /class="version-num"/);
   assert.doesNotMatch(support, /support_bonus_explained|support-news|card-support-channel/);
@@ -112,24 +113,15 @@ test('Support page follows current Android Telegram hero, email row, and informa
   assert.match(native, /mailto:support@bymevpn\.com\?subject=ByMeVPN%20support/);
 });
 
-test('FAQ keeps six useful questions in one single-open accordion', () => {
-  const faq = html.slice(html.indexOf('id="modal-faq"'), html.indexOf('<!-- Legal Terms/Privacy Modal -->'));
-  assert.equal((faq.match(/class="faq-accordion-item"/g) || []).length, 6);
-  assert.doesNotMatch(faq, /faq_subtitle/);
-  assert.match(faq, /aria-expanded="false"/);
-  assert.match(faq, /id="faq-answer-6"/);
-  // Auth questions contradict an app the user is already signed in to.
-  assert.doesNotMatch(faq, /faq_q[0-9]"[^>]*>Не получается войти|data-i18n="faq_q[0-9]">Не получается войти/);
-  assert.match(source, /function nextFaqExpandedIndex\(expandedIndex, selectedIndex\)/);
-  assert.match(source, /aria-expanded/);
-  // Ответ раскрывается плавно: трек 0fr -> 1fr вместо мгновенного display.
-  assert.match(parityCss, /#modal-faq \.faq-item-body\s*\{[^}]*grid-template-rows:\s*0fr/);
-  assert.match(parityCss, /#modal-faq \.faq-accordion-item\.expanded \.faq-item-body\s*\{[^}]*grid-template-rows:\s*1fr/);
-  assert.doesNotMatch(faq, /class="faq-number"/);
-  const app = harness();
-  assert.equal(app.eval('nextFaqExpandedIndex(null,0)'), 0);
-  assert.equal(app.eval('nextFaqExpandedIndex(0,0)'), null);
-  assert.equal(app.eval('nextFaqExpandedIndex(0,1)'), 1);
+test('FAQ is removed from every entry point and has no hidden accordion', () => {
+  assert.doesNotMatch(html, /id="modal-faq"/);
+  assert.doesNotMatch(html, /id="btn-top-help"/);
+  assert.doesNotMatch(html, /id="tile-faq-modal"/);
+  assert.doesNotMatch(html, /id="card-support-faq"/);
+  assert.doesNotMatch(html, /data-i18n="faq_q[0-9]"/);
+  assert.doesNotMatch(source, /nextFaqExpandedIndex|setFaqExpandedIndex|modal-faq/);
+  assert.doesNotMatch(parityCss, /#modal-faq/);
+  assert.doesNotMatch(desktopLayout, /#modal-faq/);
 });
 
 test('Windows autostart registry state is rolled back if settings persistence fails', async () => {
@@ -302,7 +294,8 @@ test('Android primary settings contains the everyday connection toggles and lang
     assert.match(primary, new RegExp('id="' + id + '"'));
     assert.doesNotMatch(advanced, new RegExp('id="' + id + '"'));
   }
-  assert.match(advanced, /id="set-autoreconnect"/);
+  assert.doesNotMatch(html, /id="set-autoreconnect"/);
+  assert.doesNotMatch(html, /id="set-background-updates"/);
   assert.doesNotMatch(primary, /id="set-autoreconnect"/);
   for (const id of ['set-autostart', 'set-background']) {
     assert.match(advanced, new RegExp('id="' + id + '"'));

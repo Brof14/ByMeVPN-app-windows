@@ -50,6 +50,28 @@
 <body>
   <div id="winter-snow" class="winter-snow" aria-hidden="true"></div>
   <div id="winter-atmosphere" class="winter-atmosphere" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <div id="winter-garland" class="winter-garland" aria-hidden="true">
+    <svg class="garland-wire" viewBox="0 0 1000 70" preserveAspectRatio="none">
+      <path d="M0 4 C90 62 180 62 255 12 C330 62 420 62 500 12 C580 62 670 62 745 12 C820 62 910 62 1000 4" fill="none" stroke="#162746" stroke-width="2.6"/>
+      <path d="M0 4 C90 62 180 62 255 12 C330 62 420 62 500 12 C580 62 670 62 745 12 C820 62 910 62 1000 4" fill="none" stroke="rgba(180,205,235,.34)" stroke-width=".8" transform="translate(0 -1)"/>
+    </svg>
+    <i class="garland-bulb" style="--x:5%;--y:30%;--c:#ffd36a;--d:-.2s;--t:2.6s"></i>
+    <i class="garland-bulb" style="--x:11%;--y:62%;--c:#ff5d5d;--d:-1.1s;--t:3.1s"></i>
+    <i class="garland-bulb" style="--x:16%;--y:56%;--c:#42f59b;--d:-2.3s;--t:2.3s"></i>
+    <i class="garland-bulb" style="--x:22%;--y:32%;--c:#69c8ff;--d:-.7s;--t:3.4s"></i>
+    <i class="garland-bulb" style="--x:30%;--y:30%;--c:#ffb347;--d:-1.8s;--t:2.8s"></i>
+    <i class="garland-bulb" style="--x:36%;--y:62%;--c:#ffd36a;--d:-.4s;--t:3.2s"></i>
+    <i class="garland-bulb" style="--x:41%;--y:56%;--c:#ff5d5d;--d:-2.7s;--t:2.4s"></i>
+    <i class="garland-bulb" style="--x:47%;--y:32%;--c:#42f59b;--d:-1.4s;--t:3.5s"></i>
+    <i class="garland-bulb" style="--x:55%;--y:30%;--c:#69c8ff;--d:-2.1s;--t:2.7s"></i>
+    <i class="garland-bulb" style="--x:61%;--y:62%;--c:#ffb347;--d:-.9s;--t:3.3s"></i>
+    <i class="garland-bulb" style="--x:66%;--y:56%;--c:#ffd36a;--d:-2.9s;--t:2.5s"></i>
+    <i class="garland-bulb" style="--x:72%;--y:32%;--c:#ff5d5d;--d:-.3s;--t:3.6s"></i>
+    <i class="garland-bulb" style="--x:80%;--y:30%;--c:#42f59b;--d:-1.7s;--t:2.9s"></i>
+    <i class="garland-bulb" style="--x:86%;--y:62%;--c:#69c8ff;--d:-2.5s;--t:3.1s"></i>
+    <i class="garland-bulb" style="--x:91%;--y:56%;--c:#ffd36a;--d:-1.0s;--t:2.2s"></i>
+    <i class="garland-bulb" style="--x:97%;--y:32%;--c:#ff5d5d;--d:-2.0s;--t:3.4s"></i>
+  </div>
   <div id="boot-splash" class="boot-splash" role="status" aria-live="polite">
     <div class="boot-stage">
       <span class="boot-halo" aria-hidden="true"></span>
@@ -307,12 +329,7 @@
                 <span data-i18n="protection_active">VPN подключён</span>
               </span>
             </div>
-            <div class="header-right-actions">
-              <button type="button" id="btn-top-help" class="header-circle-btn header-faq-btn" title="Частые вопросы" data-i18n-title="faq_title" aria-label="Частые вопросы">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.6 9.2a2.5 2.5 0 1 1 4.2 1.9c-1 .8-1.8 1.3-1.8 2.6"/><path d="M12 17.2h.01"/></svg>
-              </button>
-              
-            </div>
+            <div class="header-right-actions"></div>
           </div>
 
           <!-- Tab Contents Container -->
@@ -646,22 +663,24 @@
                 <!-- Two automatic modes: the fastest measured server, and the
                      XHTTP mode for tethering. Both are automatic; the mobile
                      nodes themselves never appear as separate rows. -->
-                <button type="button" id="recommended-server-auto" class="glass-card recommended-server-card selected" data-server-code="auto" aria-pressed="true">
-                  <div class="rec-icon-badge" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2.4 2.35 7.25L21.6 12l-7.25 2.35L12 21.6l-2.35-7.25L2.4 12l7.25-2.35L12 2.4Z"/></svg></div>
-                  <div class="rec-server-info">
-                    <strong data-i18n="profile_fastest">Авто · Самый быстрый</strong>
-                    <span data-i18n="server_auto_desc">Подберём сервер с наименьшей задержкой</span>
-                  </div>
-                  <div class="radio-selection-dot"></div>
-                </button>
-                <button type="button" id="recommended-server-mobile" class="glass-card recommended-server-card" data-server-code="mobile" aria-pressed="false">
-                  <div class="rec-icon-badge" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 18v-3M9 18v-6M14 18V9M19 18V5"/></svg></div>
-                  <div class="rec-server-info">
-                    <strong data-i18n="profile_mobile">Авто · Мобильный интернет</strong>
-                    <span data-i18n="profile_mobile_desc">Устойчивее при раздаче с телефона</span>
-                  </div>
-                  <div class="radio-selection-dot"></div>
-                </button>
+                <div class="recommended-server-grid">
+                  <button type="button" id="recommended-server-auto" class="glass-card recommended-server-card selected" data-server-code="auto" aria-pressed="true">
+                    <div class="rec-icon-badge" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2.4 2.35 7.25L21.6 12l-7.25 2.35L12 21.6l-2.35-7.25L2.4 12l7.25-2.35L12 2.4Z"/></svg></div>
+                    <div class="rec-server-info">
+                      <strong data-i18n="profile_fastest">Авто · Самый быстрый</strong>
+                      <span data-i18n="server_auto_desc">Подберём сервер с наименьшей задержкой</span>
+                    </div>
+                    <div class="radio-selection-dot"></div>
+                  </button>
+                  <button type="button" id="recommended-server-mobile" class="glass-card recommended-server-card" data-server-code="mobile" aria-pressed="false">
+                    <div class="rec-icon-badge" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 18v-3M9 18v-6M14 18V9M19 18V5"/></svg></div>
+                    <div class="rec-server-info">
+                      <strong data-i18n="profile_mobile">Авто · Мобильный интернет</strong>
+                      <span data-i18n="profile_mobile_desc">Устойчивее при раздаче с телефона</span>
+                    </div>
+                    <div class="radio-selection-dot"></div>
+                  </button>
+                </div>
 
                 <div class="section-micro-label" data-i18n="available_servers">СТРАНЫ</div>
 
@@ -832,11 +851,6 @@
                       <strong data-i18n="tile_privacy">Политика конфиденциальности</strong>
                       <span class="tile-arrow">›</span>
                     </div>
-                    <div class="setting-link-tile" id="tile-faq-modal" role="button" tabindex="0">
-                      <span class="tile-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9.8 9a2.3 2.3 0 1 1 3.8 1.7c-1.1.9-1.6 1.3-1.6 2.8M12 17.4h.01"/></svg></span>
-                      <strong data-i18n="tile_faq">Частые вопросы</strong>
-                      <span class="tile-arrow">›</span>
-                    </div>
                     <div class="setting-link-tile" id="tile-terms-of-use" role="button" tabindex="0">
                       <span class="tile-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M14 3.5v5h5M8 13h8m-8 4h8"/></svg></span>
                       <strong data-i18n="tile_terms">Условия использования</strong>
@@ -851,7 +865,7 @@
                     <span class="setting-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.4"/><path d="M12 2.7v2.1m0 14.4v2.1M2.7 12h2.1m14.4 0h2.1M5.4 5.4 6.9 6.9m10.2 10.2 1.5 1.5m0-13.2-1.5 1.5M6.9 17.1l-1.5 1.5"/></svg></span>
                     <span class="setting-copy-column">
                       <strong data-i18n="settings_more_title">Расширенные настройки</strong>
-                      <span data-i18n="settings_more_desc">DNS, исключения приложений, уведомления</span>
+                      <span data-i18n="settings_more_desc">Защита, автозапуск и исключения приложений</span>
                     </span>
                     <span class="mobile-language-chevron" aria-hidden="true">›</span>
                   </button>
@@ -958,11 +972,6 @@
 
                 <h3 class="android-support-section-title" data-i18n="support_resources">Полезное</h3>
                 <div class="android-support-card-group">
-                  <button type="button" class="android-support-row" id="card-support-faq">
-                    <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4.3 2c-1 .8-1.8 1.2-1.8 2.5M12 17h.01"/></svg></span>
-                    <span class="android-support-row-copy"><strong data-i18n="support_faq_title">Ответы на вопросы</strong><span data-i18n="support_faq_desc">Оплата, подключение и устройства</span></span>
-                    <span class="android-support-row-arrow" aria-hidden="true">›</span>
-                  </button>
                   <button type="button" class="android-support-row" id="card-support-email">
                     <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></span>
                     <span class="android-support-row-copy"><strong data-i18n="support_contact_email">Написать по email</strong><span>support@bymevpn.com</span></span>
@@ -1005,7 +1014,7 @@
                 <div class="android-support-card-group">
                   <button type="button" class="android-support-row" id="card-support-about">
                     <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></span>
-                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="0.0.12">Версия 0.0.12</span></span>
+                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="0.0.13">Версия 0.0.13</span></span>
                     <span class="android-support-row-arrow" aria-hidden="true">›</span>
                   </button>
                   <button type="button" class="android-support-row" id="card-support-legal">
@@ -1042,18 +1051,6 @@
                 <h3 class="android-desktop-section-title" data-i18n="advanced_desktop_title">Настройки Windows</h3>
                 <p class="android-desktop-section-desc" data-i18n="advanced_desktop_intro">Дополнительные параметры для компьютера.</p>
                 <div class="glass-card settings-group-card">
-                  <div class="setting-item-row">
-                    <span class="setting-row-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3v9"/><path d="M7 6.8a9 9 0 1 0 10 0"/></svg></span>
-                    <div class="setting-copy-column">
-                      <strong data-i18n="auto_reconnect_title">Автопереподключение</strong>
-                      <span data-i18n="auto_reconnect_desc">Автоматически возвращать VPN после обрыва связи</span>
-                    </div>
-                    <label class="switch-control">
-                      <input type="checkbox" id="set-autoreconnect" checked />
-                      <span class="switch-slider"></span>
-                    </label>
-                  </div>
-                  <div class="card-divider-line"></div>
                   <div class="setting-item-row">
                     <span class="setting-row-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M6.2 6.2 17.8 17.8"/></svg></span>
                     <div class="setting-copy-column">
@@ -1109,19 +1106,6 @@
                       <span class="switch-slider"></span>
                     </label>
                   </div>
-                  <div class="card-divider-line"></div>
-                  <div class="setting-item-row">
-                    <span class="setting-row-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v10"/><path d="m8 11 4 4 4-4"/><path d="M4.5 18.5h15"/></svg></span>
-                    <div class="setting-copy-column">
-                      <strong data-i18n="background_updates_title">Фоновое обновление</strong>
-                      <span data-i18n="background_updates_desc">ByMeVPN сам проверяет новые версии и предлагает обновиться</span>
-                    </div>
-                    <label class="switch-control">
-                      <input type="checkbox" id="set-background-updates" checked />
-                      <span class="switch-slider"></span>
-                    </label>
-                  </div>
-                  <div class="card-divider-line"></div>
                   <div class="setting-item-row">
                     <span class="setting-row-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg></span>
                     <div class="setting-copy-column">
@@ -1146,7 +1130,7 @@
                         <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#vShieldGrad)"/>
                       </svg>
                     </div>
-                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="0.0.12">Версия 0.0.12</span></span>
+                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="0.0.13">Версия 0.0.13</span></span>
                   </div>
                 </div>
               </section>
@@ -1383,77 +1367,9 @@
       </div>
     </div>
 
-    <!-- FAQ Modal -->
-    <div id="modal-faq" class="modal-backdrop hidden">
-      <div class="glass-card modal-window modal-faq-window">
-        <div class="modal-head faq-modal-head">
-          <div class="faq-heading-copy">
-            <h3 data-i18n="faq_title">Частые вопросы</h3>
-          </div>
-          <button type="button" class="btn-modal-close" data-close-modal="modal-faq" data-i18n-title="faq_close_label" aria-label="Закрыть частые вопросы">×</button>
-        </div>
-        <div class="faq-accordion-list">
-          <div class="faq-accordion-item">
-            <button type="button" class="faq-item-toggle" data-faq-index="0" aria-expanded="false" aria-controls="faq-answer-1">
-              <span class="faq-question" data-i18n="faq_q1">Серверы не загружаются</span>
-              <span class="faq-disclosure" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5 12 15.5 18 9.5"/></svg></span>
-            </button>
-            <div id="faq-answer-1" class="faq-item-body" aria-hidden="true">
-              <div class="faq-item-body-inner" data-i18n="faq_a1">Проверьте интернет и нажмите «Обновить» в разделе серверов. Если список остаётся пустым, перезапустите приложение: последние сохранённые локации подгрузятся сразу.</div>
-            </div>
-          </div>
-          <div class="faq-accordion-item">
-            <button type="button" class="faq-item-toggle" data-faq-index="1" aria-expanded="false" aria-controls="faq-answer-2">
-              <span class="faq-question" data-i18n="faq_q2">Как выбрать сервер</span>
-              <span class="faq-disclosure" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5 12 15.5 18 9.5"/></svg></span>
-            </button>
-            <div id="faq-answer-2" class="faq-item-body" aria-hidden="true">
-              <div class="faq-item-body-inner" data-i18n="faq_a2">«Автоматически» выбирает сервер с наименьшей задержкой. Страну можно указать вручную: число рядом с названием показывает время ответа сервера, зелёное — меньше 200 мс.</div>
-            </div>
-          </div>
-          <div class="faq-accordion-item">
-            <button type="button" class="faq-item-toggle" data-faq-index="2" aria-expanded="false" aria-controls="faq-answer-3">
-              <span class="faq-question" data-i18n="faq_q3">Подключение занимает несколько секунд</span>
-              <span class="faq-disclosure" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5 12 15.5 18 9.5"/></svg></span>
-            </button>
-            <div id="faq-answer-3" class="faq-item-body" aria-hidden="true">
-              <div class="faq-item-body-inner" data-i18n="faq_a3">Перед подключением приложение проверяет, что выбранный сервер действительно передаёт трафик. При повторном подключении к тому же серверу результат проверки переиспользуется, поэтому оно проходит быстрее.</div>
-            </div>
-          </div>
-          <div class="faq-accordion-item">
-            <button type="button" class="faq-item-toggle" data-faq-index="3" aria-expanded="false" aria-controls="faq-answer-4">
-              <span class="faq-question" data-i18n="faq_q4">VPN включён, но интернет не работает</span>
-              <span class="faq-disclosure" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5 12 15.5 18 9.5"/></svg></span>
-            </button>
-            <div id="faq-answer-4" class="faq-item-body" aria-hidden="true">
-              <div class="faq-item-body-inner" data-i18n="faq_a4">Нажмите «Проверить снова» на главном экране или выберите другую страну. Если сайты по-прежнему не открываются, переподключитесь: сеть Windows придёт в обычное состояние автоматически.</div>
-            </div>
-          </div>
-          <div class="faq-accordion-item">
-            <button type="button" class="faq-item-toggle" data-faq-index="4" aria-expanded="false" aria-controls="faq-answer-5">
-              <span class="faq-question" data-i18n="faq_q5">VPN отключается при блокировке Windows</span>
-              <span class="faq-disclosure" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5 12 15.5 18 9.5"/></svg></span>
-            </button>
-            <div id="faq-answer-5" class="faq-item-body" aria-hidden="true">
-              <div class="faq-item-body-inner" data-i18n="faq_a5">Включите «Оставаться подключённым в фоне» в дополнительных настройках. При переходе компьютера в сон Windows приостанавливает сетевую активность.</div>
-            </div>
-          </div>
-          <div class="faq-accordion-item">
-            <button type="button" class="faq-item-toggle" data-faq-index="5" aria-expanded="false" aria-controls="faq-answer-6">
-              <span class="faq-question" data-i18n="faq_q6">Лимит устройств и пробный период</span>
-              <span class="faq-disclosure" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9.5 12 15.5 18 9.5"/></svg></span>
-            </button>
-            <div id="faq-answer-6" class="faq-item-body" aria-hidden="true">
-              <div class="faq-item-body-inner" data-i18n="faq_a6">Вводное предложение «7 дней за 10 ₽» доступно один раз на аккаунт и оплачивается в приложении. Освободить слот можно в «Моих устройствах», увеличить лимит — тарифом на 5 или 10 устройств.</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <!-- Legal Terms/Privacy Modal -->
     <div id="modal-legal" class="modal-backdrop hidden">
-      <div class="glass-card modal-window modal-faq-window">
+      <div class="glass-card modal-window modal-legal-window">
         <div class="modal-head">
           <div class="modal-icon-badge" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h8l4 4V20a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M14 3.5v5h5M8 13h8m-8 4h8"/></svg></div>
           <h3 id="legal-modal-title">Документы</h3>

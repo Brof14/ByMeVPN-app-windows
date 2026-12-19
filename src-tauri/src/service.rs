@@ -1055,21 +1055,33 @@ fn device_is_current(object: &serde_json::Map<String, Value>, install_id: &str) 
 
 async fn snapshot(app: &AppHandle) -> Result<Value, String> {
     let generation = AUTH_GENERATION.load(Ordering::SeqCst);
-    let me =
-        request_in_session(app, Method::GET, "/me", None, true, false, Some(generation)).await?;
+    // The three reads are independent. Run them together so opening the app
+    // or refreshing the account pays one network round trip, not three.
+    let (me_result, sub_result, devices_result) = tokio::join!(
+        request_in_session(app, Method::GET, "/me", None, true, false, Some(generation)),
+        request_in_session(
+            app,
+            Method::GET,
+            "/subscription/status",
+            None,
+            true,
+            false,
+            Some(generation),
+        ),
+        request_in_session(
+            app,
+            Method::GET,
+            "/devices",
+            None,
+            true,
+            false,
+            Some(generation),
+        ),
+    );
+    let me = me_result?;
     // An outage in the subscription panel must not look like invalid login.
     // Unknown is different from "none" and must not trigger a purchase prompt.
-    let sub = request_in_session(
-        app,
-        Method::GET,
-        "/subscription/status",
-        None,
-        true,
-        false,
-        Some(generation),
-    )
-    .await
-    .unwrap_or_else(|_| {
+    let sub = sub_result.unwrap_or_else(|_| {
         json!({
             "status": "unknown",
             "plan_name": "Не удалось проверить подписку",
@@ -1077,17 +1089,7 @@ async fn snapshot(app: &AppHandle) -> Result<Value, String> {
         })
     });
     // Device-management downtime must never break login or session recovery.
-    let devices = request_in_session(
-        app,
-        Method::GET,
-        "/devices",
-        None,
-        true,
-        false,
-        Some(generation),
-    )
-    .await
-    .ok();
+    let devices = devices_result.ok();
     require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))?;
     let user = me.get("user").unwrap_or(&me).clone();
     let subscription = normalized_subscription_value(sub.get("subscription").unwrap_or(&sub));

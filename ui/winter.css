@@ -11,13 +11,68 @@
 }
 .winter-snowflake {
   position: absolute;
-  top: -14px;
-  color: rgba(240, 246, 255, 0.85);
+  top: -16px;
+  color: rgba(240, 246, 255, 0.92);
   line-height: 1;
+  text-shadow: 0 0 5px rgba(200, 230, 255, 0.35);
   will-change: transform;
   animation: winter-fall linear infinite, winter-spin linear infinite;
 }
-.winter-snowflake.crystal { color: rgba(214, 236, 255, 0.9); text-shadow: 0 0 6px rgba(155, 216, 255, 0.45); }
+.winter-snowflake.crystal { color: rgba(225, 242, 255, 0.96); text-shadow: 0 0 7px rgba(155, 216, 255, 0.5); }
+
+/* ---------- Hanging string lights ---------- */
+.winter-garland {
+  position: fixed;
+  top: 38px;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  height: clamp(42px, 5.2vw, 64px);
+  pointer-events: none;
+  overflow: hidden;
+}
+.winter-garland .garland-wire {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+}
+.winter-garland .garland-bulb {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: clamp(6px, 0.72vw, 10px);
+  height: clamp(9px, 1.02vw, 14px);
+  margin: -4px 0 0 -4px;
+  border-radius: 48% 48% 52% 52%;
+  background: radial-gradient(circle at 34% 26%, #fff 0 12%, var(--c) 48%, rgba(20, 18, 24, 0.55) 100%);
+  box-shadow: 0 0 7px var(--c), 0 0 16px var(--c), 0 0 28px color-mix(in srgb, var(--c) 55%, transparent);
+  opacity: 0.92;
+  animation: garland-blink var(--t, 3s) ease-in-out var(--d, 0s) infinite;
+  will-change: opacity, filter;
+}
+.winter-garland .garland-bulb::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  transform: translateX(-50%);
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, #10203c, #223a5e, #10203c);
+}
+@keyframes garland-blink {
+  0%, 100% { opacity: 1; filter: brightness(1.18); }
+  18% { opacity: 0.38; filter: brightness(0.62); }
+  26% { opacity: 0.95; filter: brightness(1.12); }
+  47% { opacity: 0.5; filter: brightness(0.7); }
+  55% { opacity: 1; filter: brightness(1.22); }
+  77% { opacity: 0.4; filter: brightness(0.64); }
+  86% { opacity: 0.96; filter: brightness(1.1); }
+}
 @keyframes winter-fall {
   0% { transform: translate3d(0, -10vh, 0); }
   100% { transform: translate3d(var(--drift, 18px), 110vh, 0); }
@@ -27,6 +82,7 @@
   to { rotate: 360deg; }
 }
 html.winter-paused .winter-snowflake,
+html.winter-paused .garland-bulb,
 html.winter-paused .winter-celebration {
   animation-play-state: paused !important;
 }
@@ -131,7 +187,7 @@ html.winter-paused .winter-celebration {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .winter-snowflake, .winter-atmosphere i { animation: none !important; }
+  .winter-snowflake, .winter-atmosphere i, .garland-bulb { animation: none !important; }
 }
 
 /* ---------- Paid introductory offer screen ---------- */

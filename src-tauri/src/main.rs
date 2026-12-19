@@ -26,6 +26,11 @@ use tauri_plugin_deep_link::DeepLinkExt;
 fn main() {
     tauri::Builder::default()
         .manage(service::AppState::default())
+        // A shortcut or taskbar click starts a second process. Hand it to the
+        // window that is already running instead of opening a duplicate.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main_window(app);
+        }))
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {

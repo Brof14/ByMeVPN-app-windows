@@ -36,7 +36,7 @@ test('unknown or unavailable entitlement never renders active VPN controls', () 
 test('all clickable non-button cards are keyboard-operable', () => {
   const ids = [
     'btn-acc-open-devices', 'btn-open-server-picker', 'btn-active-location-pill',
-    'row-server-info', 'btn-open-manage-pricing', 'tile-faq-modal',
+    'row-server-info', 'btn-open-manage-pricing',
     'tile-privacy-policy', 'tile-terms-of-use'
   ];
   for (const id of ids) {
@@ -45,9 +45,8 @@ test('all clickable non-button cards are keyboard-operable', () => {
     assert.match(tag[0], /role="button"/);
     assert.match(tag[0], /tabindex="0"/);
   }
-  for (const id of ['card-support-faq', 'card-support-email']) {
-    assert.match(html, new RegExp('<button[^>]*id="' + id + '"[^>]*>'));
-  }
+  assert.match(html, /<button[^>]*id="card-support-email"[^>]*>/);
+  assert.doesNotMatch(html, /id="card-support-faq"/);
   assert.doesNotMatch(html, /id="card-support-channel"/);
   assert.match(js, /element\.click\(\)/);
 });

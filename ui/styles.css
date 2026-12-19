@@ -2336,49 +2336,8 @@ html, body {
   margin-top: 18px;
 }
 
-.modal-faq-window {
+.modal-legal-window {
   max-width: 620px;
-}
-
-.faq-accordion-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.faq-accordion-item {
-  border: 1px solid rgba(28, 53, 102, 0.4);
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.faq-item-toggle {
-  width: 100%;
-  padding: 13px 16px;
-  background: rgba(6, 16, 40, 0.6);
-  border: 0;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-}
-
-.faq-arrow {
-  font-size: 11px;
-  color: var(--neon-green);
-  transition: transform 0.2s;
-}
-
-.faq-item-body {
-  padding: 12px 16px 14px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  line-height: 1.55;
-  background: rgba(10, 22, 50, 0.7);
 }
 
 .legal-text-scroll {
@@ -4006,31 +3965,24 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   display: none;
 }
 
-/* Brighter green VPN wordmark and a small New Year hat on it. */
+/* Light green VPN wordmark and a real Santa hat on it. */
 .titlebar-brand .neon-green,
 .sidebar-brand-text .neon-green,
-.auth-brand-name .neon-green {
+.auth-brand-name .neon-green,
+.mobile-header-brand strong.neon-green {
   color: #42f59b;
-  text-shadow: 0 0 10px rgba(66, 245, 155, 0.45);
+  text-shadow: 0 0 10px rgba(66, 245, 155, 0.42);
 }
 .neon-green .new-year-hat {
   display: inline-block;
   position: relative;
-  margin-left: 2px;
-  width: 14px;
-  height: 10px;
-  vertical-align: super;
-  background: linear-gradient(135deg, #ff5a5a, #c62828);
-  clip-path: polygon(15% 100%, 50% 0, 85% 100%);
-}
-.neon-green .new-year-hat::after {
-  content: '';
-  position: absolute;
-  top: -4px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #fff;
+  width: 0.78em;
+  height: 0.64em;
+  margin-left: 0.06em;
+  vertical-align: top;
+  transform: translateY(-0.42em) rotate(7deg);
+  transform-origin: 50% 100%;
+  background: url('./assets/santa-hat.svg') center / contain no-repeat;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.38));
+  pointer-events: none;
 }

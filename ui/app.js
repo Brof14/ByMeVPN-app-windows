@@ -214,8 +214,6 @@ const I18N = {
     settings_headline: "Приложение работает за вас.",
     settings_intro: "Основные настройки уже подобраны. При желании их можно изменить.",
     settings_connection_label: "Подключение",
-    auto_reconnect_title: "Автопереподключение",
-    auto_reconnect_desc: "Автоматически возвращать VPN после обрыва связи",
     settings_language_section: "Язык приложения",
     settings_advanced_section: "Дополнительно",
     settings_default_tip: "Не уверены, что выбрать? Оставьте настройки по умолчанию.",
@@ -321,8 +319,6 @@ const I18N = {
     support_hero_title: "Мы рядом, если\nнужна помощь",
     support_resources: "Полезное",
     support_footer: "Поддержка ByMeVPN",
-    support_faq_title: "Ответы на вопросы",
-    support_faq_desc: "Оплата, подключение и устройства",
     error_support_title: "Не получается подключиться?",
     error_support_desc: "Напишите нам — поможем разобраться",
     support_news_title: "Новости ByMeVPN",
@@ -579,8 +575,6 @@ const I18N = {
     autostart_desc: 'ByMeVPN будет включаться автоматически при запуске компьютера',
     background_title: 'Оставаться подключённым в фоне',
     background_desc: 'Закрытие окна скроет приложение в область уведомлений и оставит VPN включённым.',
-    background_updates_title: 'Фоновое обновление',
-    background_updates_desc: 'ByMeVPN сам проверяет новые версии и предлагает обновиться',
     update_check_title: 'Проверить обновления',
     update_check_idle: 'Установлена последняя версия',
     update_check_action: 'Проверить',
@@ -606,25 +600,10 @@ const I18N = {
     support_info_desc: 'Мы всегда рядом',
     tile_telegram: 'Поддержка в Telegram',
     tile_privacy: 'Политика конфиденциальности',
-    tile_faq: 'Частые вопросы',
     tile_terms: 'Условия использования',
     app_language: 'Язык приложения',
     tg_modal_title: 'Вход через Telegram',
     google_modal_title: 'Вход через Google',
-    faq_title: 'Частые вопросы',
-    faq_close_label: 'Закрыть частые вопросы',
-    faq_q1: 'Серверы не загружаются',
-    faq_a1: 'Проверьте интернет и нажмите «Обновить» в разделе серверов. Если список остаётся пустым, перезапустите приложение: последние сохранённые локации подгрузятся сразу.',
-    faq_q2: 'Как выбрать сервер',
-    faq_a2: '«Автоматически» выбирает сервер с наименьшей задержкой. Страну можно указать вручную: число рядом с названием показывает время ответа сервера, зелёное — меньше 200 мс.',
-    faq_q3: 'Подключение занимает несколько секунд',
-    faq_a3: 'Перед подключением приложение проверяет, что выбранный сервер действительно передаёт трафик. При повторном подключении к тому же серверу результат проверки переиспользуется, поэтому оно проходит быстрее.',
-    faq_q4: 'VPN включён, но интернет не работает',
-    faq_a4: 'Нажмите «Проверить снова» на главном экране или выберите другую страну. Если сайты по-прежнему не открываются, переподключитесь: сеть Windows придёт в обычное состояние автоматически.',
-    faq_q5: 'VPN отключается при блокировке Windows',
-    faq_a5: 'Включите «Оставаться подключённым в фоне» в дополнительных настройках. При переходе компьютера в сон Windows приостанавливает сетевую активность.',
-    faq_q6: 'Лимит устройств и пробный период',
-    faq_a6: 'Пробный период активируется на главном экране один раз на аккаунт. Освободить слот можно в «Моих устройствах», увеличить лимит — в Telegram-боте.',
     cancel: 'Отмена',
     confirm: 'Подтвердить'
   },
@@ -692,8 +671,6 @@ const I18N = {
     settings_headline: "The app works for you.",
     settings_intro: "The defaults are ready to use. You can change them here.",
     settings_connection_label: "Connection",
-    auto_reconnect_title: "Auto-reconnect",
-    auto_reconnect_desc: "Automatically bring the VPN back after a connection drop",
     settings_language_section: "App language",
     settings_advanced_section: "Advanced",
     settings_default_tip: "Not sure? Keep the default settings.",
@@ -799,8 +776,6 @@ const I18N = {
     support_hero_title: "We're here\nto help",
     support_resources: "Useful links",
     support_footer: "ByMeVPN support",
-    support_faq_title: "FAQ",
-    support_faq_desc: "Payments, connection and devices",
     error_support_title: "Having trouble connecting?",
     error_support_desc: "Contact us and we will help",
     support_news_title: "ByMeVPN news",
@@ -1057,8 +1032,6 @@ const I18N = {
     autostart_desc: 'ByMeVPN starts automatically with your system',
     background_title: 'Stay connected in background',
     background_desc: 'Closing the window hides the app in the system tray and keeps VPN connected.',
-    background_updates_title: 'Background updates',
-    background_updates_desc: 'ByMeVPN checks for new versions by itself and offers to update',
     update_check_title: 'Check for updates',
     update_check_idle: 'You are on the latest version',
     update_check_action: 'Check',
@@ -1084,25 +1057,10 @@ const I18N = {
     support_info_desc: 'Always by your side',
     tile_telegram: 'Telegram Support',
     tile_privacy: 'Privacy Policy',
-    tile_faq: 'FAQ',
     tile_terms: 'Terms of Use',
     app_language: 'App Language',
     tg_modal_title: 'Telegram Sign-in',
     google_modal_title: 'Google Sign-in',
-    faq_title: 'Common questions',
-    faq_close_label: 'Close questions',
-    faq_q1: "Servers won't load",
-    faq_a1: 'Check your connection and press “Refresh” on the servers screen. If the list stays empty, restart the app: the last saved locations appear immediately.',
-    faq_q2: 'How the server is chosen',
-    faq_a2: '“Automatic” picks the server with the lowest delay. You can choose a country yourself: the number beside its name is the server response time, green means under 200 ms.',
-    faq_q3: 'Connecting takes a few seconds',
-    faq_a3: 'Before connecting, the app checks that the chosen server really carries traffic. Reconnecting to the same server reuses that check, so it is faster.',
-    faq_q4: 'VPN is on but the internet does not work',
-    faq_a4: 'Press “Check again” on Home, or pick another country. If sites still do not load, reconnect: Windows networking returns to normal automatically.',
-    faq_q5: 'VPN disconnects when Windows is locked',
-    faq_a5: 'Turn on “Stay connected in background” in Advanced settings. Windows pauses network activity while the PC sleeps.',
-    faq_q6: 'Device limit and free trial',
-    faq_a6: 'The trial is activated on Home, once per account. Free a device slot in My devices, or raise the limit in the Telegram bot.',
     cancel: 'Cancel',
     confirm: 'Confirm'
   }
@@ -1111,7 +1069,7 @@ const I18N = {
 // The boot screen is plain HTML in index.html, so it paints before this module
 // runs. It is removed by the first real screen, and by this deadline, so a slow
 // network can never trap the user behind it.
-const BOOT_SPLASH_DEADLINE_MS = 1500;
+const BOOT_SPLASH_DEADLINE_MS = 900;
 
 function hideBootSplash() {
   const splash = document.getElementById('boot-splash');
@@ -1221,7 +1179,9 @@ async function loadInitialData() {
   if (session?.user) {
     state.user = session.user;
     setSubscription(session.subscription);
-    showAppShell();
+    // The restored session already contains the profile and subscription.
+    // Paint the shell now and refresh devices/account data just after it.
+    showAppShell({ skipAccountRefresh: true });
   } else {
     showAuthScreen('login');
     // The retry control lives inside a recovery panel; toggling only the
@@ -1586,7 +1546,7 @@ function showAuthScreen(box = 'login') {
   }
 }
 
-function showAppShell() {
+function showAppShell(options = {}) {
   state.sessionEpoch += 1;
   const accountId = String(state.user?.id ?? '');
   if (state.activeAccountId && accountId && state.activeAccountId !== accountId) {
@@ -1610,7 +1570,11 @@ function showAppShell() {
   updateSubscriptionUi();
   updatePricingMatrixUi();
   updateVpnUi();
-  void refreshAccountSnapshot();
+  if (options.skipAccountRefresh) {
+    setTimeout(() => { if (state.user) void refreshAccountSnapshot(); }, 500);
+  } else {
+    void refreshAccountSnapshot();
+  }
   void loadAvailableServers();
   void loadPricingCatalog();
 }
@@ -1701,7 +1665,6 @@ function switchTab(tabId) {
   // beside its back control. Pricing owns a separate full-screen top bar.
   const homeHeader = tabId === 'tab-home' || tabId === 'tab-servers';
   document.getElementById('mobile-header-brand')?.classList?.toggle('hidden', !homeHeader);
-  document.getElementById('btn-top-help')?.classList?.toggle('hidden', !homeHeader);
   titleEl?.classList?.toggle('hidden', homeHeader || tabId === 'tab-pricing');
   if (tabId === 'tab-trial') updateTrialScreen();
   if (tabId === 'tab-whitelist') updateWhitelistScreen();
@@ -1770,22 +1733,6 @@ function openSupportScreen() {
   state.supportReturnTab = ['tab-home', 'tab-servers'].includes(state.currentTab)
     ? 'tab-home' : 'tab-account';
   switchTab('tab-support');
-}
-
-function nextFaqExpandedIndex(expandedIndex, selectedIndex) {
-  return expandedIndex === selectedIndex ? null : selectedIndex;
-}
-
-function setFaqExpandedIndex(selectedIndex) {
-  const items = Array.from(document.querySelectorAll('#modal-faq .faq-accordion-item'));
-  const current = items.findIndex(item => item.classList.contains('expanded'));
-  const nextIndex = nextFaqExpandedIndex(current < 0 ? null : current, selectedIndex);
-  items.forEach((item, index) => {
-    const expanded = index === nextIndex;
-    item.classList.toggle('expanded', expanded);
-    item.querySelector('.faq-item-toggle')?.setAttribute('aria-expanded', String(expanded));
-    item.querySelector('.faq-item-body')?.setAttribute('aria-hidden', String(!expanded));
-  });
 }
 
 // Event Listeners Binding
@@ -2045,7 +1992,6 @@ function setupEventListeners() {
   document.getElementById('btn-devices-retry')?.addEventListener('click', () => {
     if (!state.devicesRefreshing) void refreshAccountSnapshot();
   });
-  document.getElementById('card-support-faq')?.addEventListener('click', () => openModal('modal-faq'));
   document.getElementById('card-support-legal')?.addEventListener('click', () => openLegalModal('terms'));
   document.getElementById('card-support-about')?.addEventListener('click', () => openLegalModal('about'));
   document.getElementById('card-repair-vpn')?.addEventListener('click', () => void runVpnRepair());
@@ -2103,8 +2049,7 @@ function setupEventListeners() {
   // Payment button
   document.getElementById('btn-pay-yookassa')?.addEventListener('click', handlePayYooKassa);
 
-  // Support & FAQ triggers
-  document.getElementById('btn-top-help')?.addEventListener('click', () => openModal('modal-faq'));
+  // Support triggers
   document.getElementById('home-error-support')?.addEventListener('click', openSupportScreen);
   document.getElementById('btn-vpn-health-check')?.addEventListener('click', () => {
     openModal('modal-vpn-health');
@@ -2127,7 +2072,6 @@ function setupEventListeners() {
   document.getElementById('btn-vpn-health-refresh')?.addEventListener('click', () => {
     void refreshVpnHealth();
   });
-  document.getElementById('tile-faq-modal')?.addEventListener('click', () => openModal('modal-faq'));
 
   // Legal docs triggers
   document.getElementById('tile-privacy-policy')?.addEventListener('click', () => openLegalModal('privacy'));
@@ -2142,9 +2086,7 @@ function setupEventListeners() {
   // Settings switches
   document.getElementById('set-autostart')?.addEventListener('change', (e) => handleSettingChange('autoStart', e.target.checked));
   document.getElementById('set-autoconnect')?.addEventListener('change', e => handleSettingChange('autoConnect', e.target.checked));
-  document.getElementById('set-autoreconnect')?.addEventListener('change', e => handleSettingChange('autoReconnect', e.target.checked));
   document.getElementById('set-background')?.addEventListener('change', (e) => handleSettingChange('stayConnectedInBackground', e.target.checked));
-  document.getElementById('set-background-updates')?.addEventListener('change', (e) => handleSettingChange('backgroundUpdates', e.target.checked));
   // Ads are blocked on every profile by default; the switch exists only for a
   // customer who needs a referral or cashback link to open.
   document.getElementById('set-adblock')?.addEventListener('change', (e) =>
@@ -2185,15 +2127,6 @@ function setupEventListeners() {
     btn.addEventListener('click', () => closeModal(btn.dataset.closeModal));
   });
 
-  // FAQ accordion toggles
-  document.querySelectorAll('.faq-item-toggle').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const selectedIndex = Number(btn.dataset.faqIndex);
-      if (Number.isSafeInteger(selectedIndex) && selectedIndex >= 0) {
-        setFaqExpandedIndex(selectedIndex);
-      }
-    });
-  });
 }
 
 // Authentication Handlers
@@ -5154,17 +5087,17 @@ function initWinterExperience() {
   const snow = document.getElementById('winter-snow');
   if (snow && !snow.childElementCount) {
     const crystals = ['❄', '✻', '❅', '❆', '❄', '•', '❄', '✻'];
-    for (let i = 0; i < 12; i += 1) {
+    for (let i = 0; i < 48; i += 1) {
       const flake = document.createElement('span');
       flake.className = 'winter-snowflake' + (i % 4 === 0 ? ' crystal' : '');
       flake.textContent = crystals[i % crystals.length];
-      const size = 3 + (i * 7) % 8;
+      const size = 2 + (i * 5) % 6;
       flake.style.left = `${(i * 37 + 13) % 100}%`;
       flake.style.fontSize = `${size}px`;
-      flake.style.opacity = String(0.18 + ((i * 11) % 40) / 100);
-      flake.style.animationDuration = `${10 + (i * 7) % 18}s, ${7 + (i * 5) % 12}s`;
-      flake.style.animationDelay = `${-((i * 19) % 28)}s, ${-((i * 13) % 14)}s`;
-      flake.style.setProperty('--drift', `${-36 + (i * 23) % 72}px`);
+      flake.style.opacity = String(0.28 + ((i * 11) % 48) / 100);
+      flake.style.animationDuration = `${9 + (i * 7) % 17}s, ${6 + (i * 5) % 11}s`;
+      flake.style.animationDelay = `${-((i * 19) % 26)}s, ${-((i * 13) % 14)}s`;
+      flake.style.setProperty('--drift', `${-42 + (i * 23) % 84}px`);
       snow.appendChild(flake);
     }
   }
@@ -5688,9 +5621,7 @@ function applySettingsToUi() {
   const s = state.settings;
   const setAuto = document.getElementById('set-autostart');
   const setAutoConnect = document.getElementById('set-autoconnect');
-  const setAutoReconnect = document.getElementById('set-autoreconnect');
   const setBg = document.getElementById('set-background');
-  const setBackgroundUpdates = document.getElementById('set-background-updates');
   const setBypass = document.getElementById('set-bypass');
   const setDnsMode = document.getElementById('set-dns-mode');
   const setAdBlock = document.getElementById('set-adblock');
@@ -5701,9 +5632,7 @@ function applySettingsToUi() {
 
   if (setAuto) setAuto.checked = !!s.autoStart;
   if (setAutoConnect) setAutoConnect.checked = !!s.autoConnect;
-  if (setAutoReconnect) setAutoReconnect.checked = s.autoReconnect !== false;
   if (setBg) setBg.checked = !!s.stayConnectedInBackground;
-  if (setBackgroundUpdates) setBackgroundUpdates.checked = s.backgroundUpdates !== false;
   if (setBypass) setBypass.checked = !!s.bypassRu;
   if (setAdBlock) setAdBlock.checked = (s.adBlock || 'recommended') !== 'none';
   if (setDnsMode) setDnsMode.value = s.dnsMode || 'cloudflare';
@@ -5983,7 +5912,6 @@ function scheduleUpdateChecks() {
   }
   bindUpdateProgress();
   void loadUpdateOutcome();
-  if (state.settings.backgroundUpdates === false) return;
   void checkForUpdates();
   updateCheckTimer = setInterval(() => { void checkForUpdates(); }, UPDATE_CHECK_INTERVAL_MS);
 }
@@ -6188,7 +6116,6 @@ const modalFocusableSelector = 'button:not([disabled]), a[href], input:not([disa
 function openModal(id) {
   const modal = document.getElementById(id);
   if (!modal) return;
-  if (id === 'modal-faq') setFaqExpandedIndex(null);
   if (!activeModalId) focusBeforeModal = document.activeElement;
   activeModalId = id;
   modal.classList.remove('hidden');

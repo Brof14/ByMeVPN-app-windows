@@ -147,13 +147,13 @@ test('an update runs inside the application, never in a second window', () => {
   assert.match(app, /invoke\('update_install', \{ version: pendingUpdate\.version \}\)/);
 });
 
-test('background updates are on by default and can be switched off', () => {
+test('background updates always run and have no redundant switch', () => {
   assert.match(service, /"backgroundUpdates": true,/);
-  assert.match(service, /\\| "backgroundUpdates" \\|/);
-  assert.match(html, /id="set-background-updates" checked/);
-  assert.match(html, /data-i18n="background_updates_title"/);
-  assert.match(app, /handleSettingChange\('backgroundUpdates'/);
-  assert.match(app, /if \(state\.settings\.backgroundUpdates === false\) return;/);
+  assert.doesNotMatch(html, /id="set-background-updates"/);
+  assert.doesNotMatch(html, /data-i18n="background_updates_title"/);
+  assert.doesNotMatch(app, /handleSettingChange\('backgroundUpdates'/);
+  assert.doesNotMatch(app, /backgroundUpdates === false/);
+  assert.match(app, /void checkForUpdates\(\);/);
   assert.match(app, /setInterval\(\(\) => \{ void checkForUpdates\(\); \}, UPDATE_CHECK_INTERVAL_MS\)/);
 });
 

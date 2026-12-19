@@ -1126,7 +1126,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupWindowControls();
   setupEventListeners();
   initWinterExperience();
-  await loadInitialData();
+  try {
+    await loadInitialData();
+  } catch (error) {
+    showAuthScreen('login');
+    hideBootSplash();
+  }
 });
 
 // Window Controls (Minimize, Maximize, Close)
@@ -4197,9 +4202,7 @@ function priceNoteForOffer(code, offer) {
   const monthly = Math.ceil(offer.price * 30 / offer.days);
   const price = uiText(`${monthly} ₽`, `${monthly} RUB`);
   if (code === 'month') return uiText(`${price} за месяц`, `${price} per month`);
-  const bonus = {quarter: 1, half_year: 2, year: 3}[code] || 0;
-  return uiText(`${price} / месяц · 🎁 ${bonus} мес. в подарок`,
-    `${price}/month · 🎁 ${bonus} bonus month(s)`);
+  return uiText(`${price} / месяц`, `${price}/month`);
 }
 
 function androidBestValuePlan(offers) {
@@ -5152,18 +5155,18 @@ let winterFlybyTimer = null;
 function initWinterExperience() {
   const snow = document.getElementById('winter-snow');
   if (snow && !snow.childElementCount) {
-    const crystals = ['❄', '❄', '✻', '❄', '•', '✻', '❄', '•'];
-    for (let i = 0; i < 24; i += 1) {
+    const crystals = ['❄', '✻', '❅', '❆', '❄', '•', '❄', '✻'];
+    for (let i = 0; i < 90; i += 1) {
       const flake = document.createElement('span');
-      flake.className = 'winter-snowflake' + (i % 3 === 0 ? ' crystal' : '');
+      flake.className = 'winter-snowflake' + (i % 4 === 0 ? ' crystal' : '');
       flake.textContent = crystals[i % crystals.length];
-      const size = 6 + (i * 7) % 9;
-      flake.style.left = `${(i * 37 + 5) % 100}%`;
+      const size = 4 + (i * 11) % 13;
+      flake.style.left = `${(i * 37 + 13) % 100}%`;
       flake.style.fontSize = `${size}px`;
-      flake.style.opacity = String(0.32 + ((i * 13) % 40) / 100);
-      flake.style.animationDuration = `${14 + (i * 5) % 16}s, ${9 + (i * 3) % 14}s`;
-      flake.style.animationDelay = `${-((i * 17) % 24)}s, ${-((i * 11) % 12)}s`;
-      flake.style.setProperty('--drift', `${-22 + (i * 19) % 44}px`);
+      flake.style.opacity = String(0.25 + ((i * 17) % 55) / 100);
+      flake.style.animationDuration = `${10 + (i * 7) % 18}s, ${7 + (i * 5) % 12}s`;
+      flake.style.animationDelay = `${-((i * 19) % 28)}s, ${-((i * 13) % 14)}s`;
+      flake.style.setProperty('--drift', `${-36 + (i * 23) % 72}px`);
       snow.appendChild(flake);
     }
   }

@@ -4005,3 +4005,21 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
 .mobile-mode-hint:empty {
   display: none;
 }
+
+/* Brighter green VPN wordmark and a small New Year hat on it. */
+.titlebar-brand .neon-green,
+.sidebar-brand-text .neon-green,
+.auth-brand-name .neon-green {
+  color: #42f59b;
+  text-shadow: 0 0 10px rgba(66, 245, 155, 0.45);
+}
+.neon-green .new-year-hat {
+  display: inline-block;
+  position: relative;
+  margin-left: 2px;
+  width: 14px;
+  height: 10px;
+  vertical-align: super;
+  background: linear-gradient(135deg, #ff5a5a, #c62828);
+  clip-path: polygon(15% 100%, 50% 0, 85% 100%);
+}

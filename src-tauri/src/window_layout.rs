@@ -4,8 +4,8 @@ const MAX_MONITOR_AREA_SHARE: f64 = 0.70;
 const MAX_MONITOR_AXIS_SHARE: f64 = 0.90;
 // 1080x720 opens the desktop two-column workspace instead of a tablet-width
 // column on large monitors; fit_to_monitor still shrinks it on small screens.
-const TARGET_WIDTH: f64 = 1080.0;
-const TARGET_HEIGHT: f64 = 720.0;
+const TARGET_WIDTH: f64 = 720.0;
+const TARGET_HEIGHT: f64 = 540.0;
 
 // Pure geometry is independently tested; Windows DPI scaling is handled once
 // at the boundary in fit_to_monitor.

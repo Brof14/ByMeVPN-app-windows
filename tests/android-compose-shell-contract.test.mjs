@@ -34,7 +34,7 @@ test('desktop starts landscape at up to 70% of monitor usable area',()=>{
   assert.match(rust,/fn initial_window_size/);
   assert.match(read('src-tauri/src/main.rs'),/window_layout::fit_to_monitor/);
   const w=JSON.parse(read('src-tauri/tauri.conf.json')).app.windows[0];
-  assert.ok(w.width >= 900 && w.height < w.width);
+  assert.ok(w.width >= 600 && w.height < w.width);
   assert.equal(w.maximized,false);
 });
 

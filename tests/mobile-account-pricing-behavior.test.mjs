@@ -180,28 +180,28 @@ test('trial activation follows Android directly and confirms success after bound
   assert.match(html, /id="modal-trial-success"/);
 });
 
-test('password reset sends the entered email once and shows a neutral confirmation', async () => {
+test('email login sends a one-time code instead of using a password', async () => {
   const app = makeHarness();
   app.get('login-email').value = 'user@example.test';
-  app.get('login-email').checkValidity = () => true;
-  app.run("window.resetCalls=[]; window.__TAURI__={core:{invoke:async (cmd,args)=>{window.resetCalls.push({cmd,args});}}}; window.messages=[]; showToast=(message)=>window.messages.push(message)");
-  await app.run('handlePasswordReset()');
-  assert.equal(app.run('window.resetCalls.length'), 1);
-  assert.equal(app.run('window.resetCalls[0].cmd'), 'auth_request_password_reset');
-  assert.equal(app.run('window.resetCalls[0].args.email'), 'user@example.test');
-  assert.match(app.run('window.messages[0]'), /если/i);
+  app.run("window.calls=[]; window.__TAURI__={core:{invoke:async (cmd,args)=>{window.calls.push({cmd,args}); return {status:'accepted'};}}}; showToast=()=>{}");
+  await app.run("requestEmailCode('login')");
+  assert.equal(app.run('window.calls.length'), 1);
+  assert.equal(app.run('window.calls[0].cmd'), 'auth_request_email_code');
+  assert.equal(app.run('window.calls[0].args.email'), 'user@example.test');
+  assert.equal(app.get('email-code-panel').hidden, false);
+  assert.equal(app.get('email-code-description').textContent.includes('user@example.test'), true);
 });
 
-test('signed-in account can request a reset; Google accounts cannot', async () => {
+test('email verification consumes the six-digit code before storing an authenticated user', async () => {
   const app = makeHarness();
-  app.run("state.user={id:'a',email:'user@example.test',is_google:false}; window.calls=[]; window.__TAURI__={core:{invoke:async (cmd,args)=>window.calls.push({cmd,args})}}; showToast=()=>{}; updateUserUi()");
-  assert.equal(app.get('btn-account-password-reset').hidden, false);
-  await app.run('handleAccountPasswordReset()');
-  assert.equal(app.run('window.calls[0].args.email'), 'user@example.test');
-  app.run('state.user.is_google=true; updateUserUi()');
-  assert.equal(app.get('btn-account-password-reset').hidden, true);
-  await app.run('handleAccountPasswordReset()');
-  assert.equal(app.run('window.calls.length'), 1);
+  app.get('login-email').value = 'user@example.test';
+  app.run("window.calls=[]; window.__TAURI__={core:{invoke:async (cmd,args)=>{window.calls.push({cmd,args}); if(cmd==='auth_request_email_code') return {status:'accepted'}; if(cmd==='auth_verify_email_code') return {user:{id:'42',email:'user@example.test'},subscription:{status:'active'}};}}}; showToast=()=>{}; setSubscription=()=>{}; showAppShell=()=>{}");
+  await app.run("requestEmailCode('login')");
+  app.get('email-verification-code').value = '012345';
+  await app.run('handleEmailVerification()');
+  assert.equal(app.run('window.calls[1].cmd'), 'auth_verify_email_code');
+  assert.equal(app.run('window.calls[1].args.code'), '012345');
+  assert.equal(app.run("state.user.id"), '42');
 });
 
 test('renewal cancellation requires confirmation and the checked account generation', async () => {
@@ -343,14 +343,13 @@ test('Android active account renders real remaining days and a single active acc
   assert.equal(app.get('btn-account-trial').hidden,true);
 });
 
-test('account security sheet displays the signed-in profile and hides password reset for Google', () => {
-  const app=makeHarness();
+test('account security sheet displays profile details and contains no password actions', () => {
+  const app = makeHarness();
   app.run("state.user={name:'Alex',email:'alex@example.test',is_google:false}; updateUserUi()");
-  assert.equal(app.get('account-settings-profile-name').textContent,'Alex');
-  assert.equal(app.get('account-settings-profile-email').textContent,'alex@example.test');
-  assert.equal(app.get('btn-account-password-reset').hidden,false);
-  app.run("state.user={name:'Alex',email:'alex@example.test',is_google:true}; updateUserUi()");
-  assert.equal(app.get('btn-account-password-reset').hidden,true);
+  assert.equal(app.get('account-settings-profile-name').textContent, 'Alex');
+  assert.equal(app.get('account-settings-profile-email').textContent, 'alex@example.test');
+  assert.equal(html.includes('btn-account-password-reset'), false);
+  assert.equal(html.includes('modal-password-reset'), false);
 });
 
 test('unknown entitlement cannot imply paid access or activate a trial',()=>{

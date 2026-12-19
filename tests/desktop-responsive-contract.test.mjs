@@ -5,24 +5,33 @@ import { readFileSync } from 'node:fs';
 const read = name => readFileSync(new URL('../'+name,import.meta.url),'utf8');
 const html = read('ui/index.html');
 const desktop = read('ui/desktop-layout.css');
+const mobile = read('ui/mobile-parity.css');
+const winter = read('ui/winter.css');
+const app = read('ui/app.js');
 
-test('desktop shell uses persistent workstation navigation and full-width content', () => {
+test('Windows keeps the Android single-column shell at every window size', () => {
   assert.match(html, /<link rel="stylesheet" href="\.\/desktop-layout\.css">/);
   assert.ok(html.indexOf('mobile-parity.css') < html.indexOf('desktop-layout.css'));
-  assert.match(desktop, /@media\s*\(min-width:\s*760px\)/);
-  assert.match(desktop, /\.app-shell-layout\s+\.app-sidebar\s*\{[^}]*position:\s*relative/s);
-  assert.match(desktop, /\.app-shell-layout\s+\.sidebar-nav\s*\{[^}]*flex-direction:\s*column/s);
-  assert.match(desktop, /\.app-shell-layout\s+\.app-main-frame\s*\{[^}]*flex:\s*1\s+1\s+auto/s);
-  // Android keeps one centered power control above a bottom dock; the wide
-  // layout widens that column instead of splitting it in two.
-  assert.match(desktop, /@media\s*\(min-width:\s*1060px\)[\s\S]*?#tab-home\.active\s*\{[^}]*flex-direction:\s*column/s);
-  assert.match(desktop, /@media\s*\(min-width:\s*1060px\)[\s\S]*?#tab-home\.active\s*\{[^}]*justify-content:\s*center/s);
+  // The old desktop sidebar / two-column home overrides were removed; the
+  // shell now behaves like the phone app at every window width.
+  assert.doesNotMatch(desktop, /@media\s*\(\s*min-width:\s*760px\s*\)/);
+  assert.match(mobile, /\.app-shell-layout \.sidebar-nav\s*\{[^}]*max-width:\s*560px/s);
+  assert.match(mobile, /\.app-shell-layout \.sidebar-nav\s*\{[^}]*grid-template-columns:\s*repeat\(3/s);
+  assert.match(mobile, /\.app-shell-layout \.app-main-frame\s*\{[^}]*height:\s*calc\(100% - 72px\)/s);
+  assert.match(mobile, /\.app-shell-layout #tab-home\.active\s*\{[^}]*height:\s*100%/s);
+  assert.match(mobile, /\.app-shell-layout #tab-home\.active\s*\{[^}]*overflow:\s*hidden/s);
+  assert.match(mobile, /\.app-shell-layout \.app-tab-pages:has\(#tab-home\.active\)\s*\{\s*overflow:\s*hidden/s);
 });
 
-test('desktop server selection is a centered dialog with search available', () => {
-  assert.match(desktop, /@media\s*\(min-width:\s*760px\)[\s\S]*?#tab-servers\.active\s*\{[^}]*align-items:\s*center/s);
-  assert.match(desktop, /#tab-servers\s+\.mobile-sheet-drag\s*\{\s*display:\s*none/s);
-  assert.match(desktop, /#tab-servers\s+\.search-input-box\s*\{\s*display:\s*flex/s);
+test('inactive tabs never leak under Home', () => {
+  assert.match(winter, /\.tab-content:not\(\.active\)\s*\{\s*display:\s*none\s*!important/s);
+  assert.match(winter, /#tab-whitelist\.active\s*\{\s*display:\s*flex/s);
+});
+
+test('whitelist payment page can be opened', () => {
+  assert.match(html, /id="btn-whitelist-open-payment"/);
+  assert.match(app, /openWhitelistPaymentPage/);
+  assert.match(app, /whitelist_open_payment/);
 });
 
 test('desktop-only styles do not move Android snackbars into the titlebar area', () => {
@@ -32,10 +41,10 @@ test('desktop-only styles do not move Android snackbars into the titlebar area',
 
 test('a status verification failure is shown as persistent inline warning, not repeated toast', () => {
   assert.match(html, /id="home-verification-notice"/);
-  const js = read('ui/app.js');
-  assert.match(js, /home-verification-notice/);
-  assert.doesNotMatch(js,/showToast\(state\.vpnVerified\s*\?/);
+  assert.match(app, /home-verification-notice/);
+  assert.doesNotMatch(app,/showToast\(state\.vpnVerified\s*\?/);
 });
+
 test('sign-in stays one centered Android-style column at every desktop size', () => {
   assert.match(desktop, /#view-auth\.auth-view\s*\{[^}]*flex-direction:\s*column/s);
   assert.match(desktop, /#view-auth\.auth-view\s*\{[^}]*align-items:\s*center/s);
@@ -45,8 +54,6 @@ test('sign-in stays one centered Android-style column at every desktop size', ()
 });
 
 test('no-plan shield keeps the Android 130dp compact and 210dp full-size rules', () => {
-  const parity = read('ui/mobile-parity.css');
-  assert.match(parity, /#tab-home \.no-plan-shield-circle\s*\{[^}]*width:\s*clamp\(130px,\s*30dvh,\s*210px\)/s);
-  assert.match(parity, /@media\s*\(max-height:\s*600px\)[\s\S]*?\.no-plan-shield-circle\s*\{\s*width:\s*130px;\s*height:\s*130px/s);
+  assert.match(mobile, /#tab-home \.no-plan-shield-circle\s*\{[^}]*width:\s*clamp\(130px,\s*30dvh,\s*210px\)/s);
+  assert.match(mobile, /@media\s*\(max-height:\s*600px\)[\s\S]*?\.no-plan-shield-circle\s*\{\s*width:\s*130px;\s*height:\s*130px/s);
 });
-

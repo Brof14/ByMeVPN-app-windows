@@ -1,6 +1,6 @@
 [package]
 name = "bymevpn-setup"
-version = "0.0.8"
+version = "0.0.9"
 description = "ByMeVPN installer and uninstaller for Windows"
 authors = ["ByMeVPN"]
 edition = "2021"

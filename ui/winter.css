@@ -73,7 +73,7 @@ html.winter-paused .winter-garland::before,
   position: relative;
   flex: 0 0 auto;
   width: 100%;
-  height: 84px;
+  height: clamp(52px, 10.5dvh, 84px);
   overflow: hidden;
   pointer-events: none;
 }
@@ -83,7 +83,7 @@ html.winter-paused .winter-garland::before,
   left: 0;
   display: flex;
   align-items: center;
-  height: 84px;
+  height: 100%;
   width: max-content;
   animation: winter-flyby-run 12s linear infinite;
   will-change: transform;
@@ -117,12 +117,8 @@ html.winter-paused .winter-garland::before,
   background: #d8b77a;
   border-radius: 1px;
 }
-.winter-convoy svg { width: 236px; height: 80px; flex: 0 0 auto; overflow: visible; }
-@media (max-height: 760px) {
-  .winter-flyby { height: 66px; }
-  .winter-convoy { height: 66px; }
-  .winter-convoy svg { width: 196px; height: 64px; }
-}
+.winter-convoy svg { height: 100%; width: auto; max-width: 236px; flex: 0 0 auto; overflow: visible; }
+.winter-convoy-banner { flex: 0 0 auto; white-space: normal; }
 
 /* ---------- Countdown / New Year celebration card ---------- */
 .winter-countdown,
@@ -140,7 +136,7 @@ html.winter-paused .winter-garland::before,
 }
 .winter-countdown.hidden,
 .winter-celebration.hidden { display: none; }
-.winter-countdown-label { color: #ffd98a; font-size: 13px; font-weight: 650; white-space: nowrap; }
+.winter-countdown-label { flex: 1 1 auto; min-width: 0; color: #ffd98a; font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .winter-countdown-cells { display: flex; gap: 4px; }
 .winter-countdown-cell {
   display: flex;
@@ -186,23 +182,22 @@ html.winter-paused .winter-garland::before,
 .auth-brand-name::before {
   content: '';
   position: absolute;
-  left: 1px;
-  right: 1px;
-  bottom: -6px;
-  height: 6px;
-  border-radius: 50% / 100% 100% 60% 60%;
-  background: linear-gradient(180deg, #f7fbff, #bfd7e6);
-  box-shadow: 0 1px 4px rgba(155, 216, 255, 0.35);
+  left: 4px;
+  right: 4px;
+  bottom: -3px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(247, 251, 255, 0.12), rgba(247, 251, 255, 0.85) 14%, rgba(191, 215, 230, 0.8) 86%, rgba(247, 251, 255, 0.12));
   pointer-events: none;
 }
 .mobile-header-brand::after,
 .auth-brand-name::after {
   content: '';
   position: absolute;
-  top: -13px;
-  right: -10px;
-  width: 34px;
-  height: 24px;
+  top: -9px;
+  right: -7px;
+  width: 25px;
+  height: 18px;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 28'%3E%3Cpath d='M6 24C10 14 22 6 32 4c3 5-2 12-9 16-5 3-11 4-17 4Z' fill='%23d95661'/%3E%3Cpath d='M4 23c6-1 12 0 18 1 5 1 11 1 14-1 1 3-3 5-8 5H8c-3 0-5-2-4-5Z' fill='%23f7fbff'/%3E%3Ccircle cx='33' cy='5' r='4' fill='%23f7fbff'/%3E%3C/svg%3E") center / contain no-repeat;
   pointer-events: none;
 }
@@ -327,7 +322,10 @@ html.winter-paused .winter-garland::before,
 .trial-payment-status.fulfilled, .whitelist-status.fulfilled { color: var(--neon-green); }
 
 /* ---------- Allowlist traffic screen ---------- */
-#tab-whitelist { display: flex; flex-direction: column; gap: 10px; }
+/* Never let an inactive secondary screen leak under Home (0.0.9 displayed
+   the allowlist panel on the home screen because this rule set display:flex). */
+.tab-content:not(.active) { display: none !important; }
+#tab-whitelist.active { display: flex; flex-direction: column; gap: 10px; }
 .mobile-whitelist-head { display: flex; align-items: center; gap: 12px; }
 .mobile-whitelist-head h2 { font-size: 23px; font-weight: 650; letter-spacing: -0.6px; }
 .whitelist-desc { color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
@@ -365,4 +363,8 @@ html.winter-paused .winter-garland::before,
   cursor: pointer;
 }
 .whitelist-link:focus-visible { outline: 2px solid var(--neon-green); outline-offset: 2px; }
-#btn-whitelist-pay { width: 100%; }
+#btn-whitelist-pay,
+#btn-whitelist-check,
+#btn-whitelist-open-payment { width: 100%; }
+#btn-whitelist-check,
+#btn-whitelist-open-payment { min-height: 46px; border-radius: 14px; }

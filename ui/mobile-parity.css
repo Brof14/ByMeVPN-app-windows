@@ -2805,3 +2805,189 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
 .server-item-flag.country-flag[data-country="AE"] { background-image: linear-gradient(to right, #ce1126 0 26%, transparent 26%), linear-gradient(to bottom, #00732f 0 33.33%, #fff 33.33% 66.66%, #000 66.66%); }
 .chip-flag.country-flag[data-country="AE"]::before,
 .server-item-flag.country-flag[data-country="AE"]::before { content: ""; }
+
+/* =========================================================
+ * Windows 0.0.9: Android single-column shell on every window size.
+ * The app keeps the phone composition: centered content column, bottom
+ * navigation, fixed non-scrolling home viewport.
+ * ========================================================= */
+.app-shell-layout .app-sidebar {
+  position: absolute;
+  inset: auto 0 0;
+  width: 100%;
+  height: 72px;
+  padding: 0;
+  flex-direction: row;
+  align-items: center;
+  border: 0;
+  border-top: 1px solid #1c3566;
+  background: #061028;
+  z-index: 30;
+}
+.app-shell-layout .sidebar-brand { display: none; }
+.app-shell-layout .sidebar-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  max-width: 560px;
+  height: 100%;
+  margin: 0 auto;
+  gap: 0;
+}
+.app-shell-layout .sidebar-tab {
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: 4px;
+  padding: 10px 3px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #6d86ab;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+}
+.app-shell-layout .sidebar-tab:hover,
+.app-shell-layout .sidebar-tab.active {
+  background: transparent;
+  border: 0;
+  color: #2ee9b8;
+}
+.app-shell-layout .sidebar-tab.active::before { display: none; }
+.app-shell-layout .sidebar-tab.active::after {
+  content: '';
+  width: 25px;
+  height: 3px;
+  flex: 0 0 3px;
+  border-radius: 5px;
+  background: #2ee9b8;
+}
+.app-shell-layout .app-main-frame {
+  width: 100%;
+  height: calc(100% - 72px);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.app-shell-layout .app-top-header {
+  width: 100%;
+  height: 66px;
+  min-height: 66px;
+  margin: 0;
+  padding: 11px max(22px, calc((100% - 560px) / 2));
+  flex: 0 0 auto;
+  border-bottom: 1px solid #14233d;
+}
+.app-shell-layout #mobile-header-brand { display: inline-flex; }
+.app-shell-layout #page-title.hidden { display: none !important; }
+.app-shell-layout #page-title:not(.hidden) { display: block; }
+.app-shell-layout .app-tab-pages {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.app-shell-layout .app-tab-pages > .tab-content:not(#tab-home) {
+  width: min(100%, 620px);
+  max-width: 620px;
+  margin-inline: auto;
+  padding: 10px 22px 28px;
+}
+
+/* Fixed viewport home: the dock never hides behind the navigation bar. */
+.app-shell-layout .app-tab-pages:has(#tab-home.active) { overflow: hidden; }
+.app-shell-layout #tab-home.active {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+#tab-home > .home-state-box:not(.hidden) {
+  flex: 1 1 0;
+  min-height: 0;
+  min-width: 0;
+}
+#tab-home .mobile-status-layout {
+  height: 100%;
+  min-height: 0;
+  padding: 4px 20px 0;
+  justify-content: space-between;
+}
+#tab-home .mobile-power-space {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 4px 0 8px;
+}
+#tab-home .pulse-power-ring {
+  width: clamp(132px, 25dvh, 240px);
+  height: clamp(132px, 25dvh, 240px);
+}
+#tab-home .mobile-status-summary { padding-bottom: 4px; gap: 4px; }
+#tab-home .status-title-text { font-size: clamp(21px, 3.2dvh, 26px); }
+#tab-home .mobile-home-dock {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 4px 20px 10px;
+  gap: 8px;
+}
+#tab-home .mobile-server-card {
+  min-height: 90px;
+  padding: 12px 14px 12px 16px;
+  border-radius: 18px;
+}
+#tab-home .mobile-subscription-card {
+  min-height: 56px;
+  padding: 9px 14px;
+  border-radius: 16px;
+}
+#tab-home .mobile-no-plan {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  min-height: 0;
+  height: 100%;
+  padding: 4px 20px 6px;
+  justify-content: space-between;
+}
+#tab-home .no-plan-shield-circle {
+  width: clamp(100px, 20dvh, 180px);
+  height: clamp(100px, 20dvh, 180px);
+  margin-bottom: 10px;
+}
+#tab-home .no-plan-headline { font-size: clamp(21px, 3.2dvh, 26px); }
+#tab-home .no-plan-desc { margin: 4px 0 10px; }
+#tab-home .no-plan-trial-dock { padding: 13px 15px; border-radius: 18px; }
+#tab-home .no-plan-trial-dock h3 { font-size: 21px; }
+#tab-home .no-plan-trial-dock p { margin-bottom: 8px; }
+#tab-home .trial-feature-list { gap: 5px; }
+#tab-home .mobile-pricing-link { padding: 8px 0 2px; }
+
+@media (max-height: 680px) {
+  #tab-home .mobile-server-card { min-height: 76px; padding-block: 9px; }
+  #tab-home .mobile-subscription-card { min-height: 48px; padding-block: 7px; }
+  #tab-home .mobile-home-dock { gap: 6px; padding-bottom: 6px; }
+  #tab-home .mobile-location-title { margin-bottom: 4px; }
+  #tab-home .mobile-server-copy > span { font-size: 10.5px; }
+  #tab-home .mobile-subscription-copy > span { font-size: 10.5px; }
+  #tab-home .no-plan-trial-dock { padding: 10px 13px; }
+  #tab-home .mobile-pricing-link { padding: 4px 0 0; }
+}
+@media (max-height: 600px) {
+  #tab-home .mobile-status-layout { padding-top: 0; }
+  #tab-home .pulse-power-ring { width: clamp(112px, 24dvh, 168px); height: clamp(112px, 24dvh, 168px); }
+  #tab-home .status-title-text { font-size: 20px; }
+  #tab-home .connection-substatus { font-size: 12px; }
+  #tab-home .mobile-server-card { min-height: 68px; }
+  #tab-home .mobile-subscription-card { min-height: 44px; }
+  #tab-home .no-plan-trial-dock h3 { font-size: 18px; }
+  #tab-home .trial-feature-list { display: none; }
+}

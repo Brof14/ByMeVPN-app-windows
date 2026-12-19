@@ -188,6 +188,7 @@ const I18N = {
     whitelist_disabled: "Покупка из приложения пока не включена на сервере.",
     whitelist_pay_action: "Оплатить пакет",
     whitelist_check_action: "Проверить статус оплаты",
+    whitelist_open_payment: "Открыть страницу оплаты",
     whitelist_open_profile: "Профиль пакета готов. Открыть ссылку",
     whitelist_buy_again: "Купить ещё пакет",
     whitelist_choose_plan: "Выбрать основную подписку",
@@ -665,6 +666,7 @@ const I18N = {
     whitelist_disabled: "In-app purchases have not been enabled on the server yet.",
     whitelist_pay_action: "Pay for package",
     whitelist_check_action: "Check payment status",
+    whitelist_open_payment: "Open payment page",
     whitelist_open_profile: "Package profile is ready. Open link",
     whitelist_buy_again: "Buy another package",
     whitelist_choose_plan: "Choose a main subscription",
@@ -1698,6 +1700,7 @@ function switchTab(tabId) {
   titleEl?.classList?.toggle('hidden', homeHeader || tabId === 'tab-pricing');
   if (tabId === 'tab-trial') updateTrialScreen();
   if (tabId === 'tab-whitelist') updateWhitelistScreen();
+  if (typeof updateWinterFlybyCaption === 'function') updateWinterFlybyCaption();
 }
 
 function getPageBackTarget(tabId) {
@@ -1899,8 +1902,8 @@ function setupEventListeners() {
   document.getElementById('btn-trial-check')?.addEventListener('click', handleCheckTrialPayment);
   document.getElementById('trial-autorenew-consent')?.addEventListener('change', updateTrialScreen);
   document.getElementById('btn-account-open-whitelist')?.addEventListener('click', openWhitelistScreen);
-  document.getElementById('btn-whitelist-back')?.addEventListener('click', () => switchTab('tab-account'));
   document.getElementById('btn-whitelist-pay')?.addEventListener('click', handleWhitelistPay);
+  document.getElementById('btn-whitelist-open-payment')?.addEventListener('click', openWhitelistPaymentPage);
   document.getElementById('btn-whitelist-check')?.addEventListener('click', handleWhitelistCheck);
   document.getElementById('btn-whitelist-again')?.addEventListener('click', handleWhitelistAgain);
   document.getElementById('btn-whitelist-open-profile')?.addEventListener('click', () => {
@@ -5050,6 +5053,10 @@ function updateWhitelistScreen() {
     status.classList.toggle('hidden', !text);
     status.classList.toggle('fulfilled', state.whitelistPaymentStatus === 'fulfilled');
   }
+  const openPayment = document.getElementById('btn-whitelist-open-payment');
+  if (openPayment) {
+    openPayment.classList.toggle('hidden', !state.whitelistOrderId || !state.whitelistPaymentUrl || state.whitelistPaymentStatus === 'fulfilled');
+  }
   const check = document.getElementById('btn-whitelist-check');
   if (check) {
     check.classList.toggle('hidden', !state.whitelistOrderId || state.whitelistPaymentStatus === 'fulfilled');
@@ -5117,11 +5124,22 @@ async function handleWhitelistCheck() {
   }
 }
 
+async function openWhitelistPaymentPage() {
+  if (!state.whitelistPaymentUrl) return;
+  try {
+    await invoke('open_external_url', { url: state.whitelistPaymentUrl });
+  } catch (err) {
+    state.whitelistError = typeof err === 'string' ? err : err?.message || uiText('Не удалось открыть страницу оплаты.', 'Could not open the payment page.');
+    updateWhitelistScreen();
+  }
+}
+
 function handleWhitelistAgain() {
   state.whitelistOrderId = null;
   state.whitelistPaymentUrl = null;
   state.whitelistPaymentStatus = null;
   state.whitelistProfileUrl = null;
+  state.whitelistError = '';
   state.whitelistRequestId = checkoutRequestId();
   updateWhitelistScreen();
 }
@@ -6026,6 +6044,8 @@ function applyLanguage(lang) {
   });
 
   // Recompute dynamic server/account/status labels as well as static titles.
+  if (typeof updateWinterFlybyCaption === 'function') updateWinterFlybyCaption();
+  if (typeof updateWinterClock === 'function') updateWinterClock();
   switchTab(state.currentTab);
   updateVpnUi();
   updateSubscriptionUi();

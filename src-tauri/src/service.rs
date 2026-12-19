@@ -1861,7 +1861,9 @@ fn payment_url_is_allowed(url: &str) -> bool {
         && (host == "yookassa.ru"
             || host.ends_with(".yookassa.ru")
             || host == "yoomoney.ru"
-            || host.ends_with(".yoomoney.ru"))
+            || host.ends_with(".yoomoney.ru")
+            || host == "nspk.ru"
+            || host.ends_with(".nspk.ru"))
         && parsed.port().is_none_or(|port| port == 443)
         && parsed.username().is_empty()
         && parsed.password().is_none()
@@ -3221,7 +3223,9 @@ pub fn open_external_url(url: String) -> Result<(), String> {
     ) || host == "yookassa.ru"
         || host.ends_with(".yookassa.ru")
         || host == "yoomoney.ru"
-        || host.ends_with(".yoomoney.ru");
+        || host.ends_with(".yoomoney.ru")
+        || host == "nspk.ru"
+        || host.ends_with(".nspk.ru");
 
     if parsed.scheme() != "https"
         || !is_allowed_host
@@ -3642,6 +3646,7 @@ mod tests {
         assert!(!payment_url_is_allowed("https://yookassa.ru.attacker.net/"));
         assert!(!payment_url_is_allowed("https://evil@yookassa.ru/"));
         assert!(!payment_url_is_allowed("https://yookassa.ru:8443/checkout"));
+        assert!(payment_url_is_allowed("https://qr.nspk.ru/checkout/test"));
     }
 
     #[test]

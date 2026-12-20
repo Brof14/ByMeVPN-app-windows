@@ -109,7 +109,7 @@
             <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#tbShieldGrad)"/>
           </svg>
         </div>
-        <span class="titlebar-brand">ByMe<span class="neon-green">VPN<span class="new-year-hat" aria-hidden="true"></span></span></span>
+        <span class="titlebar-brand">ByMe<span class="neon-green">VPN</span></span>
       </div>
       <div class="window-controls">
         <button id="btn-minimize" class="win-btn" aria-label="Свернуть" data-i18n-title="window_minimize">
@@ -131,6 +131,7 @@
       <!-- AUTH VIEW (Screen 1 Login & Screen 2 Register) -->
       <!-- ============================================== -->
       <section id="view-auth" class="view-panel auth-view hidden" data-auth-mode="login" aria-label="ByMeVPN">
+        <div class="auth-pine-garland" aria-hidden="true"></div>
         <svg class="auth-icon-library" aria-hidden="true" width="0" height="0">
           <symbol id="auth-mail-icon" viewBox="0 0 24 24">
             <rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>
@@ -146,6 +147,7 @@
           <div class="auth-hero-content">
             <div class="hero-shield-emblem">
               <div class="shield-halo-glow"></div>
+              <span class="hero-santa-hat" aria-hidden="true"></span>
               <svg width="110" height="124" viewBox="0 0 92 104" fill="none" class="auth-shield-svg">
                 <defs>
                   <linearGradient id="authShieldGrad" x1="2" y1="80" x2="94" y2="17" gradientUnits="userSpaceOnUse">
@@ -162,9 +164,8 @@
                 <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#authShieldGrad)"/>
               </svg>
             </div>
-            <h1 class="auth-brand-name">ByMe<span class="neon-green">VPN<span class="new-year-hat" aria-hidden="true"></span></span></h1>
-            <p class="auth-slogan auth-login-slogan" data-i18n="auth_login_slogan">VPN для ваших устройств</p>
-            <p class="auth-slogan auth-register-slogan" data-i18n="auth_register_slogan">Создайте защищенный аккаунт</p>
+            <h1 class="auth-brand-name">ByMe<span class="neon-green">VPN</span></h1>
+            <p class="auth-slogan auth-login-slogan" data-i18n="auth_login_slogan">Вход или регистрация</p>
           </div>
         </div>
 
@@ -179,45 +180,40 @@
                 <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84C6.71 7.31 9.14 5.38 12 5.38z"/>
               </svg>
               <span data-i18n="continue_google">Продолжить с Google</span>
-              <span class="btn-arrow">›</span>
+              <span class="btn-arrow" aria-hidden="true">›</span>
             </button>
 
             <button type="button" id="btn-tg-login-modal" class="btn-telegram-inner">
               <svg class="byme-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.7 3.2 18.6 20c-.2 1.2-.9 1.5-1.8 1l-5-3.7-2.4 2.3c-.3.3-.6.6-1.2.6l.4-5.1 9.3-8.4c.4-.4-.1-.6-.6-.3L5.8 13.7.9 12.2c-1.1-.3-1.1-1.1.2-1.6L20.2 3c.9-.3 1.7.2 1.5 1.2Z"/></svg>
-              <span data-i18n="tg_login_btn">Войти через Telegram</span>
+              <span data-i18n="tg_login_btn">Продолжить с Telegram</span>
+              <span class="btn-arrow" aria-hidden="true">›</span>
             </button>
 
             <div class="auth-divider">
-              <span data-i18n="or_email">или по почте</span>
+              <span data-i18n="or_email">или</span>
             </div>
 
             <form id="form-login" class="auth-form-fields" novalidate>
               <div class="input-field-box">
                 <svg class="field-icon" aria-hidden="true"><use href="#auth-mail-icon"/></svg>
-                <input type="email" id="login-email" data-i18n-placeholder="email_placeholder" placeholder="Адрес эл. почты" required autocomplete="email" aria-describedby="login-email-error" />
+                <input type="email" id="login-email" data-i18n-placeholder="email_placeholder" placeholder="Email" required autocomplete="email" aria-describedby="login-email-error" />
               </div>
               <p id="login-email-error" class="auth-field-error hidden" role="status"></p>
-              <div class="input-field-box">
+              <div id="login-password-box" class="input-field-box hidden">
                 <svg class="field-icon" aria-hidden="true"><use href="#auth-lock-icon"/></svg>
                 <input type="password" id="login-password" data-i18n-placeholder="password_placeholder" placeholder="Пароль" required autocomplete="current-password" aria-describedby="login-password-error" />
                 <button type="button" class="btn-password-toggle" aria-label="Показать пароль" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#auth-eye-icon"/><path class="auth-eye-slash" d="m4 4 16 16"/></svg></button>
               </div>
               <p id="login-password-error" class="auth-field-error hidden" role="status"></p>
-              <button type="button" id="btn-reset-password" class="neon-link auth-reset" data-i18n="reset_password">Забыли пароль?</button>
               <p id="login-auth-error" class="auth-form-error hidden" role="alert"></p>
               <button type="submit" id="btn-submit-login" class="btn-primary auth-submit-btn">
-                <span data-i18n="sign_in">Войти</span>
-                <span class="btn-arrow">›</span>
+                <span id="login-submit-label" data-i18n="get_code">Получить код</span>
               </button>
             </form>
 
             <div id="auth-session-recovery" class="auth-session-recovery hidden">
               <p id="auth-session-message" class="auth-form-error" role="status"></p>
               <button type="button" id="btn-retry-session" class="btn-secondary" data-i18n="auth_retry_session">Повторить проверку аккаунта</button>
-            </div>
-            <div class="auth-switch-link">
-              <span data-i18n="no_account">Нет аккаунта?</span>
-              <a href="#" id="link-goto-register" class="neon-link" data-i18n="register_link">Зарегистрироваться ›</a>
             </div>
           </div>
 
@@ -245,7 +241,7 @@
             <form id="form-register" class="auth-form-fields" novalidate>
               <div class="input-field-box">
                 <svg class="field-icon" aria-hidden="true"><use href="#auth-mail-icon"/></svg>
-                <input type="email" id="register-email" data-i18n-placeholder="email_placeholder" placeholder="Адрес эл. почты" required autocomplete="email" aria-describedby="register-email-error" />
+                <input type="email" id="register-email" data-i18n-placeholder="email_placeholder" placeholder="Email" required autocomplete="email" aria-describedby="register-email-error" />
               </div>
               <p id="register-email-error" class="auth-field-error hidden" role="status"></p>
               <div class="input-field-box">
@@ -294,7 +290,7 @@
                 <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#sbShieldGrad)"/>
               </svg>
             </div>
-            <span class="sidebar-brand-text">ByMe<span class="neon-green">VPN<span class="new-year-hat" aria-hidden="true"></span></span></span>
+            <span class="sidebar-brand-text">ByMe<span class="neon-green">VPN</span></span>
           </div>
 
           <nav class="sidebar-nav" aria-label="ByMeVPN">
@@ -311,6 +307,7 @@
               <span class="tab-label" data-i18n="nav_account">Аккаунт</span>
             </button>
           </nav>
+          <span class="sidebar-version">v0.0.14</span>
         </aside>
 
         <!-- Right Content Frame -->
@@ -319,7 +316,7 @@
           <!-- Top Navigation Header -->
           <div class="app-top-header">
             <div class="header-left">
-              <div id="mobile-header-brand" class="mobile-header-brand"><span class="mobile-header-shield" aria-hidden="true"></span><span>ByMe<strong class="neon-green">VPN<span class="new-year-hat" aria-hidden="true"></span></strong></span></div>
+              <div id="mobile-header-brand" class="mobile-header-brand"><span class="mobile-header-shield" aria-hidden="true"></span><span>ByMe<strong class="neon-green">VPN</strong></span></div>
               <button type="button" id="btn-page-back" class="android-topbar-back hidden" aria-label="Назад" data-i18n-title="back" title="Назад">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
               </button>
@@ -370,7 +367,7 @@
                   <div class="mobile-power-space">
                     <button type="button" id="vpn-power-ring" class="pulse-power-ring ring-connected"
                          aria-label="Выключить VPN" data-i18n-title="vpn_toggle_label" aria-pressed="true" aria-busy="false">
-                      <div class="inner-shield-circle" aria-hidden="true"><img class="vpn-shield-image" src="./assets/byme-connect-shield.png" alt="" draggable="false"><svg class="vpn-shield-mark" width="175" height="198" viewBox="0 0 92 104" fill="none">
+                      <div class="inner-shield-circle" aria-hidden="true"><span class="home-santa-hat"></span><img class="vpn-shield-image" src="./assets/byme-connect-shield.png" alt="" draggable="false"><svg class="vpn-shield-mark" width="175" height="198" viewBox="0 0 92 104" fill="none">
             <defs>
               <linearGradient id="vpnPowerActiveGrad" x1="2" y1="80" x2="94" y2="17" gradientUnits="userSpaceOnUse">
                 <stop stop-color="#0077ff"/>
@@ -386,7 +383,7 @@
                   <div class="mobile-status-summary">
                     <div class="connection-status-headline">
                       <span class="status-check-icon" aria-hidden="true">✓</span>
-                      <h2 class="status-title-text" data-i18n="vpn_connected">VPN запущен</h2>
+                      <h2 class="status-title-text" data-i18n="vpn_connected">VPN подключён</h2>
                     </div>
                     <p class="connection-substatus">
                       <span data-i18n="conn_secured">Соединение установлено</span>
@@ -406,7 +403,7 @@
                   <div class="mobile-power-space">
                     <button type="button" id="vpn-power-ring-off" class="pulse-power-ring ring-off"
                          aria-label="Включить VPN" data-i18n-title="vpn_toggle_label" aria-pressed="false" aria-busy="false">
-                      <div class="inner-shield-circle" aria-hidden="true"><img class="vpn-shield-image" src="./assets/byme-connect-shield.png" alt="" draggable="false"><svg class="vpn-shield-mark" width="175" height="198" viewBox="0 0 92 104" fill="none">
+                      <div class="inner-shield-circle" aria-hidden="true"><span class="home-santa-hat"></span><img class="vpn-shield-image" src="./assets/byme-connect-shield.png" alt="" draggable="false"><svg class="vpn-shield-mark" width="175" height="198" viewBox="0 0 92 104" fill="none">
             <defs>
               <linearGradient id="vpnPowerInactiveGrad" x1="2" y1="80" x2="94" y2="17" gradientUnits="userSpaceOnUse">
                 <stop stop-color="#0077ff"/>
@@ -440,9 +437,9 @@
                 <div id="winter-countdown" class="winter-countdown" role="status">
                   <span class="winter-countdown-label" data-i18n="new_year_countdown">До Нового года</span>
                   <div class="winter-countdown-cells">
-                    <span class="winter-countdown-cell"><strong id="winter-days">00</strong><span data-i18n="new_year_days">ДНЕЙ</span></span>
-                    <span class="winter-countdown-cell"><strong id="winter-hours">00</strong><span data-i18n="new_year_hours">ЧАСОВ</span></span>
-                    <span class="winter-countdown-cell"><strong id="winter-minutes">00</strong><span data-i18n="new_year_minutes">МИН</span></span>
+                    <span class="winter-countdown-cell"><strong id="winter-days">00</strong><span data-i18n="new_year_days">дн</span></span>
+                    <span class="winter-countdown-cell"><strong id="winter-hours">00</strong><span data-i18n="new_year_hours">ч</span></span>
+                    <span class="winter-countdown-cell"><strong id="winter-minutes">00</strong><span data-i18n="new_year_minutes">мин</span></span>
                   </div>
                 </div>
                 <button type="button" id="home-error-support" class="mobile-error-support hidden">
@@ -457,7 +454,7 @@
                 </button>
                 <div class="mobile-server-card">
                   <div id="row-server-info" class="mobile-location-content" role="button" tabindex="0">
-                    <span id="home-server-card-title" class="mobile-location-title" data-i18n="home_location_title">МЕСТОПОЛОЖЕНИЕ</span>
+                    <span id="home-server-card-title" class="mobile-location-title" data-i18n="home_location_title">ТЕКУЩЕЕ МЕСТОПОЛОЖЕНИЕ</span>
                     <div class="mobile-location-row">
                       <span id="home-server-flag" class="chip-flag" aria-hidden="true">🌐</span>
                       <span class="mobile-server-copy">
@@ -484,6 +481,7 @@
                     <strong id="home-sub-title">—</strong>
                     <span id="home-sub-expiry">Проверяем подписку…</span>
                   </span>
+                  <span class="mobile-subscription-manage" data-i18n="manage_sub">Управление</span>
                   <span class="mobile-subscription-arrow" aria-hidden="true">›</span>
                   <span id="home-sub-badge" class="badge-active-mini hidden" aria-hidden="true">Активна</span>
                 </div>
@@ -1014,7 +1012,7 @@
                 <div class="android-support-card-group">
                   <button type="button" class="android-support-row" id="card-support-about">
                     <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></span>
-                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="0.0.13">Версия 0.0.13</span></span>
+                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="0.0.14">Версия 0.0.14</span></span>
                     <span class="android-support-row-arrow" aria-hidden="true">›</span>
                   </button>
                   <button type="button" class="android-support-row" id="card-support-legal">
@@ -1130,7 +1128,7 @@
                         <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#vShieldGrad)"/>
                       </svg>
                     </div>
-                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="0.0.13">Версия 0.0.13</span></span>
+                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="0.0.14">Версия 0.0.14</span></span>
                   </div>
                 </div>
               </section>

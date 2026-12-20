@@ -201,9 +201,9 @@ const I18N = {
     account_manage_whitelist: "Белые списки",
     account_manage_whitelist_desc: "Пакеты 10–100 ГБ · от 39 ₽",
     new_year_countdown: "До Нового года",
-    new_year_days: "ДНЕЙ",
-    new_year_hours: "ЧАСОВ",
-    new_year_minutes: "МИН",
+    new_year_days: "дн",
+    new_year_hours: "ч",
+    new_year_minutes: "мин",
     new_year_title: "С Новым годом!",
     new_year_note: "Спасибо, что вы с ByMeVPN.",
     new_year_window_note: "Пусть этот год начнётся ярко.",
@@ -426,7 +426,7 @@ const I18N = {
     diagnostics_copied: "Отчёт скопирован. В нём нет ключей и личных данных.",
     diagnostics_copy_failed: "Не удалось скопировать отчёт.",
     diagnostics_logs: "Открыть журнал",
-    home_location_title: "МЕСТОПОЛОЖЕНИЕ",
+    home_location_title: "ТЕКУЩЕЕ МЕСТОПОЛОЖЕНИЕ",
     home_server_connected: "Подключено",
     no_plan_title_line2: "Одно касание.",
     no_plan_desc: "Подключайтесь, когда вам нужен VPN.",
@@ -456,7 +456,7 @@ const I18N = {
     terms_link: "Условиями использования",
     terms_and: " и ",
     privacy_link: "Политикой конфиденциальности",
-    email_placeholder: "Адрес эл. почты",
+    email_placeholder: "Email",
     password_placeholder: "Пароль",
     new_password_placeholder: "Придумайте пароль",
     repeat_password_placeholder: "Повторите пароль",
@@ -477,7 +477,7 @@ const I18N = {
     slogan: 'Скорость. Анонимность. Честность.',
     perk_fast: 'Быстрое подключение',
     perk_easy: 'Простое управление',
-    auth_login_slogan: 'VPN для ваших устройств',
+    auth_login_slogan: 'Вход или регистрация',
     auth_register_slogan: 'Создайте защищенный аккаунт',
     auth_telegram_title: 'Войти через Telegram',
     auth_telegram_desc: 'Подтвердите вход в боте. Для восстановления подписки используйте прежний Telegram-аккаунт.',
@@ -493,10 +493,11 @@ const I18N = {
     reset_password: 'Забыли пароль?',
     login_subtitle: 'Войдите в свой аккаунт ByMeVPN',
     continue_google: 'Продолжить с Google',
-    or_email: 'или по почте',
+    or_email: 'или',
+    get_code: 'Получить код',
     sign_in: 'Войти',
     tg_prompt: 'Уже пользовались через Telegram-бота?',
-    tg_login_btn: 'Войти через Telegram',
+    tg_login_btn: 'Продолжить с Telegram',
     no_account: 'Нет аккаунта?',
     register_link: 'Зарегистрироваться ›',
     register_title: 'Регистрация',
@@ -658,9 +659,9 @@ const I18N = {
     account_manage_whitelist: "Allowlist traffic",
     account_manage_whitelist_desc: "10–100 GB packages · from 39 RUB",
     new_year_countdown: "New Year in",
-    new_year_days: "DAYS",
-    new_year_hours: "HRS",
-    new_year_minutes: "MIN",
+    new_year_days: "d",
+    new_year_hours: "h",
+    new_year_minutes: "min",
     new_year_title: "Happy New Year!",
     new_year_note: "Thank you for being with ByMeVPN.",
     new_year_window_note: "Let the year begin with a little magic.",
@@ -883,7 +884,7 @@ const I18N = {
     diagnostics_copied: "Report copied. It contains no keys or personal data.",
     diagnostics_copy_failed: "The report could not be copied.",
     diagnostics_logs: "Open log",
-    home_location_title: "LOCATION",
+    home_location_title: "CURRENT LOCATION",
     home_server_connected: "Connected",
     no_plan_title_line2: "One tap away.",
     no_plan_desc: "Connect whenever you need a VPN.",
@@ -934,7 +935,7 @@ const I18N = {
     slogan: 'Speed. Anonymity. Honesty.',
     perk_fast: 'Fast connection',
     perk_easy: 'Simple controls',
-    auth_login_slogan: 'VPN for your devices',
+    auth_login_slogan: 'Sign in or register',
     auth_register_slogan: 'Create a secure account',
     auth_telegram_title: 'Sign in with Telegram',
     auth_telegram_desc: 'Confirm the sign-in in the bot. Use your original Telegram account to restore a subscription.',
@@ -950,10 +951,11 @@ const I18N = {
     reset_password: 'Forgot password?',
     login_subtitle: 'Sign in to your ByMeVPN account',
     continue_google: 'Continue with Google',
-    or_email: 'or with email',
+    or_email: 'or',
+    get_code: 'Get code',
     sign_in: 'Sign In',
     tg_prompt: 'Already used our Telegram bot?',
-    tg_login_btn: 'Sign In with Telegram',
+    tg_login_btn: 'Continue with Telegram',
     no_account: "Don't have an account?",
     register_link: 'Sign Up ›',
     register_title: 'Create Account',
@@ -1602,10 +1604,10 @@ function switchTab(tabId) {
     else btn.removeAttribute('aria-current');
   });
 
-  // Update tab content visibility
+  // Update tab content visibility. Only one page is active: keeping Home active
+  // behind the server picker used to trap the picker below a full-height Home.
   document.querySelectorAll('.tab-content').forEach(tab => {
-    // Android's server picker is a bottom sheet over the existing Home.
-    tab.classList.toggle('active', tab.id === tabId || (tabId === 'tab-servers' && tab.id === 'tab-home'));
+    tab.classList.toggle('active', tab.id === tabId);
   });
 
   // Update top header title
@@ -2229,7 +2231,9 @@ async function handleLogin(e) {
   if (state.authBusy) return;
   clearAuthErrors('login');
   const email = document.getElementById('login-email')?.value?.trim();
-  const password = document.getElementById('login-password')?.value;
+  const passwordBox = document.getElementById('login-password-box');
+  const passwordInput = document.getElementById('login-password');
+  const password = passwordInput?.value;
   if (!email) {
     setFieldError('login-email-error', uiText('Введите email.', 'Enter your email.'), 'login-email');
     document.getElementById('login-email')?.focus();
@@ -2240,9 +2244,21 @@ async function handleLogin(e) {
     document.getElementById('login-email')?.focus();
     return;
   }
+  // The first screen has only an email field, like the Windows sign-in mockup.
+  // Reveal the password step after the email is confirmed.
+  if (passwordBox?.classList.contains('hidden')) {
+    passwordBox.classList.remove('hidden');
+    const label = document.getElementById('login-submit-label');
+    if (label) {
+      label.removeAttribute('data-i18n');
+      label.textContent = uiText('Войти', 'Sign In');
+    }
+    passwordInput?.focus();
+    return;
+  }
   if (!password) {
     setFieldError('login-password-error', uiText('Введите пароль.', 'Enter your password.'), 'login-password');
-    document.getElementById('login-password')?.focus();
+    passwordInput?.focus();
     return;
   }
   setAuthPending(true);
@@ -2254,8 +2270,13 @@ async function handleLogin(e) {
     setSubscription(res.subscription);
     showAppShell();
     showToast(uiText('Вход выполнен', 'Signed in successfully.'));
-    const passwordInput = document.getElementById('login-password');
     if (passwordInput) passwordInput.value = '';
+    passwordBox?.classList.add('hidden');
+    const loginLabel = document.getElementById('login-submit-label');
+    if (loginLabel) {
+      loginLabel.setAttribute('data-i18n', 'get_code');
+      loginLabel.textContent = uiText(I18N.ru.get_code, I18N.en.get_code);
+    }
   } catch (err) {
     const message = typeof err === 'string' ? err : err?.message || uiText('Не удалось войти', 'Sign-in failed.');
     setFieldError('login-auth-error', message);
@@ -3583,12 +3604,11 @@ function updateVpnUi() {
       : (cardServer ? ((englishLocale ? cardServer.country_en : cardServer.country) || serverDisplayName(cardServer)) : '')
       || uiText('Автоматически', 'Automatic')) :
     (englishLocale ? s.country_en : s.country) || serverDisplayName(s);
-  if (homeCity) homeCity.textContent = s.code === 'auto' ?
-    (automaticConnected
-      ? (friendlyServerLabel(state.metrics.server_name) || state.metrics.country || '')
-      : ((cardServer && (englishLocale ? cardServer.city_en : cardServer.city))
-        || uiText('Автовыбор', 'Auto select'))) :
-    ((englishLocale ? s.city_en : s.city) || '');
+  if (homeCity) homeCity.textContent = s.code === 'auto'
+    ? (automaticConnected
+      ? uiText('Самый быстрый сервер', 'Fastest server')
+      : uiText('Автовыбор', 'Auto select'))
+    : uiText('Самый быстрый сервер', 'Fastest server');
 
   const cardProtocol = cardServer && cardServer.code !== 'auto' ? serverProtocolLabel(cardServer) : '';
   const protocolBadge = document.getElementById('home-server-protocol');
@@ -3613,7 +3633,9 @@ function updateVpnUi() {
     const catalogPing = Number(cardServer?.ping) > 0 ? Math.round(Number(cardServer.ping)) : 0;
     const catalogRtt = Number(cardServer?.rtt_ms) > 0 ? Math.round(Number(cardServer.rtt_ms)) : 0;
     const pingMs = tunnelPing || catalogPing || catalogRtt;
-    pingBadge.textContent = pingMs > 0 ? uiText(`${pingMs} мс`, `${pingMs} ms`) : '';
+    pingBadge.textContent = pingMs > 0
+      ? uiText(`Пинг ${pingMs} мс`, `Ping ${pingMs} ms`)
+      : '';
     pingBadge.classList.toggle('hidden', pingMs <= 0);
     // Green only for a genuinely local server: under 200 ms.
     pingBadge.classList.toggle('measured', pingMs > 0 && pingMs <= 200);
@@ -3632,7 +3654,7 @@ function updateVpnUi() {
   const cardTitle = document.getElementById('home-server-card-title');
   if (cardTitle) cardTitle.textContent = state.connectionError && !isConn
     ? uiText('ВЫБРАННЫЙ СЕРВЕР', 'SELECTED SERVER')
-    : uiText('МЕСТОПОЛОЖЕНИЕ', 'LOCATION');
+    : uiText('ТЕКУЩЕЕ МЕСТОПОЛОЖЕНИЕ', 'CURRENT LOCATION');
 
   updateMetricsUi();
 }
@@ -4476,7 +4498,22 @@ function renderServersList(filter = state.serverSearchQuery) {
   const q = String(filter ?? '').toLocaleLowerCase().trim();
   const favorites = new Set(Array.isArray(state.settings.favoriteServers)
     ? state.settings.favoriteServers : []);
-  const list = COUNTRY_PROFILES
+  // Known popular countries come first; every other country returned by the
+  // catalog is appended so no paid location is hidden from the list.
+  const knownCodes = new Set(COUNTRY_PROFILES.map(profile => profile.code));
+  const extraProfiles = [];
+  const seenCodes = new Set();
+  for (const server of desktopServers(state.servers)) {
+    const code = String(server.country_code || '').trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(code) || knownCodes.has(code) || seenCodes.has(code)) continue;
+    seenCodes.add(code);
+    extraProfiles.push({
+      code,
+      name: server.country || server.name || code,
+      name_en: server.country_en || server.name_en || server.country || code
+    });
+  }
+  const list = [...COUNTRY_PROFILES, ...extraProfiles]
     .map(countryProfileServer)
     .filter(Boolean)
     .filter(s => !q || [s.name, s.name_en, s.country, s.country_en, s.city, s.city_en]

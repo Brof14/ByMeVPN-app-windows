@@ -49,7 +49,7 @@ test('all external links pass through the validated native Tauri broker', () => 
 
 test('session recovery retries only a transient API outage once', () => {
   const app = harness();
-  assert.equal(app.eval("isTransientSessionRestoreError('Не удалось связаться с ByMeVPN API: истекло время ожидания ответа')"), true);
+  assert.equal(app.eval("isTransientSessionRestoreError('Не удалось связаться с сервером ByMeVPN: сервер не ответил вовремя. Проверьте интернет и повторите попытку.')"), true);
   assert.equal(app.eval("isTransientSessionRestoreError('Запрос завершился ошибкой (HTTP 503)')"), true);
   assert.equal(app.eval("isTransientSessionRestoreError('Сеанс истёк. Войдите в аккаунт снова.')"), false);
   assert.match(source, /await new Promise\(resolve => setTimeout\(resolve, 450\)\)/);
@@ -489,6 +489,14 @@ test('trial errors use Android-aligned, language-specific recovery copy', () => 
   assert.match(app.eval("trialActivationMessage('(HTTP 409)')"), /уже использован/);
   assert.match(app.eval("trialActivationMessage('(HTTP 422)')"), /устройство/);
   assert.match(app.eval("trialActivationMessage('(HTTP 503)')"), /временно недоступен/);
+  // Native errors no longer carry HTTP numbers or codes; plain Russian notes
+  // must lead to the same recovery copy.
+  assert.match(app.eval("trialActivationMessage('Пробный период недоступен. Действие уже выполнено или сейчас недоступно.')"), /уже использован/);
+  assert.match(app.eval("trialActivationMessage('Сервер ByMeVPN временно недоступен. Повторите позже.')"), /временно недоступен/);
+  assert.match(app.eval("trialActivationMessage('Не удалось связаться с сервером ByMeVPN: сервер не ответил вовремя.')"), /связаться/);
+  // Native error notes stay free of HTTP numbers and internal codes.
+  const nativeService = readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8');
+  assert.doesNotMatch(nativeService, /\(HTTP \{\}\)|\(HTTP \{\}\) \[|\[\{code\}\]/);
   app.eval("state.settings.language = 'en'");
   assert.match(app.eval("trialActivationMessage('(HTTP 409)')"), /already used/);
   assert.match(app.eval("trialActivationMessage('(HTTP 401)')"), /session expired/);
@@ -517,6 +525,8 @@ test('server catalog does not retry authorization errors and explains recovery',
   await assert.rejects(app.eval('fetchServerCatalog(state.sessionEpoch)'), /HTTP 401/);
   assert.equal(calls, 1);
   assert.match(app.eval("serverCatalogErrorMessage('Invalid token (HTTP 401)')"), /сеанс|войдите/i);
+  assert.match(app.eval("serverCatalogErrorMessage('Сервер не нашёл запрошенные данные.')"), /серверов/i);
+  assert.match(app.eval("serverCatalogErrorMessage('Сервер ByMeVPN временно недоступен. Повторите позже.')"), /временно недоступен/i);
   app.eval("state.settings.language = 'en'");
   assert.match(app.eval("serverCatalogErrorMessage('API temporarily unavailable (HTTP 503)')"), /temporarily unavailable/i);
 });

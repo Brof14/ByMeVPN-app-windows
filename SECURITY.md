@@ -5,7 +5,7 @@ does and does not guarantee. It is not a certification.
 
 ## Reporting a vulnerability
 
-Email **support@bymevpn.space** with a description and, if possible, the app
+Email **support@bymevpn.com** with a description and, if possible, the app
 version shown in *Support → About*. Do not open a public issue for a suspected
 leak, credential exposure or privilege-escalation flaw. Never include tokens,
 subscription URLs or account passwords in a report.
@@ -65,12 +65,6 @@ unavailable instead of implying protection exists. See
 - **No Authenticode signature.** Published installers are unsigned, so
   SmartScreen may warn and publisher identity is not cryptographically proven.
   SHA-256 from the same release is the only integrity check available.
-- **Administrator privileges are still required at launch.** The privileged
-  service and its authenticated IPC exist and own the kill switch, but tunnel
-  creation (Wintun adapter, Xray process, route/DNS handoff) still runs in the
-  client. Removing `requireAdministrator` before that path moves into the
-  service would break connecting, so it stays elevated in 1.2.42. Do not remove
-  the manifest requirement alone.
 - **DNS leak freedom is not proven.** The TUN config requests DNS leak
   blocking and the app checks that a public name resolves while connected, but
   a resolved name is not proof of the resolver that answered.

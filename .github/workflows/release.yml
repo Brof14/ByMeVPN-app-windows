@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag / Release version (e.g. v1.2.22)'
+        description: 'Tag / Release version (e.g. v0.0.15); required when create_release is true'
         required: false
-        default: 'v1.2.22'
       create_release:
         description: 'Publish as GitHub Release'
         type: boolean
@@ -32,6 +31,10 @@ jobs:
         with:
           node-version: 22
 
+      - name: Run frontend contract tests
+        shell: bash
+        run: node --test tests/*.test.mjs
+
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -50,6 +53,8 @@ jobs:
       - name: Run Unit Tests
         shell: powershell
         run: |
+          cargo test --release --manifest-path service/Cargo.toml
+          cargo test --release --manifest-path setup/Cargo.toml
           cargo test --release --manifest-path src-tauri/Cargo.toml
 
       # The real thing: newest published release -> metadata -> SHA256SUMS.txt
@@ -96,6 +101,14 @@ jobs:
       - name: Install, verify runtime hashes, service, record and uninstall
         shell: pwsh
         run: ./scripts/smoke-setup.ps1
+
+      - name: Require a tag for a manual release
+        if: github.event_name == 'workflow_dispatch' && inputs.create_release == true
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace("${{ inputs.tag_name }}")) {
+            throw "Set tag_name to publish a release."
+          }
 
       - name: Package .exe installer, checksums and update manifest
         id: artifacts
@@ -173,5 +186,5 @@ jobs:
             dist/*.exe
             dist/SHA256SUMS.txt
             dist/UPDATE.json
-          draft: false
+          draft: true
           prerelease: false

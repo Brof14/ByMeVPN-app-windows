@@ -1,9 +1,11 @@
 # ByMeVPN Windows — implementation status
 
-**Updated:** 2026-11-21
-**Source version:** `1.2.27`
+**Updated:** 2026-12-22
+**Source version:** `0.0.14`
 **Android reference checked:** `Brof14/ByMeVPN-app` `b456c46926772cde4a122357309685cbb087a6fb`
-**Release classification:** Experimental / **NOT production-ready**. Tag `v1.2.27` is published as a GitHub prerelease with the unsigned EXE and checksum attached; it is not a public stable release. The candidate remains subject to the production release gate.
+**Release classification:** Experimental / **NOT production-ready**. Tag `v0.0.14` is published with the unsigned installer and checksum attached; it is not a public stable release. The build remains subject to the production release gate.
+
+> The sections below describe earlier `1.2.x` builds and are kept as history. For the current source follow `README.md`, `SECURITY.md` and `docs/ARCHITECTURE.md`.
 
 ## Implemented and source-verified
 

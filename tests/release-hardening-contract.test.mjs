@@ -96,12 +96,17 @@ test('catalogue latency is a median of several handshakes, never the minimum', (
   );
 });
 
-test('preview builds stay drafts while a tagged release is published', () => {
+test('preview and tagged release builds stay drafts until a release owner publishes them', () => {
   assert.match(ci, /preview-release:/);
   assert.match(ci, /draft: true/);
   const release = read('.github/workflows/release.yml');
-  assert.match(release, /draft: false/);
+  assert.match(release, /draft: true/);
+  assert.doesNotMatch(release, /draft: false/);
   assert.doesNotMatch(release, /prerelease: true/);
+  // A manual run must state its tag instead of reusing an old version number.
+  assert.doesNotMatch(release, /default: 'v1\.2\.22'/);
+  assert.match(release, /node --test tests\/\*\.test\.mjs/);
+  assert.match(release, /cargo test --release --manifest-path service\/Cargo\.toml/);
 });
 
 test('Telegram login ticket is never sent in a URL on server errors', () => {

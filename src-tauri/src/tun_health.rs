@@ -185,15 +185,29 @@ pub async fn inspect() -> RouteReport {
         .unwrap_or_default()
 }
 
+/// Accepts only a plain IP address or host name before it is put into a
+/// PowerShell script. Anything else (quotes, `$()`, `;`, spaces) is refused, so
+/// an endpoint string can never add a command to the script.
+fn safe_endpoint(value: &str) -> Option<&str> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 253 {
+        return None;
+    }
+    let valid = value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '[' | ']'));
+    valid.then_some(value)
+}
+
 /// Verifies that the VPN endpoint is still reachable through the *physical*
 /// gateway and not captured by the ByMeVPN TUN adapter. A false result means
 /// a routing loop: traffic to the endpoint would be sent into the tunnel.
 #[cfg(windows)]
 pub fn detect_routing_loop_sync(endpoint: &str) -> bool {
     use std::os::windows::process::CommandExt;
-    if endpoint.trim().is_empty() {
+    let Some(endpoint) = safe_endpoint(endpoint) else {
         return false;
-    }
+    };
     let script = format!(
         r#"
 $ErrorActionPreference = 'SilentlyContinue'
@@ -204,7 +218,7 @@ if ($best.Count -eq 0) {{ Write-Output 'loop=unknown'; exit 0 }}
 $idx = $best[0].InterfaceIndex
 if ($null -ne $a -and $idx -eq $a.ifIndex) {{ Write-Output 'loop=1' }} else {{ Write-Output 'loop=0' }}
 "#,
-        endpoint = endpoint.replace('\'', "")
+        endpoint = endpoint
     );
     std::process::Command::new("powershell.exe")
         .args([
@@ -367,32 +381,32 @@ pub fn xray_failure_hint(text: &str) -> Option<&'static str> {
             return Some("Windows отклонила операцию; приложению нужны права администратора");
         }
         if line.contains("wintun") || line.contains("create tun") {
-            return Some("не удалось создать TUN-адаптер ByMeVPN");
+            return Some("не удалось создать сетевой адаптер ByMeVPN");
         }
         if line.contains("failed to add route") || line.contains("routing table") {
             return Some("не удалось применить маршруты Windows");
         }
         if line.contains("connection refused") || line.contains("actively refused") {
-            return Some("сервер отклонил подключение (connection refused)");
+            return Some("сервер отклонил подключение");
         }
         if line.contains("i/o timeout")
             || line.contains("context deadline exceeded")
             || line.contains("timed out")
             || line.contains("timeout")
         {
-            return Some("сервер не ответил за отведённое время (timeout)");
+            return Some("сервер не ответил за отведённое время");
         }
         if line.contains("no such host")
             || line.contains("failed to resolve")
             || line.contains("could not resolve")
         {
-            return Some("не удалось определить адрес сервера (DNS)");
+            return Some("не удалось найти адрес сервера");
         }
         if line.contains("x509") || line.contains("certificate") || line.contains("tls:") {
-            return Some("сервер не прошёл проверку TLS-сертификата");
+            return Some("сервер не прошёл проверку защищённого соединения");
         }
         if line.contains("reality") {
-            return Some("сервер отклонил параметры Reality");
+            return Some("сервер отклонил параметры защиты");
         }
         if line.contains("authentication")
             || line.contains("invalid user")
@@ -402,16 +416,16 @@ pub fn xray_failure_hint(text: &str) -> Option<&'static str> {
             return Some("сервер отклонил ключ или пароль подключения");
         }
         if line.contains("eof") {
-            return Some("сервер закрыл соединение (EOF)");
+            return Some("сервер закрыл соединение");
         }
         if line.contains("unknown config")
             || line.contains("failed to parse")
             || line.contains("invalid config")
         {
-            return Some("Xray отклонил конфигурацию подключения");
+            return Some("VPN отклонил настройки подключения");
         }
     }
-    saw_failure.then_some("Xray сообщил об ошибке; подробности в локальном журнале")
+    saw_failure.then_some("VPN сообщил об ошибке; подробности в локальном журнале")
 }
 
 // Classifications only. Never expose log lines: Xray errors can embed hosts,
@@ -589,21 +603,32 @@ mod tests {
     fn connection_diagnostics_name_common_xray_failures_without_echoing_raw_logs() {
         assert_eq!(
             xray_failure_hint("failed to dial: connection refused"),
-            Some("сервер отклонил подключение (connection refused)")
+            Some("сервер отклонил подключение")
         );
         assert_eq!(
             xray_failure_hint("dial tcp 203.0.113.5:443: i/o timeout"),
-            Some("сервер не ответил за отведённое время (timeout)")
+            Some("сервер не ответил за отведённое время")
         );
         assert_eq!(
             xray_failure_hint("REALITY: processed invalid connection"),
-            Some("сервер отклонил параметры Reality")
+            Some("сервер отклонил параметры защиты")
         );
         assert_eq!(
             xray_failure_hint("tls: failed to verify certificate: x509: expired"),
-            Some("сервер не прошёл проверку TLS-сертификата")
+            Some("сервер не прошёл проверку защищённого соединения")
         );
         assert_eq!(xray_failure_hint("DNS lookup succeeded"), None);
+    }
+
+    #[test]
+    fn endpoint_text_cannot_add_commands_to_the_powershell_script() {
+        assert_eq!(safe_endpoint("203.0.113.5"), Some("203.0.113.5"));
+        assert_eq!(safe_endpoint("vpn.example.com"), Some("vpn.example.com"));
+        assert_eq!(safe_endpoint("[2001:db8::1]"), Some("[2001:db8::1]"));
+        assert_eq!(safe_endpoint(""), None);
+        assert_eq!(safe_endpoint("1.2.3.4'; Remove-Item C:\\ -Recurse; '"), None);
+        assert_eq!(safe_endpoint("$(calc.exe)"), None);
+        assert_eq!(safe_endpoint("1.2.3.4; whoami"), None);
     }
 
     #[test]

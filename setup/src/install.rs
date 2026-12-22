@@ -25,7 +25,7 @@ pub const PRODUCT: &str = "ByMeVPN";
 pub const APP_EXE: &str = "ByMeVPN.exe";
 pub const SERVICE_EXE: &str = "ByMeVPNService.exe";
 pub const SERVICE_NAME: &str = "ByMeVPNService";
-const UNINSTALLER: &str = "Uninstall.exe";
+pub const UNINSTALLER: &str = "Uninstall.exe";
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\ByMeVPN";
 const ENGINE_DIR: &str = "vendor/runtime/windows-x64";
 
@@ -89,6 +89,39 @@ pub fn log(message: &str) {
         return;
     };
     let _ = writeln!(file, "{message}");
+}
+
+/// The installation folder that Windows "Apps & features" records, when one
+/// exists. Used to check that an update replaces the installed copy and not a
+/// folder named by a hand-written request.
+pub fn recorded_install_dir() -> Option<PathBuf> {
+    use winreg::enums::HKEY_LOCAL_MACHINE;
+    use winreg::RegKey;
+    let key = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(UNINSTALL_KEY).ok()?;
+    let value: String = key.get_value("InstallLocation").ok()?;
+    let trimmed = value.trim().trim_matches('"');
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    }
+}
+
+/// SHA-256 of a file as lower-case hex, or `None` when it cannot be read.
+pub fn sha256_file(path: &Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0u8; 64 * 1024];
+    loop {
+        let read = std::io::Read::read(&mut file, &mut buffer).ok()?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    let digest = hasher.finalize();
+    Some(digest.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// `%ProgramFiles%\ByMeVPN`.

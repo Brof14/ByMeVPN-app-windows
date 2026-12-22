@@ -2,9 +2,7 @@
 
 A Windows desktop client for the ByMeVPN service, built with **Tauri 2**, **Rust**, and a lightweight HTML/CSS/JavaScript interface.
 
-> **Current build:** `1.2.42` adds a real kernel kill switch, owned by a separate privileged Windows service (`ByMeVPNService.exe`) and reachable only through an authenticated local pipe. Filters live in the Windows Filtering Platform under ByMeVPN-owned provider and sublayer GUIDs, cover IPv4 and IPv6 separately, block DNS outside the tunnel, survive a service crash and are read back from the kernel before the app may say protection is active. The update manifest is also validated as UTF-8 JSON with matching size and SHA-256 in CI. See [`docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md`](docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md), [`SECURITY.md`](SECURITY.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/RELEASE_ACCEPTANCE_MATRIX.md`](docs/RELEASE_ACCEPTANCE_MATRIX.md).
->
-> **Updating from 1.2.39 or older:** install `1.2.42` once by hand. Those builds contain the old updater that could fail on slow or filtered connections, and no server-side change can repair code already installed. From `1.2.40` onwards in-app updates continue to work.
+> **Current build:** `0.0.14` adds the winter sign-in and Home screens, a working server picker, and the in-app update flow. The desktop app runs as a standard user; the separate privileged Windows service (`ByMeVPNService.exe`) owns the tunnel, routes, DNS and the kernel kill switch and is reachable only through an authenticated local pipe. The update manifest is validated as UTF-8 JSON with matching size and SHA-256 in CI. See [`docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md`](docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md), [`SECURITY.md`](SECURITY.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/RELEASE_ACCEPTANCE_MATRIX.md`](docs/RELEASE_ACCEPTANCE_MATRIX.md).
 
 > **Status:** Experimental, NOT production-ready. Xray launch and a fail-closed egress probe are implemented; real Windows routing, IPv4/IPv6/DNS leak behavior, elevated service isolation and crash recovery still require full end-to-end acceptance. Do not rely on this build for privacy until those tests pass.
 
@@ -12,7 +10,7 @@ A Windows desktop client for the ByMeVPN service, built with **Tauri 2**, **Rust
 
 The current source is built on Windows by GitHub Actions after frontend contract tests, Rust tests, and an install/runtime/service/uninstall smoke check of the real installer. Releases contain one complete `.exe` installer and its SHA-256 checksum. The installer is ByMeVPN's own frameless window: it unpacks the app, its service and the VPN runtime, creates the shortcuts and opens the app. The same file removes the app and serves in-app updates.
 
-- **Public release:** Not yet available for paid customers. Preview releases generated from `main` are saved as **drafts** until Windows network/security acceptance has been completed.
+- **Public release:** Not yet certified for paid customers. Releases are built by `.github/workflows/release.yml` from `v*` tags and published as preview builds until Windows network/security acceptance has been completed.
 - **Builds for open pull requests:** [Actions → CI](https://github.com/Brof14/ByMeVPN-app-windows/actions/workflows/ci.yml). Open a successful run, then download the `ByMeVPN-Windows-Installers` artifact (GitHub downloads Actions artifacts as a ZIP).
 - Verify downloaded files against the release's `SHA256SUMS.txt` (Windows: `Get-FileHash .\\YourInstaller.exe -Algorithm SHA256`).
 - The bare `bymevpn.exe` from a development build **is not portable**; it requires the bundled Xray/Wintun runtime. Download an installer, not a bare executable.
@@ -56,11 +54,11 @@ Never commit passwords, API tokens, subscription URLs, or VPN keys. Store user c
 - Payment terms are validated against the server tariff catalog, and account deletion/device management endpoints intentionally report unavailable until implemented.
 - The kill-switch toggle is shown only because the mechanism exists: it is driven by the privileged service and displays the state the service verified. It stays off by default; enabling it without a connected VPN is refused instead of locking the machine out.
 - Background/tray mode remains as previously implemented.
-- Release workflow creates **draft prereleases** only. A passing Rust unit test does not prove a working, leak-free VPN.
+- The release workflow runs the frontend, service, installer and app tests and creates a draft GitHub Release on a `v*` tag; a release owner publishes it after review. A passing test suite does not prove a working, leak-free VPN.
 
 ### Critical uncompleted work
 
-Moving tunnel creation (Wintun adapter, Xray process, route/DNS handoff) into the service so the UI can run unelevated, WFP acceptance on physical hardware across the seventeen scenarios in the service document, Authenticode code signing, and actual account/payment/VPN acceptance with test credentials. A full production release must not be made until these pass.
+WFP acceptance on physical hardware across the scenarios in the service document, Authenticode code signing, and actual account/payment/VPN acceptance with test credentials. A full production release must not be made until these pass.
 
 
 ## Android V2 parity work (November 2, 2026)
@@ -69,7 +67,7 @@ The Android design source of truth is `Brof14/ByMeVPN-app` (main as of November 
 
 - Windows uses the Android canvas `#090F1D`, surface `#121C2B` and mint `#69D3BC`. The exact Android V2 shield has been imported byte-for-byte, but pixel-perfect parity is **not yet verified** on a running Windows build.
 - Email and Telegram state, connected/connecting/unverified UI, account synchronization and trial/payment controls must be tested against the live backend.
-- Google login, background VPN and Kill Switch remain disabled/unavailable by design until securely implemented.
+- Google sign-in opens the system browser; background mode and the Kill Switch (Аварийная защита) are wired to the privileged service. Real Windows behaviour still needs hardware acceptance.
 - Android's automatic connection preference is supported as an opt-in after account restoration in Windows; direct routing for supported Russian sites defaults to enabled.
 - Optional DNS choice (Cloudflare, AdGuard, Google DNS) is validated and used when generating the next TUN configuration. It is not a claim of DNS leak-proofness.
 - The official Xray **v26.10.31** archive is pinned to GitHub's published SHA-256. The build embeds the extracted executable's SHA-256 and checks it again before VPN launch. The previous v26.10.29 download URL returned HTTP 404.

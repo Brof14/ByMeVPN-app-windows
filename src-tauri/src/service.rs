@@ -423,31 +423,47 @@ fn install_id(app: &AppHandle) -> Result<String, String> {
     Ok(id)
 }
 
+/// A plain Russian note for the kind of refusal, without HTTP numbers or
+/// internal error codes. The server message stays first when it exists.
+fn api_status_note(status: StatusCode) -> &'static str {
+    match status.as_u16() {
+        400 => "Проверьте введённые данные.",
+        401 => "Войдите в аккаунт снова.",
+        403 => "Доступ к этому действию закрыт.",
+        404 => "Сервер не нашёл запрошенные данные.",
+        409 => "Действие уже выполнено или сейчас недоступно.",
+        422 => "Сервер не принял данные запроса. Проверьте устройство и повторите попытку.",
+        429 => "Слишком много запросов. Повторите позже.",
+        500..=599 => "Сервер ByMeVPN временно недоступен. Повторите позже.",
+        _ => "Сервер ByMeVPN отклонил запрос. Повторите попытку.",
+    }
+}
+
 fn api_error(status: StatusCode, value: &Value) -> String {
     let detail = value.get("detail").unwrap_or(value);
     let nested = detail.get("error").unwrap_or(detail);
-    let code = nested.get("code").and_then(Value::as_str).unwrap_or("");
     let message = nested
         .get("message")
         .and_then(Value::as_str)
         .or_else(|| detail.as_str())
-        .unwrap_or("Запрос к ByMeVPN API завершился ошибкой.");
-    if code.is_empty() {
-        format!("{message} (HTTP {})", status.as_u16())
-    } else {
-        format!("{message} [{code}] (HTTP {})", status.as_u16())
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    let note = api_status_note(status);
+    match message {
+        Some(message) if !message.eq_ignore_ascii_case(note) => format!("{message} {note}"),
+        _ => note.to_string(),
     }
 }
 
 fn api_transport_error(error: &reqwest::Error, purpose: &str) -> String {
     let reason = if error.is_timeout() {
-        "истекло время ожидания ответа"
+        "сервер не ответил вовремя"
     } else if error.is_connect() {
-        "не удалось установить защищённое TLS-соединение"
+        "не удалось соединиться с сервером"
     } else {
-        "ошибка сетевого обмена"
+        "связь с сервером прервалась"
     };
-    format!("{purpose}: {reason}. Проверьте доступность API и повторите попытку.")
+    format!("{purpose}: {reason}. Проверьте интернет и повторите попытку.")
 }
 
 #[derive(Debug)]
@@ -572,7 +588,7 @@ async fn request_in_session(
         device_id.as_deref(),
     )
     .await
-    .map_err(|error| api_transport_error(&error, "Не удалось связаться с ByMeVPN API"))?;
+    .map_err(|error| api_transport_error(&error, "Не удалось связаться с сервером ByMeVPN"))?;
     let status = response.status();
     let data: Value = if status == StatusCode::NO_CONTENT {
         Value::Null
@@ -1656,7 +1672,7 @@ pub async fn activate_trial(app: AppHandle) -> Result<Subscription, String> {
     .await?;
     let sub = res.get("subscription").unwrap_or(&res);
     serde_json::from_value(normalized_subscription_value(sub))
-        .map_err(|e| format!("Некорректный статус: {e}"))
+        .map_err(|_| "Сервер вернул неожиданный ответ. Повторите попытку.".to_string())
 }
 
 #[tauri::command]

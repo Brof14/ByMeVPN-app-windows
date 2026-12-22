@@ -228,7 +228,7 @@ async fn wait_for_callback(listener: TcpListener, expected_state: &str) -> Resul
 
 // Google returns structured OAuth error codes. Never display its arbitrary
 // error_description: it may contain sensitive identifiers or user data.
-fn token_exchange_error(status: reqwest::StatusCode, response: &Value) -> String {
+fn token_exchange_error(_status: reqwest::StatusCode, response: &Value) -> String {
     match response.get("error").and_then(Value::as_str).unwrap_or("") {
         "invalid_client" => "Google отклонил Desktop OAuth Client ID (invalid_client). Проверьте, что в Google Cloud выбран клиент типа Desktop app, а не Web application.".into(),
         "invalid_grant" => "Google отклонил одноразовый код (invalid_grant). Проверьте время Windows, повторите вход и убедитесь, что код используется только один раз.".into(),
@@ -237,7 +237,7 @@ fn token_exchange_error(status: reqwest::StatusCode, response: &Value) -> String
         "invalid_request" => "Google отклонил параметры обмена кодом (invalid_request). Проверьте настройки Desktop OAuth и PKCE.".into(),
         "access_denied" => "Google не предоставил доступ (access_denied). Проверьте тестовых пользователей OAuth и настройки согласия.".into(),
         "temporarily_unavailable" | "server_error" => "Сервис Google временно недоступен. Попробуйте повторить вход.".into(),
-        _ => format!("Google не выдал токен входа (HTTP {}). Проверьте настройки OAuth и повторите попытку.", status.as_u16()),
+        _ => "Google не подтвердил вход. Проверьте настройки входа и повторите попытку.".into(),
     }
 }
 

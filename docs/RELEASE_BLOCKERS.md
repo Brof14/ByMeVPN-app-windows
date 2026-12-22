@@ -20,12 +20,12 @@ The matching backend PR is [Brof14/ByMeVPN_bot#14](https://github.com/Brof14/ByM
   the service owns the engine and the app manifest is `asInvoker`.
 - Xray and Wintun are hash-pinned, but actual network routing and traffic must be tested with a legitimate account on Windows.
 - Full TUN lifecycle, IPv4/IPv6/DNS leak protection, proper Kill Switch, route rollback, network/sleep recovery, background tray, and installer cleanup are unverified.
-- Hysteria2 requires a compatible, proven engine; hide/disable those servers until supported.
+- Hysteria2 is listed in the client protocol capabilities and the bundled engine accepts its config at source level; a live connection is still unverified on real hardware.
 - Do not report `Connected` unless both the engine and traffic are verified; the current implementation checks process and exit IP, but does not yet validate all adapter/route/DNS invariants.
 - Run UI QA at common DPI/resolutions, plus accessibility and RU/EN coverage.
 
 ## Release discipline
 
-- CI includes frontend Node tests, Rust check and Rust unit tests, but these do **not** establish successful real tunneling.
-- The `release.yml` workflow produces draft prereleases by default until a manual release-acceptance decision.
+- CI includes frontend Node tests, the service and installer tests, Rust check and Rust unit tests, but these do **not** establish successful real tunneling.
+- The `release.yml` workflow runs the same tests and creates a draft GitHub Release until a release owner reviews and publishes it.
 - See [STATUS.md](STATUS.md) and [Windows release gate #3](https://github.com/Brof14/ByMeVPN-app-windows/issues/3).

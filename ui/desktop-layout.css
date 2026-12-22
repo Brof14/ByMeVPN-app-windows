@@ -504,6 +504,10 @@
    windows), so the titlebar shows no second logo. Toasts sit beside the home
    dock on desktop instead of covering it. */
 .app-root:has(#view-app-shell:not(.hidden)) .window-title-left { visibility: hidden; }
+/* The garland hangs only over screens without a top header (desktop Home and
+   Servers). On every other screen it crossed the header title and buttons.
+   #winter-garland is a sibling of .app-root, so the selector starts at body. */
+body:has(#view-app-shell:not(.hidden)) #winter-garland { display: none; }
 
 @media (min-width: 1060px) {
   .toast-popup {
@@ -1146,7 +1150,11 @@ body:has(#view-auth:not(.hidden)) #winter-garland { display: none; }
   }
 
   /* String lights hang over the main area, never over the sidebar. */
-  .app-root:has(#view-app-shell:not(.hidden)) #winter-garland {
+  body:has(#view-app-shell:not(.hidden)):has(#tab-home.active) #winter-garland,
+  body:has(#view-app-shell:not(.hidden)):has(#tab-servers.active) #winter-garland {
+    display: block;
+  }
+  body:has(#view-app-shell:not(.hidden)) #winter-garland {
     left: 230px;
     top: 38px;
     height: 94px;
@@ -1397,3 +1405,64 @@ body:has(#view-auth:not(.hidden)) #winter-garland { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .auth-pine-garland { filter: none; }
 }
+
+/* Very short windows (min height 420): the fixed Home composition gave the
+   status block 4px and let the shield cover the cards. Let Home scroll and
+   keep the status block at its natural height. */
+@media (max-height: 560px) {
+  .app-shell-layout .app-tab-pages:has(#tab-home.active) { overflow-y: auto; }
+  .app-shell-layout #tab-home.active {
+    height: auto;
+    min-height: 100%;
+    overflow: visible;
+  }
+  #tab-home > .home-state-box:not(.hidden) { flex: 0 0 auto; min-height: 230px; }
+  #tab-home .mobile-status-layout { height: auto; min-height: 230px; }
+}
+
+/* Default window height is 640 px (602 px of page): the sign-in screen used
+   to push its own submit button below the fold. Tighten it by viewport height. */
+@media (max-height: 700px) {
+  #view-auth.auth-view { padding: 14px 24px 8px; }
+  #view-auth .auth-hero-content { padding-bottom: 4px; }
+  #view-auth .hero-shield-emblem { width: 146px; height: 134px; margin-bottom: 4px; }
+  #view-auth .hero-shield-emblem::after { width: 122px; height: 122px; bottom: 2px; }
+  .hero-santa-hat { left: 16px; width: 74px; height: 63px; }
+  #view-auth .auth-brand-name { margin-bottom: 2px; font-size: 34px; }
+  #view-auth .auth-slogan { margin-bottom: 10px; font-size: 14px; }
+  #view-auth .btn-google,
+  #view-auth .btn-telegram-inner,
+  #view-auth .input-field-box,
+  #view-auth .auth-submit-btn { height: 48px; min-height: 48px; }
+  #view-auth .btn-google,
+  #view-auth .btn-telegram-inner { font-size: 15px; }
+  #view-auth .btn-google + .btn-telegram-inner { margin-top: 10px; }
+  #view-auth .auth-divider { margin: 12px 0; font-size: 13px; }
+  #view-auth .auth-submit-btn { margin-top: 10px; font-size: 15px; }
+  #view-auth .btn-google,
+  #view-auth .btn-telegram-inner,
+  #view-auth .input-field-box,
+  #view-auth .auth-submit-btn { height: 46px; min-height: 46px; }
+  #view-auth .auth-form-fields { gap: 8px; }
+  #view-auth .auth-switch-link { margin-top: 10px; }
+  /* Registration has three fields instead of one: drop the big shield there
+     so the create-account button stays above the fold too. */
+  #view-auth[data-auth-mode="register"] .hero-shield-emblem { display: none; }
+  #view-auth[data-auth-mode="register"] .auth-brand-name { margin-bottom: 0; font-size: 30px; }
+  #view-auth[data-auth-mode="register"] .auth-slogan { margin-bottom: 8px; }
+}
+
+/* Login helper links sit under the primary button like the rest of the card. */
+#view-auth .auth-forgot-row { margin-top: 18px; }
+#view-auth .auth-forgot-row + .auth-switch-link { margin-top: 10px; }
+#view-auth .auth-forgot-link {
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: #8da2c0;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+#view-auth .auth-forgot-link:hover { color: #dbe8fb; }
+#view-auth .auth-forgot-link:focus-visible { outline: 2px solid #00d8ff; outline-offset: 2px; border-radius: 4px; }

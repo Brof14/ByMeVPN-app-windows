@@ -1104,22 +1104,22 @@ function setupWindowControls() {
 // Initial Data Loader
 function isTransientSessionRestoreError(error) {
   const message = String(typeof error === 'string' ? error : error?.message || '');
-  return /HTTP (?:429|5\d\d)|timeout|истекло время ожидания|не удалось установить защищённое TLS-соединение|ошибка сетевого обмена|не удалось связаться с ByMeVPN API/i.test(message);
+  return /HTTP (?:429|5\d\d)|timeout|истекло время ожидания|сервер не ответил вовремя|не удалось соединиться с сервером|связь с сервером прервалась|не удалось связаться с сервером ByMeVPN|не удалось обновить сеанс ByMeVPN|слишком много запросов|сервер ByMeVPN временно недоступен/i.test(message);
 }
 
 function sessionRestoreErrorMessage(error) {
   const message = String(typeof error === 'string' ? error : error?.message || '');
   const status = message.match(/HTTP (\d{3})/i)?.[1];
-  if (/timeout|истекло время ожидания|TLS|ошибка сетевого обмена|не удалось связаться с ByMeVPN API/i.test(message)) {
+  if (/timeout|истекло время ожидания|сервер не ответил|не удалось соединиться с сервером|связь с сервером прервалась|не удалось связаться с сервером ByMeVPN|не удалось обновить сеанс ByMeVPN/i.test(message)) {
     return uiText(
       'Не удалось связаться с сервером авторизации. Проверьте интернет и повторите проверку аккаунта.',
       'Could not reach the sign-in server. Check your internet connection and retry account verification.'
     );
   }
-  if (status && (status === '429' || Number(status) >= 500)) {
+  if ((status && (status === '429' || Number(status) >= 500)) || /слишком много запросов|сервер ByMeVPN временно недоступен/i.test(message)) {
     return uiText(
-      `Сервер авторизации временно не ответил (HTTP ${status}). Повторите проверку аккаунта.`,
-      `The sign-in server did not respond (HTTP ${status}). Retry account verification.`
+      'Сервер авторизации временно не ответил. Повторите проверку аккаунта.',
+      'The sign-in server did not respond. Retry account verification.'
     );
   }
   return uiText(
@@ -1391,7 +1391,7 @@ async function fetchServerCatalog(epoch, { forceProbe = false } = {}) {
       return await invoke('get_servers', forceProbe ? { forceProbe: true } : {});
     } catch (error) {
       const raw = String(typeof error === 'string' ? error : error?.message || '');
-      const retryable = /HTTP (?:429|5\d\d)|timeout|истекло время ожидания|не удалось установить защищённое TLS-соединение|ошибка сетевого обмена|не удалось связаться с ByMeVPN API/i.test(raw);
+      const retryable = /HTTP (?:429|5\d\d)|timeout|истекло время ожидания|сервер не ответил вовремя|не удалось соединиться с сервером|связь с сервером прервалась|не удалось связаться с сервером ByMeVPN|не удалось обновить сеанс ByMeVPN|слишком много запросов|сервер ByMeVPN временно недоступен/i.test(raw);
       if (attempt !== 0 || !retryable) throw error;
       await new Promise(resolve => setTimeout(resolve, 500));
       if (epoch !== state.sessionEpoch) return null;
@@ -1402,7 +1402,7 @@ async function fetchServerCatalog(epoch, { forceProbe = false } = {}) {
 
 function serverCatalogErrorMessage(error) {
   const raw = String(typeof error === 'string' ? error : error?.message || '');
-  if (/HTTP 401|UNAUTHORIZED|сначала войдите|сеанс истёк/i.test(raw)) {
+  if (/HTTP 401|UNAUTHORIZED|сначала войдите|сеанс истёк|войдите в аккаунт снова/i.test(raw)) {
     return uiText('Сеанс API истёк. Обновите аккаунт или войдите снова.',
       'The API session expired. Refresh your account or sign in again.');
   }
@@ -1410,15 +1410,15 @@ function serverCatalogErrorMessage(error) {
     return uiText('Достигнут лимит устройств. Удалите старое устройство или увеличьте лимит в Telegram-боте.',
       'Device limit reached. Remove an old device or upgrade the limit in the Telegram bot.');
   }
-  if (/HTTP 403|SUBSCRIPTION_REQUIRED/i.test(raw)) {
+  if (/HTTP 403|SUBSCRIPTION_REQUIRED|доступ к этому действию закрыт/i.test(raw)) {
     return uiText('Серверы недоступны для текущего статуса подписки. Обновите аккаунт.',
       'Servers are unavailable for the current subscription. Refresh your account.');
   }
-  if (/HTTP 404|не вернул список доступных локаций/i.test(raw)) {
+  if (/HTTP 404|не вернул список доступных локаций|сервер не нашёл запрошенные данные/i.test(raw)) {
     return uiText('API не вернул список серверов. Обновите приложение или повторите позже.',
       'The API did not return a server list. Update the app or try again later.');
   }
-  if (/HTTP (?:429|5\d\d)|timeout|истекло время ожидания/i.test(raw)) {
+  if (/HTTP (?:429|5\d\d)|timeout|истекло время ожидания|слишком много запросов|сервер ByMeVPN временно недоступен/i.test(raw)) {
     return uiText('Сервис серверов временно недоступен. Список будет загружен при повторной попытке.',
       'The server service is temporarily unavailable. Retry to load the list.');
   }
@@ -1479,7 +1479,7 @@ async function loadPricingCatalog() {
 
 function pricingCatalogErrorMessage(error) {
   const raw = String(typeof error === 'string' ? error : error?.message || '');
-  if (/HTTP 404|каталог недоступен|not deployed/i.test(raw)) {
+  if (/HTTP 404|каталог недоступен|not deployed|сервер не нашёл запрошенные данные/i.test(raw)) {
     return uiText('Покупка пока недоступна. Попробуйте позже.', 'Purchases are temporarily unavailable. Please try again later.');
   }
   return uiText('Не удалось загрузить тарифы. Попробуйте ещё раз.', 'Could not load plans. Please try again.');
@@ -1677,9 +1677,9 @@ function getPageBackTarget(tabId) {
   if (tabId === 'tab-whitelist') return 'tab-account';
   if (tabId === 'tab-pricing') return state.pricingReturnTab || 'tab-home';
   if (tabId === 'tab-support') return state.supportReturnTab || 'tab-account';
+  // Root tabs live in the sidebar (or bottom navigation): they never show a
+  // back arrow, so their title stays aligned with the page content.
   return {
-    'tab-settings': 'tab-home',
-    'tab-account': 'tab-home',
     'tab-advanced': 'tab-settings',
     'tab-split-tunnel': 'tab-advanced',
     'tab-devices': 'tab-account',
@@ -1824,8 +1824,6 @@ function setupEventListeners() {
 
   // Subpage Back Buttons
   document.getElementById('btn-back-from-devices')?.addEventListener('click', () => switchTab('tab-account'));
-  document.getElementById('btn-back-from-renewal')?.addEventListener('click', () => switchTab('tab-account'));
-  document.getElementById('btn-back-from-support')?.addEventListener('click', handlePageBack);
   document.getElementById('btn-back-from-advanced')?.addEventListener('click', () => switchTab('tab-settings'));
 
   // Account Subpages Triggers
@@ -1981,7 +1979,6 @@ function setupEventListeners() {
 
   // Pricing / Subscription triggers
   document.getElementById('btn-no-plan-trial')?.addEventListener('click', handleHomeNoPlanAction);
-  document.getElementById('btn-home-all-tariffs')?.addEventListener('click', openPricingScreen);
   document.getElementById('btn-no-plan-pricing')?.addEventListener('click', openPricingScreen);
   document.getElementById('btn-open-manage-pricing')?.addEventListener('click', openPricingScreen);
   document.getElementById('btn-acc-renew')?.addEventListener('click', openPricingScreen);
@@ -2003,21 +2000,10 @@ function setupEventListeners() {
     document.getElementById('support-report-panel')?.classList.add('hidden');
   });
 
-  // Telegram bot payment button
-  document.getElementById('btn-pay-telegram-bot')?.addEventListener('click', () => {
-    const url = 'https://t.me/ByMeVPNbot';
-    invoke('open_external_url', { url }).catch(() => showToast(uiText('Не удалось открыть ссылку.', 'Could not open the link.'), true));
-  });
-
   // Paywall modal actions
   document.getElementById('btn-paywall-yookassa-action')?.addEventListener('click', () => {
     closeModal('modal-paywall');
     handlePayYooKassa();
-  });
-  document.getElementById('btn-paywall-tg-action')?.addEventListener('click', () => {
-    closeModal('modal-paywall');
-    const url = 'https://t.me/ByMeVPNbot';
-    invoke('open_external_url', { url }).catch(() => showToast(uiText('Не удалось открыть ссылку.', 'Could not open the link.'), true));
   });
 
   document.querySelectorAll('.paywall-mini-tariffs .tariff-card').forEach(card => {
@@ -2108,7 +2094,6 @@ function setupEventListeners() {
       void refreshServiceStatus();
     }
   }, 6000);
-  document.getElementById('set-dns-mode')?.addEventListener('change', e => handleSettingChange('dnsMode', e.target.value));
 
   // Language buttons
   document.querySelectorAll('.lang-btn').forEach(btn => {
@@ -2290,7 +2275,7 @@ async function handleRegister(e) {
   e.preventDefault();
   if (state.authBusy) return;
   clearAuthErrors('register');
-  const name = document.getElementById('register-name')?.value?.trim() || uiText('Пользователь', 'User');
+  const name = uiText('Пользователь', 'User');
   const email = document.getElementById('register-email')?.value?.trim();
   const password = document.getElementById('register-password')?.value;
   const confirm = document.getElementById('register-password-confirm')?.value;
@@ -4787,23 +4772,23 @@ const TRIAL_ACTION_IDS = [
 
 function trialActivationMessage(error) {
   const raw = String(typeof error === 'string' ? error : error?.message || '');
-  if (/\(HTTP 401\)|\[UNAUTHORIZED\]|Сначала войдите/i.test(raw)) {
+  if (/\(HTTP 401\)|\[UNAUTHORIZED\]|Сначала войдите|войдите в аккаунт снова|сеанс истёк/i.test(raw)) {
     return uiText('Сеанс завершился. Войдите заново и повторите попытку.',
       'Your session expired. Sign in again and retry.');
   }
-  if (/\(HTTP 409\)/.test(raw)) {
+  if (/\(HTTP 409\)|действие уже выполнено/i.test(raw)) {
     return uiText('Пробный период уже использован или активирован. Обновите аккаунт.',
       'Your trial was already used or activated. Refresh your account status.');
   }
-  if (/\(HTTP 422\)/.test(raw)) {
+  if (/\(HTTP 422\)|не принял данные запроса/i.test(raw)) {
     return uiText('Не удалось подтвердить устройство. Перезапустите приложение.',
       'This device could not be verified. Restart the app.');
   }
-  if (/\(HTTP 5\d\d\)/.test(raw)) {
+  if (/\(HTTP 5\d\d\)|сервер ByMeVPN временно недоступен/i.test(raw)) {
     return uiText('Сервис оплаты временно недоступен. Повторите позже.',
       'The payment service is temporarily unavailable. Try again later.');
   }
-  if (/связаться|подключени|NETWORK_ERROR|fetch|network|timeout/i.test(raw)) {
+  if (/связаться|подключени|сервер не ответил|не удалось соединиться с сервером|связь с сервером прервалась|NETWORK_ERROR|fetch|network|timeout/i.test(raw)) {
     return uiText('Не удалось связаться с сервером. Проверьте интернет.',
       'Could not reach the server. Check your internet connection.');
   }
@@ -5660,7 +5645,6 @@ function applySettingsToUi() {
   const setAutoConnect = document.getElementById('set-autoconnect');
   const setBg = document.getElementById('set-background');
   const setBypass = document.getElementById('set-bypass');
-  const setDnsMode = document.getElementById('set-dns-mode');
   const setAdBlock = document.getElementById('set-adblock');
   const setSplitTunnel = document.getElementById('set-split-tunnel');
   if (setSplitTunnel) setSplitTunnel.checked = s.splitTunneling === true;
@@ -5672,7 +5656,6 @@ function applySettingsToUi() {
   if (setBg) setBg.checked = !!s.stayConnectedInBackground;
   if (setBypass) setBypass.checked = !!s.bypassRu;
   if (setAdBlock) setAdBlock.checked = (s.adBlock || 'recommended') !== 'none';
-  if (setDnsMode) setDnsMode.value = s.dnsMode || 'cloudflare';
 
   applyLanguage(s.language || 'system');
 }

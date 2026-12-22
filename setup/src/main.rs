@@ -165,9 +165,84 @@ struct UpdateRequest {
     #[allow(dead_code)]
     version: String,
     correlation: String,
+    #[serde(default)]
+    installer: String,
+    #[serde(default)]
+    installer_sha256: String,
     update_dir: String,
     install_dir: String,
     parent_pid: u32,
+}
+
+fn normalized_path(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    let left = normalized_path(left);
+    !left.is_empty() && left == normalized_path(right)
+}
+
+fn path_parent(path: &Path) -> String {
+    let text = normalized_path(path);
+    match text.rsplit_once('\\') {
+        Some((parent, _)) => parent.to_string(),
+        None => String::new(),
+    }
+}
+
+fn path_name(path: &Path) -> String {
+    normalized_path(path)
+        .rsplit('\\')
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// `%LOCALAPPDATA%\ByMeVPN\update`, the only folder the app stages updates in.
+fn default_update_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("ByMeVPN")
+        .join("update")
+}
+
+/// An update hand-off is accepted only when every path points at the folders
+/// the application itself uses. The helper runs with administrator rights, so
+/// a hand-written request must never steer it into another folder or file.
+fn validate_update(
+    request: &UpdateRequest,
+    request_path: &Path,
+    exe: &Path,
+    update_dir: &Path,
+    install_dir: &Path,
+) -> Result<(), ()> {
+    let requested_update = PathBuf::from(request.update_dir.trim());
+    let requested_install = PathBuf::from(request.install_dir.trim());
+    let installer = PathBuf::from(request.installer.trim());
+    if !same_path(&requested_update, update_dir)
+        || path_parent(request_path) != normalized_path(&requested_update)
+        || path_name(request_path) != "handoff-request.json"
+    {
+        return Err(());
+    }
+    if !same_path(&requested_install, install_dir) {
+        return Err(());
+    }
+    if !same_path(&installer, exe)
+        || path_parent(&installer) != normalized_path(&requested_update)
+    {
+        return Err(());
+    }
+    let digest = request.installer_sha256.trim().to_ascii_lowercase();
+    if digest.len() != 64 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(());
+    }
+    Ok(())
 }
 
 fn main() {
@@ -203,8 +278,30 @@ fn run_update(request_path: &Path) -> i32 {
     let Ok(request) = serde_json::from_slice::<UpdateRequest>(&bytes) else {
         return 3;
     };
-    let directory = PathBuf::from(&request.install_dir);
-    let update_dir = PathBuf::from(&request.update_dir);
+    let Ok(exe) = std::env::current_exe() else {
+        return 3;
+    };
+    let expected_update_dir = default_update_dir();
+    let installed = install::recorded_install_dir();
+    let expected_install_dir = installed.unwrap_or_else(install::default_dir);
+    let valid = validate_update(
+        &request,
+        request_path,
+        &exe,
+        &expected_update_dir,
+        &expected_install_dir,
+    );
+    if valid.is_err() {
+        install::log("update: request rejected");
+        return 3;
+    }
+    let expected_digest = request.installer_sha256.trim().to_ascii_lowercase();
+    if install::sha256_file(&exe).as_deref() != Some(expected_digest.as_str()) {
+        install::log("update: installer digest mismatch");
+        return 8;
+    }
+    let directory = PathBuf::from(request.install_dir.trim());
+    let update_dir = PathBuf::from(request.update_dir.trim());
     if std::fs::create_dir_all(&update_dir).is_err() {
         return 4;
     }
@@ -288,6 +385,18 @@ fn run_uninstall(options: &Options) -> i32 {
 /// the temporary folder does this, because a running program cannot delete the
 /// folder that holds it.
 fn run_cleanup(directory: &Path) -> i32 {
+    if !directory.exists() {
+        return 0;
+    }
+    // Only a real ByMeVPN installation folder may be removed. Without this
+    // check a hand-written `--cleanup` argument could delete any folder an
+    // administrator can write to.
+    if !directory.join(install::UNINSTALLER).exists()
+        && !directory.join(install::APP_EXE).exists()
+    {
+        install::log("cleanup: not a ByMeVPN folder");
+        return 2;
+    }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     let mut last = String::new();
     while std::time::Instant::now() < deadline {
@@ -413,5 +522,53 @@ fn run_window(options: Options, mode: Mode) -> i32 {
     match builder.run(tauri::generate_context!()) {
         Ok(()) => 0,
         Err(_) => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UPDATE: &str = r"C:\Users\A\AppData\Local\ByMeVPN\update";
+    const INSTALL: &str = r"C:\Program Files\ByMeVPN";
+    const INSTALLER: &str = r"C:\Users\A\AppData\Local\ByMeVPN\update\ByMeVPN_0.0.15_x64-setup.exe";
+
+    fn request(update_dir: &str, install_dir: &str, installer: &str) -> UpdateRequest {
+        UpdateRequest {
+            version: "0.0.15".into(),
+            correlation: "c".into(),
+            installer: installer.into(),
+            installer_sha256: "a".repeat(64),
+            update_dir: update_dir.into(),
+            install_dir: install_dir.into(),
+            parent_pid: 10,
+        }
+    }
+
+    #[test]
+    fn update_request_must_name_the_real_folders_and_installer() {
+        let update = Path::new(UPDATE);
+        let install = Path::new(INSTALL);
+        let request_path = update.join("handoff-request.json");
+        let exe = Path::new(INSTALLER);
+        let good = request(UPDATE, INSTALL, INSTALLER);
+        assert!(validate_update(&good, &request_path, exe, update, install).is_ok());
+        // Windows paths are compared without case or separator differences.
+        let same = request(
+            r"c:/users/a/appdata/local/bymevpn/update",
+            r"C:\PROGRAM FILES\BYMEVPN",
+            r"C:\USERS\A\APPDATA\LOCAL\BYMEVPN\UPDATE\BYMEVPN_0.0.15_X64-SETUP.EXE",
+        );
+        assert!(validate_update(&same, &request_path, exe, update, install).is_ok());
+        // A folder, install path or installer outside the expected places is refused.
+        let wrong_update = request(r"C:\Windows", INSTALL, INSTALLER);
+        assert!(validate_update(&wrong_update, &request_path, exe, update, install).is_err());
+        let wrong_install = request(UPDATE, r"C:\Users\A\Downloads", INSTALLER);
+        assert!(validate_update(&wrong_install, &request_path, exe, update, install).is_err());
+        let wrong_exe = request(UPDATE, INSTALL, r"C:\Windows\System32\cmd.exe");
+        assert!(validate_update(&wrong_exe, &request_path, exe, update, install).is_err());
+        let mut bad_digest = request(UPDATE, INSTALL, INSTALLER);
+        bad_digest.installer_sha256 = "zz".into();
+        assert!(validate_update(&bad_digest, &request_path, exe, update, install).is_err());
     }
 }

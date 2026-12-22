@@ -13,16 +13,22 @@ commands.
 | `service.rs` | Account/session API, settings, VPN lifecycle, cancellation, health status. Known long file; new behaviour belongs in a focused module. |
 | `api_transport.rs` | HTTPS/Rustls transport, base-URL selection, account-deletion header. |
 | `google_desktop.rs` | Desktop Google OAuth with PKCE S256 and a loopback callback page. |
-| `tun_config.rs` | Builds and validates Xray configurations (VLESS/Reality/gRPC/XHTTP/WS/HTTPUpgrade, Hysteria2) and the one-session attestation inbound. |
 | `tun_health.rs` | Read-only Windows route/DNS inspection, cleanup of ByMeVPN-owned routes, sanitized log diagnosis, IPv6 leak classification. |
 | `egress.rs` | External-IP probes, protocol-outbound HTTPS latency, tunnel proof classification. |
-| `tunnel_runtime.rs` | SHA-256 verification of the bundled Xray and Wintun binaries. |
-| `windows_job.rs` | Kill-on-close Job Object ownership of the Xray child process. |
+| `latency.rs` | Bounded server latency measurements (TCP connect, HTTPS through the tunnel). |
+| `vpn_engine.rs` | Client side of the service tunnel API: status, tunnel start/stop, prewarm and diagnostics. No privileged operation. |
+| `service_health.rs` | Checks the installed service and engine components through the pipe. |
 | `net_watch.rs` | Detects physical interface changes and prompts an immediate re-probe. |
-| `updater.rs` | GitHub release check, SHA-256 verification, host allowlist, silent NSIS install. |
+| `updater.rs` / `update_state.rs` | GitHub release check, SHA-256 verification, host allowlist, installer hand-off and post-update recovery record. |
 | `protection.rs` | Client side of the service pipe: typed `kill_switch_status` / `kill_switch_set` commands, endpoint handoff on connect, release on disconnect and exit. No privileged operation. |
+| `support_report.rs` | Builds the redacted support report (states and timings only). |
+| `repair.rs` | User-triggered network/VPN repair entry point. |
 | `installed_apps.rs` | Registry/program-folder catalog for split tunneling. |
 | `window_layout.rs` | Caps the initial window to 70 % of the monitor work area. |
+| `tray.rs` | Tray icon, state-dependent menu and connect/disconnect action. |
+| `process_util.rs` | Installed-version lookup, PID liveness and elevated installer launch. |
+
+Xray configuration building, integrity verification, process supervision and the kill-on-close job object live in the service crate (`service/src/tunnel/`), not in the desktop crate.
 
 ## Connection lifecycle
 
@@ -102,7 +108,7 @@ dispatcher, and `src-tauri/src/vpn_engine.rs` the client side of the pipe.
 
 ## Known structural debt
 
-`service.rs` (~3,700 lines) and `ui/app.js` (~5,200 lines) are long-file
+`service.rs` (~3,700 lines) and `ui/app.js` (~6,400 lines) are long-file
 findings under the deslop-please rules. Splitting them requires updating the
 source-contract tests that read those exact files, so it is tracked as a
 dedicated refactor rather than mixed into security fixes.

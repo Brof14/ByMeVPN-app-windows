@@ -224,7 +224,7 @@ pub fn check_tunnel_spec(spec: &TunnelSpec) -> Result<(), String> {
     if bytes.is_empty() || bytes.len() > MAX_SESSION_BYTES {
         return Err(fail());
     }
-    if spec.session.to_string().contains('\\u{0}') {
+    if spec.session.to_string().contains('\u{0}') {
         return Err(fail());
     }
     if spec.probe_port == 0 {

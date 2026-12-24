@@ -2,10 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 // Contract tests execute the actual shipping frontend with a stub native
 // boundary. They test state transitions, not real Wintun or network routing.
-const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const source = readFrontendSource();
 const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
 
 function makeClient(native) {

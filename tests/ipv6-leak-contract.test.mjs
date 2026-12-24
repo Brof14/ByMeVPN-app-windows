@@ -5,7 +5,7 @@ import { readServiceSource } from './helpers/service-source.mjs';
 import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const health = read('src-tauri/src/tun_health.rs');
+const health = read('src-tauri/src/network/tun_health.rs');
 const service = readServiceSource();
 const ui = readFrontendSource();
 const updater = read('src-tauri/src/updater.rs');

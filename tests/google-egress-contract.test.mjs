@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const rust = readServiceSource();
 const oauth = read('src-tauri/src/google_desktop.rs');
 const probes = read('src-tauri/src/egress.rs');
-const ui = read('ui/app.js');
+const ui = readFrontendSource();
 const css = read('ui/styles.css');
 const main = read('src-tauri/src/main.rs');
 const html = read('ui/index.html');

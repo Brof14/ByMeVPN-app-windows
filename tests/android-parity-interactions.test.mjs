@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-const source = read('ui/app.js');
+const source = readFrontendSource();
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const parityCss = read('ui/mobile-parity.css');

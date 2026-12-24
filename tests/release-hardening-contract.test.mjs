@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const native = readServiceSource();
@@ -11,7 +12,7 @@ const engine = read('service/src/tunnel/engine.rs');
 const cargo = read('src-tauri/Cargo.toml');
 const ci = read('.github/workflows/ci.yml');
 const transport = read('src-tauri/src/api_transport.rs');
-const frontend = read('ui/app.js');
+const frontend = readFrontendSource();
 
 test('the VPN core is owned by a kill-on-close Job Object in the service', () => {
   assert.match(job, /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/);

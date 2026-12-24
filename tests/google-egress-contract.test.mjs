@@ -7,7 +7,7 @@ import { readFrontendSource } from './helpers/frontend-source.mjs';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const rust = readServiceSource();
 const oauth = read('src-tauri/src/google_desktop.rs');
-const probes = read('src-tauri/src/egress.rs');
+const probes = read('src-tauri/src/network/egress.rs');
 const ui = readFrontendSource();
 const css = read('ui/styles.css');
 const main = read('src-tauri/src/main.rs');

@@ -72,7 +72,9 @@ jobs:
         run: cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check
 
       - name: Validate frontend JavaScript
-        run: node --check ui/app.js
+        run: |
+          node --check ui/app.js
+          for file in ui/app/*.js; do node --check "$file"; done
 
       - name: Frontend contract regression tests
         run: node --test tests/*.test.mjs
@@ -168,7 +170,12 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $svc = (Resolve-Path ./service/target/release/ByMeVPNService.exe).Path
+          $binary = './service/target/release/ByMeVPNService.exe'
+          if (-not (Test-Path $binary)) {
+            Write-Host 'Service binary was not built; nothing to uninstall.'
+            exit 0
+          }
+          $svc = (Resolve-Path $binary).Path
           & $svc --uninstall
           Start-Sleep -Seconds 2
           & sc.exe query ByMeVPNService
@@ -180,7 +187,7 @@ jobs:
 
   package-windows:
     name: Build the Windows .exe installer
-    needs: [frontend, test]
+    needs: [frontend, test, service]
     runs-on: windows-latest
     permissions:
       contents: read

@@ -1,21 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api_transport;
-mod egress;
+mod network;
 mod google_desktop;
 mod installed_apps;
-mod latency;
-mod net_watch;
-mod process_util;
-mod protection;
 mod service;
-mod service_health;
-mod tun_health;
 mod update_state;
 mod updater;
 mod updater_helper;
-mod vpn_engine;
 mod window_layout;
+pub use network::{egress, latency, net_watch, process_util, protection, service_health, tun_health, vpn_engine};
 
 use tauri::{
     menu::{Menu, MenuItem},

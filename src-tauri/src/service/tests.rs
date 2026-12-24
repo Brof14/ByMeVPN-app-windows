@@ -1,10 +1,5 @@
 use super::*;
 
-use super::*;
-
-fn test_now() -> std::time::Instant {
-    tokio::time::Instant::now().into_std()
-}
 
 #[test]
 fn email_otp_requires_six_ascii_digits() {
@@ -94,9 +89,9 @@ fn tunnel_recovery_ignores_one_probe_miss_but_keeps_routing_leaks_fail_closed() 
     ));
 }
 
-#[tokio::test(start_paused = true)]
-async fn reconnect_uses_bounded_backoff_only_after_a_successful_connection() {
-    let now = test_now();
+#[test]
+fn reconnect_uses_bounded_backoff_only_after_a_successful_connection() {
+    let now = Duration::ZERO;
     let mut reconnect = ReconnectState::default();
     assert_eq!(reconnect.due_node(true, now), None);
 
@@ -124,10 +119,10 @@ async fn reconnect_uses_bounded_backoff_only_after_a_successful_connection() {
     }
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_network_switch_drops_a_backoff_earned_on_the_old_link() {
+#[test]
+fn a_network_switch_drops_a_backoff_earned_on_the_old_link() {
     let mut reconnect = ReconnectState::default();
-    let now = test_now();
+    let now = Duration::ZERO;
     reconnect.connected("de-fra".into());
     assert_eq!(reconnect.due_node(true, now), None);
     assert_eq!(
@@ -138,23 +133,23 @@ async fn a_network_switch_drops_a_backoff_earned_on_the_old_link() {
     assert_eq!(reconnect.due_node(true, now + Duration::from_secs(3)), None);
     reconnect.retry_now();
     assert_eq!(
-        reconnect.due_node(true, test_now()),
+        reconnect.due_node(true, Duration::ZERO),
         Some("de-fra".to_string())
     );
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_manual_stop_is_not_overridden_by_a_network_signal() {
+#[test]
+fn a_manual_stop_is_not_overridden_by_a_network_signal() {
     let mut reconnect = ReconnectState::default();
     reconnect.connected("de-fra".into());
     reconnect.manually_stopped();
     reconnect.retry_now();
-    assert_eq!(reconnect.due_node(true, test_now()), None);
+    assert_eq!(reconnect.due_node(true, Duration::ZERO), None);
 }
 
-#[tokio::test(start_paused = true)]
-async fn reconnect_stops_when_disabled_or_manually_disconnected() {
-    let now = test_now();
+#[test]
+fn reconnect_stops_when_disabled_or_manually_disconnected() {
+    let now = Duration::ZERO;
     let mut reconnect = ReconnectState::default();
     reconnect.connected("auto".into());
     assert_eq!(reconnect.due_node(false, now), None);

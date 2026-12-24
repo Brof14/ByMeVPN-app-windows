@@ -662,7 +662,7 @@ pub(crate) async fn auto_reconnect_if_due(app: AppHandle) {
         .reconnect
         .lock()
         .ok()
-        .and_then(|mut reconnect| reconnect.due_node(enabled, std::time::Instant::now()));
+        .and_then(|mut reconnect| reconnect.due_node(enabled, reconnect_clock_now()));
     if let Some(node_code) = node_code {
         let _ = vpn_start_inner(app.clone(), &app.state::<AppState>(), Some(node_code), true).await;
     }

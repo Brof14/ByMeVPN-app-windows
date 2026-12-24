@@ -157,12 +157,20 @@ pub struct AppState {
     pub network_recovery_required: Arc<Mutex<bool>>,
 }
 
+/// Time since this process first needed the reconnect scheduler. Keeping the
+/// scheduler on relative monotonic durations makes its state easy to test
+/// without sleeping or reading wall-clock time.
+pub(crate) fn reconnect_clock_now() -> Duration {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed()
+}
+
 #[derive(Default)]
 pub struct ReconnectState {
     armed: bool,
     node_code: Option<String>,
     attempt: usize,
-    next_attempt: Option<std::time::Instant>,
+    next_attempt: Option<Duration>,
 }
 
 impl ReconnectState {
@@ -184,7 +192,7 @@ impl ReconnectState {
         self.next_attempt = None;
     }
 
-    pub fn due_node(&mut self, enabled: bool, now: std::time::Instant) -> Option<String> {
+    pub fn due_node(&mut self, enabled: bool, now: Duration) -> Option<String> {
         const RETRY_DELAYS: [std::time::Duration; 5] = [
             Duration::from_secs(2),
             Duration::from_secs(4),
@@ -221,7 +229,7 @@ impl ReconnectState {
             return;
         }
         self.attempt = 0;
-        self.next_attempt = Some(std::time::Instant::now());
+        self.next_attempt = Some(Duration::ZERO);
     }
 }
 

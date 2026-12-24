@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { readServiceSource } from './helpers/service-source.mjs';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const source = read('ui/app.js');
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const parityCss = read('ui/mobile-parity.css');
-const native = read('src-tauri/src/service.rs');
+const native = readServiceSource();
 const nativeMain = read('src-tauri/src/main.rs');
 
 function harness(native = async () => null, overrides = {}) {
@@ -258,7 +259,7 @@ test('Android system locale resolves English variants and defaults to Russian ot
     assert.equal(app.eval('effectiveLanguage()'), expected, 'locale ' + locale);
     assert.equal(app.eval("uiText('Привет', 'Hello')"), expected === 'en' ? 'Hello' : 'Привет');
   }
-  assert.match(read('src-tauri/src/service.rs'), /"language": "system"/);
+  assert.match(readServiceSource(), /"language": "system"/);
   assert.match(read('ui/index.html'), /data-lang="system"/);
 });
 
@@ -345,7 +346,7 @@ test('Android account places devices, plans, and renewal in the management group
 });
 
 test('VPN captures original egress before starting the full tunnel and rolls back failed sessions', () => {
-  const rust = read('src-tauri/src/service.rs');
+  const rust = readServiceSource();
   const start = rust.indexOf('pub async fn vpn_start(');
   const startupHeader = rust.slice(start, rust.indexOf('let connection_result:', start));
   assert.ok(start > 0);

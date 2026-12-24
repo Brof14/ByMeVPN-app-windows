@@ -241,7 +241,7 @@ pub(crate) async fn auth_resend_email_code(app: AppHandle, email: String) -> Res
 
 /// One local shutdown path for manual disconnect, logout and cleanup retries.
 /// It only removes routes and DNS settings owned by the ByMeVPN adapter.
-async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String> {
+pub(crate) async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String> {
     state
         .reconnect
         .lock()

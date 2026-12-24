@@ -174,7 +174,7 @@ mod tests {
             .collect();
         assert!(prepare(&many).is_err());
         let mut control = spec();
-        control.split_apps = vec!["C:\\Apps\\bad\\n.exe".to_string()];
+        control.split_apps = vec!["C:\\Apps\\bad\n.exe".to_string()];
         assert!(prepare(&control).is_err());
     }
 }

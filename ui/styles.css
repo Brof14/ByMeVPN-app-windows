@@ -1440,7 +1440,11 @@ html, body {
   display: flex;
   align-items: center;
   gap: 14px;
+  width: 100%;
   padding: 13px 18px;
+  color: inherit;
+  text-align: left;
+  font: inherit;
   cursor: pointer;
 }
 
@@ -1652,6 +1656,9 @@ html, body {
 .devices-upgrade-card {
   margin-top: 18px;
   padding: 20px;
+  background: #0e1f45;
+  border-color: #19315c;
+  box-shadow: none;
 }
 
 .devices-upgrade-card p {
@@ -1749,12 +1756,6 @@ html, body {
 
 .devices-cards-stack .device-info-col > .device-last-seen {
   display: block;
-}
-
-.devices-upgrade-card {
-  background: #0e1f45;
-  border-color: #19315c;
-  box-shadow: none;
 }
 
 .devices-upgrade-card > strong,
@@ -3289,13 +3290,6 @@ html, body {
 button:disabled, input:disabled {
   cursor: not-allowed;
   opacity: 0.6;
-}
-.server-stack-item {
-  width: 100%;
-  color: inherit;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
 }
 .server-empty-message {
   padding: 20px;

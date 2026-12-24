@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readServiceSource } from './helpers/service-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const native = read('src-tauri/src/service.rs');
+const native = readServiceSource();
 const main = read('src-tauri/src/main.rs');
 const job = read('service/src/tunnel/process.rs');
 const engine = read('service/src/tunnel/engine.rs');

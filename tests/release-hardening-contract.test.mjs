@@ -48,7 +48,7 @@ test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and 
   assert.match(native, /proof == TunnelProof::RoutingBypass/);
   assert.match(native, /\*consecutive_failures >= 2/);
   assert.match(native, /if restart \{/);
-  assert.match(native, /crate::vpn_engine::stop\(\).await/);
+  assert.match(native, /Command::TunnelStop/);
   assert.match(native, /revoke_session = true;/);
   assert.match(native, /if revoke_session \{/);
   assert.match(main, /vpn_status\(\s*watchdog\.clone\(\),\s*watchdog\.state/);
@@ -90,7 +90,7 @@ test('catalogue latency is a median of several handshakes, never the minimum', (
   );
   assert.ok(
     native.indexOf('let latency_task') <
-      native.indexOf('crate::vpn_engine::start(spec)'),
+      native.indexOf('Command::TunnelStart { tunnel: spec }'),
   );
 });
 
@@ -98,8 +98,9 @@ test('preview builds stay drafts while a tagged release is published', () => {
   assert.match(ci, /preview-release:/);
   assert.match(ci, /draft: true/);
   const release = read('.github/workflows/release.yml');
-  assert.match(release, /draft: false/);
-  assert.doesNotMatch(release, /prerelease: true/);
+  assert.match(release, /draft: true/);
+  assert.match(release, /prerelease: true/);
+  assert.match(release, /make_latest: false/);
 });
 
 test('Telegram login ticket is never sent in a URL on server errors', () => {

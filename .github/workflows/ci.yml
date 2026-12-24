@@ -22,7 +22,9 @@ jobs:
         with:
           node-version: 22
       - name: Validate JavaScript
-        run: node --check ui/app.js
+        run: |
+          node --check ui/app.js
+          for file in ui/app/*.js; do node --check "$file"; done
       - name: Frontend regressions
         run: node --test tests/*.test.mjs
 

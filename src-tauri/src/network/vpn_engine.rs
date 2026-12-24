@@ -60,3 +60,31 @@ pub fn request_blocking(command: Command) -> Result<Option<StatusReport>, Proble
 pub fn stop_blocking() {
     let _ = request_blocking(Command::TunnelStop);
 }
+
+
+/// Compatibility facade for the remaining desktop protection commands.
+/// New call sites should prefer `request` so command-specific response handling
+/// stays explicit.
+pub fn call(command: Command) -> Result<Option<StatusReport>, String> {
+    request_blocking(command).map_err(|problem| problem.to_string())
+}
+
+/// Returns the complete status produced by the service.
+pub async fn status() -> Result<StatusReport, String> {
+    request(Command::Status)
+        .await?
+        .ok_or_else(service_unavailable)
+}
+
+/// Returns the redacted diagnostics text supplied by the service.
+pub async fn diagnostics() -> Result<String, String> {
+    request(Command::Diagnostics)
+        .await?
+        .and_then(|status| status.diagnostics)
+        .ok_or_else(service_unavailable)
+}
+
+/// User-facing recovery message for an unavailable privileged service.
+pub fn service_unavailable() -> String {
+    SERVICE_UNAVAILABLE_MESSAGE.to_string()
+}

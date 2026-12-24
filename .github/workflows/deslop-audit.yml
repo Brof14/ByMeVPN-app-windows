@@ -11,24 +11,38 @@ permissions:
   contents: read
 
 jobs:
-  deslop:
-    name: deslop-please architecture audit
+  tauri-rust:
+    name: Audit Tauri Rust modules
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-
       - name: Install deslop-please
         run: cargo install deslop-please --locked
-
-      - name: Audit Tauri Rust modules
+      - name: Audit architecture
         working-directory: src-tauri
         run: deslop-please --lang rust
 
-      - name: Audit Windows service Rust modules
+  windows-service:
+    name: Audit Windows service Rust modules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install deslop-please
+        run: cargo install deslop-please --locked
+      - name: Audit architecture
         working-directory: service
         run: deslop-please --lang rust
 
-      - name: Audit UI JavaScript modules
+  ui-javascript:
+    name: Audit UI JavaScript modules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install deslop-please
+        run: cargo install deslop-please --locked
+      - name: Audit architecture
         working-directory: ui
         run: deslop-please --lang js

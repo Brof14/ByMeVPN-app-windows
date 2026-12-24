@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {createContext, runInContext} from 'node:vm';
+import { readServiceSource } from './helpers/service-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url),'utf8');
 const html = read('ui/index.html');
 const mobile = read('ui/mobile-parity.css');
 const desktop = read('ui/desktop-layout.css');
 const app = read('ui/app.js');
-const native = read('src-tauri/src/service.rs');
+const native = readServiceSource();
 
 test('both power controls contain the Android image and a working SVG fallback', () => {
   for (const id of ['vpn-power-ring', 'vpn-power-ring-off']) {

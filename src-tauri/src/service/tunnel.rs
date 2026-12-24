@@ -737,9 +737,9 @@ pub(crate) async fn vpn_health_report(
         "ip_verified": ip_verified,
         "baseline_known": baseline_known,
         "service_reachable": service_reachable,
-        "service_version": report.as_ref().ok().map(|status| status.service_version.clone()),
+        "service_version": report.as_ref().ok().and_then(|status| status.as_ref()).map(|status| status.service_version.clone()),
         "vpn_state": vpn.as_ref().map(|vpn| vpn.state.clone()),
-        "kill_switch_state": report.as_ref().ok().map(|status| status.kill_switch.state.clone()),
+        "kill_switch_state": report.as_ref().ok().and_then(|status| status.as_ref()).map(|status| status.kill_switch.state.clone()),
         "adapter": if vpn.as_ref().map(|vpn| vpn.adapter_present).unwrap_or(false) {
             "up"
         } else {

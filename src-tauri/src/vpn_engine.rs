@@ -1,163 +1,61 @@
-//! Desktop-side client of the privileged VPN engine.
+//! Typed client for the privileged Windows VPN service.
 //!
-//! Everything privileged lives in the service: the core process, the TUN
-//! adapter, routes, DNS and the kill switch. This module only speaks the typed
-//! pipe protocol and returns the service's own status. It never spawns a
-//! process, never writes a configuration and never needs administrator rights.
+//! The desktop process has one transport surface: send a closed protocol
+//! command and receive the service's authoritative status. Platform details,
+//! error translation and named-pipe handling stay private to this module.
 
-/// The message shown when the privileged service is missing or broken. It says
-/// what repairs the situation and does not suggest an elevated restart.
-pub fn service_unavailable() -> String {
-    "Служба VPN не установлена или не запущена. Переустановите приложение, чтобы восстановить защиту."
-        .to_string()
-}
+use bymevpn_service::errors::{Code, Problem};
+use bymevpn_service::protocol::{Command, StatusReport};
+
+pub(crate) const SERVICE_UNAVAILABLE_MESSAGE: &str =
+    "Служба VPN не установлена или не запущена. Переустановите приложение, чтобы восстановить защиту.";
 
 #[cfg(windows)]
 mod platform {
+    use super::{Code, Command, Problem, StatusReport};
     use bymevpn_service::ipc::client::{ClientError, ServiceClient};
-    use bymevpn_service::protocol::{Command, ProbeReport, StatusReport, TunnelSpec};
 
-    use super::service_unavailable;
-
-    /// Maps a transport error to a plain Russian sentence. The user never sees
-    /// a pipe name, a service state or a Windows code.
-    pub fn error_text(error: ClientError) -> String {
+    fn map_error(error: ClientError) -> Problem {
         match error {
-            ClientError::Failed(problem) => problem.to_string(),
-            ClientError::BadHandshake => "Служба VPN не приняла запрос.".to_string(),
-            ClientError::Pipe(_) => service_unavailable(),
-        }
-    }
-
-    /// Connects, runs one typed command and returns the status it produced.
-    pub fn call(command: Command) -> Result<Option<StatusReport>, String> {
-        let mut client = ServiceClient::connect().map_err(error_text)?;
-        client.call(command).map_err(error_text)
-    }
-
-    pub async fn probe(spec: TunnelSpec) -> Result<ProbeReport, String> {
-        let status = tauri::async_runtime::spawn_blocking(move || {
-            call(Command::TunnelProbe { tunnel: spec })
-        })
-        .await
-        .map_err(|_| service_unavailable())??;
-        status
-            .and_then(|status| status.probe)
-            .ok_or_else(|| "Служба VPN не подтвердила проверку сервера.".to_string())
-    }
-
-    pub async fn start(spec: TunnelSpec) -> Result<StatusReport, String> {
-        let status = tauri::async_runtime::spawn_blocking(move || {
-            call(Command::TunnelStart { tunnel: spec })
-        })
-        .await
-        .map_err(|_| service_unavailable())??;
-        status.ok_or_else(|| "Служба VPN не подтвердила подключение.".to_string())
-    }
-
-    pub async fn stop() -> Result<(), String> {
-        tauri::async_runtime::spawn_blocking(|| call(Command::TunnelStop))
-            .await
-            .map_err(|_| service_unavailable())??;
-        Ok(())
-    }
-
-    pub fn stop_blocking() {
-        let _ = call(Command::TunnelStop);
-    }
-
-    pub async fn repair() -> Result<(), String> {
-        tauri::async_runtime::spawn_blocking(|| call(Command::TunnelRepair))
-            .await
-            .map_err(|_| service_unavailable())??;
-        Ok(())
-    }
-
-    /// Blocking status read for callers that cannot await: startup recovery,
-    /// service discovery and the update helper. The service's structured
-    /// problem is preserved instead of being flattened into one sentence, so
-    /// "still starting" and "not installed" stay distinguishable.
-    pub fn status_blocking() -> Result<StatusReport, bymevpn_service::errors::Problem> {
-        use bymevpn_service::errors::{Code, Problem};
-        let mapped = |error: ClientError| match error {
             ClientError::Failed(problem) => problem,
             ClientError::BadHandshake => Problem::new(Code::IpcProtocolMismatch),
             ClientError::Pipe(_) => Problem::new(Code::IpcUnavailable),
-        };
-        let mut client = ServiceClient::connect().map_err(mapped)?;
-        client
-            .call(Command::Status)
-            .map_err(mapped)?
-            .ok_or_else(|| Problem::new(Code::ServiceUnresponsive))
+        }
     }
 
-    pub async fn status() -> Result<StatusReport, String> {
-        let status = tauri::async_runtime::spawn_blocking(|| call(Command::Status))
-            .await
-            .map_err(|_| service_unavailable())??;
-        status.ok_or_else(|| service_unavailable())
-    }
-
-    pub async fn diagnostics() -> Result<String, String> {
-        let status = tauri::async_runtime::spawn_blocking(|| call(Command::Diagnostics))
-            .await
-            .map_err(|_| service_unavailable())??;
-        status
-            .and_then(|status| status.diagnostics)
-            .ok_or_else(|| service_unavailable())
-    }
-}
-
-#[cfg(windows)]
-pub use platform::*;
-
-#[cfg(not(windows))]
-mod unavailable {
-    use super::service_unavailable;
-
-    pub fn call(
-        _command: bymevpn_service::protocol::Command,
-    ) -> Result<Option<bymevpn_service::protocol::StatusReport>, String> {
-        Err(service_unavailable())
-    }
-
-    pub async fn probe(
-        _spec: bymevpn_service::protocol::TunnelSpec,
-    ) -> Result<bymevpn_service::protocol::ProbeReport, String> {
-        Err(service_unavailable())
-    }
-
-    pub async fn start(
-        _spec: bymevpn_service::protocol::TunnelSpec,
-    ) -> Result<bymevpn_service::protocol::StatusReport, String> {
-        Err(service_unavailable())
-    }
-
-    pub async fn stop() -> Result<(), String> {
-        Err(service_unavailable())
-    }
-
-    pub fn stop_blocking() {}
-
-    pub fn status_blocking(
-    ) -> Result<bymevpn_service::protocol::StatusReport, bymevpn_service::errors::Problem> {
-        Err(bymevpn_service::errors::Problem::new(
-            bymevpn_service::errors::Code::ServiceNotInstalled,
-        ))
-    }
-
-    pub async fn repair() -> Result<(), String> {
-        Err(service_unavailable())
-    }
-
-    pub async fn status() -> Result<bymevpn_service::protocol::StatusReport, String> {
-        Err(service_unavailable())
-    }
-
-    pub async fn diagnostics() -> Result<String, String> {
-        Err(service_unavailable())
+    pub(super) fn request_blocking(
+        command: Command,
+    ) -> Result<Option<StatusReport>, Problem> {
+        let mut client = ServiceClient::connect().map_err(map_error)?;
+        client.call(command).map_err(map_error)
     }
 }
 
 #[cfg(not(windows))]
-pub use unavailable::*;
+mod platform {
+    use super::{Code, Command, Problem, StatusReport};
+
+    pub(super) fn request_blocking(
+        _command: Command,
+    ) -> Result<Option<StatusReport>, Problem> {
+        Err(Problem::new(Code::ServiceNotInstalled))
+    }
+}
+
+/// Sends one typed command through the authenticated service pipe.
+///
+/// Blocking I/O is isolated from the Tauri async executor. A missing response
+/// remains distinct from an IPC error so each caller can apply its own
+/// command-specific fallback without inventing a service state.
+pub async fn request(command: Command) -> Result<Option<StatusReport>, String> {
+    tauri::async_runtime::spawn_blocking(move || request_blocking(command))
+        .await
+        .map_err(|_| Problem::new(Code::ServiceUnresponsive).to_string())?
+        .map_err(|problem| problem.to_string())
+}
+
+/// Synchronous variant for startup, shutdown and health paths that cannot
+/// await. It returns the service's structured error unchanged.
+pub fn request_blocking(command: Command) -> Result<Option<StatusReport>, Problem> {
+    platform::request_blocking(command)
+}

@@ -37,7 +37,7 @@ test('external IP probe outage is not a proven leak', () => {
   assert.match(rust, /if proof == TunnelProof::RoutingBypass \{/);
   // A confirmed bypass stops the engine and returns the machine to normal
   // networking; the service does the cleanup.
-  assert.match(rust, /crate::vpn_engine::stop\(\)\.await\.ok\(\);/);
+  assert.match(rust, /Command::TunnelStop/);
   assert.match(rust, /async fn stop_tunnel_and_restore_network\(/);
   assert.match(rust, /\.manually_stopped\(\);/);
   assert.match(main, /network_recover_blocking\(\)/);

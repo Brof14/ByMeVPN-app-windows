@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readServiceSource } from './helpers/service-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const rust = read('src-tauri/src/service.rs');
+const rust = readServiceSource();
 const oauth = read('src-tauri/src/google_desktop.rs');
 const probes = read('src-tauri/src/egress.rs');
 const ui = read('ui/app.js');

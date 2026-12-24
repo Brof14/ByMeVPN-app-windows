@@ -9,7 +9,7 @@ const service = readServiceSource();
 const engine = read('service/src/tunnel/engine.rs');
 const spec = read('service/src/tunnel/spec.rs');
 const config = read('service/src/tunnel/config.rs');
-const egress = read('src-tauri/src/egress.rs');
+const egress = read('src-tauri/src/network/egress.rs');
 const netcheck = read('service/src/tunnel/netcheck.rs');
 const errors = read('service/src/errors.rs');
 

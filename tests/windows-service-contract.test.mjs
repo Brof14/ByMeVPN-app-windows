@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readServiceSource } from './helpers/service-source.mjs';
 
 // Checkout on Windows rewrites line endings, so compare against LF text.
 const read = path =>
@@ -23,7 +24,7 @@ const protector = read('service/src/protector.rs');
 const manifest = read('src-tauri/tauri.conf.json');
 const hooks = read('src-tauri/windows/installer-hooks.nsh');
 const build = read('src-tauri/build.rs');
-const clientService = read('src-tauri/src/service.rs');
+const clientService = readServiceSource();
 const desktop = read('src-tauri/src/vpn_engine.rs');
 const app = read('ui/app.js');
 

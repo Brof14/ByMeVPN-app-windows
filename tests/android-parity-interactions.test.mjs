@@ -360,7 +360,7 @@ test('VPN captures original egress before starting the full tunnel and rolls bac
   // Windows, where a literal "\n" in a bundle of source text never appears.
   const baselineAwait = startup.search(/let baseline_ip =\s*match tokio::time::timeout\(/);
   const preflightEnd = startup.indexOf('if !probe.running || !probe.listener');
-  const fullTunnelStart = startup.indexOf('crate::vpn_engine::start(spec)', baselineAwait);
+  const fullTunnelStart = startup.indexOf('Command::TunnelStart { tunnel: spec }', baselineAwait);
   assert.ok(baselineStart >= 0 && baselineStart < session - start,
     'capture baseline while session and no-TUN preflight start');
   assert.ok(preflightEnd >= 0 && baselineAwait > preflightEnd,
@@ -371,7 +371,7 @@ test('VPN captures original egress before starting the full tunnel and rolls bac
   // The service builds the configuration from this session; the app sends the
   // session itself and never a document it assembled.
   assert.ok(startup.includes('session: session.clone(),'));
-  assert.ok(startup.includes('crate::vpn_engine::probe(spec.clone())'));
+  assert.ok(startup.includes('Command::TunnelProbe { tunnel: spec.clone() }'));
   const engineSpec = read('service/src/tunnel/spec.rs');
   assert.ok(engineSpec.includes('config::build_tun_config_split('));
   assert.ok(engineSpec.includes('config::add_attestation_http_inbound('));

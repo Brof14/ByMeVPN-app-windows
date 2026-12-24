@@ -21,8 +21,8 @@ const connectPath = () =>
 
 test('the selected server is proven without a TUN before the tunnel is built', () => {
   const start = connectPath();
-  const probe = start.indexOf('crate::vpn_engine::probe(spec.clone())');
-  const tunnel = start.indexOf('crate::vpn_engine::start(spec)');
+  const probe = start.indexOf('Command::TunnelProbe { tunnel: spec.clone() }');
+  const tunnel = start.indexOf('Command::TunnelStart { tunnel: spec }');
   assert.ok(probe > 0 && tunnel > probe, 'the TUN-free proof must run first');
   assert.match(start, /if !probe\.running \|\| !probe\.listener \{/);
   // The service builds a document with no TUN inbound for that proof.
@@ -52,7 +52,7 @@ test('an unproven traffic check keeps a running tunnel instead of failing the co
   assert.doesNotMatch(start, /Сервер отвечает слишком медленно/);
   // Only definite breakage rolls the tunnel back.
   assert.match(start, /if proof == TunnelProof::RoutingBypass \{/);
-  assert.match(start, /crate::vpn_engine::stop\(\)\.await\.ok\(\);/);
+  assert.match(start, /Command::TunnelStop/);
   assert.match(start, /let verified_ip = proof\.verified_ip\(\)/);
   assert.match(start, /egress_verified: verified_ip\.is_some\(\)/);
   // Nothing on the connect path may hold the button for four seconds or more.

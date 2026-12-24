@@ -26,7 +26,7 @@ const manifest = read('src-tauri/tauri.conf.json');
 const hooks = read('src-tauri/windows/installer-hooks.nsh');
 const build = read('src-tauri/build.rs');
 const clientService = readServiceSource();
-const desktop = read('src-tauri/src/vpn_engine.rs');
+
 const app = readFrontendSource();
 
 test('the watchdog never re-locks the engine it already holds', () => {

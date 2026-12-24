@@ -61,7 +61,6 @@ pub fn stop_blocking() {
     let _ = request_blocking(Command::TunnelStop);
 }
 
-
 /// Compatibility facade for the remaining desktop protection commands.
 /// New call sites should prefer `request` so command-specific response handling
 /// stays explicit.

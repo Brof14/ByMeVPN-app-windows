@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createContext, runInContext } from 'node:vm';
 import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
-const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const source = readFrontendSource();
 
 // Android V2: GET /mobile/v2/plans?devices=2,5,10.
 const canonical = [
@@ -477,7 +478,7 @@ test('late trial response cannot replace a different signed-in account', async (
 });
 
 test('trial paywall remains open until server confirms trial activation', () => {
-  const src = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const src = readFrontendSource();
   assert.match(src, /getElementById\('btn-paywall-trial'\)\?\.addEventListener\('click', handleActivateTrial\)/);
   assert.match(src, /if \(!sameAccount\(\)\) return;/);
   assert.match(src, /setTrialPending\(true\)/);

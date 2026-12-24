@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readServiceSource } from './helpers/service-source.mjs';
 
 const read = (path) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
@@ -27,7 +28,7 @@ test('the service publishes the bundled engine into its own protected directory'
   assert.match(installer, /harden_directory/);
   assert.match(host, /install_engine/);
   // The client itself no longer looks for an Xray executable at all.
-  assert.doesNotMatch(read('src-tauri/src/service.rs'), /xray\.exe/);
+  assert.doesNotMatch(readServiceSource(), /xray\.exe/);
 });
 
 test('NSIS installer smoke test checks installed runtime and uninstall', () => {

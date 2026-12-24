@@ -72,9 +72,14 @@ jobs:
         run: cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check
 
       - name: Validate frontend JavaScript
+        shell: pwsh
         run: |
           node --check ui/app.js
-          for file in ui/app/*.js; do node --check "$file"; done
+          if ($LASTEXITCODE -ne 0) { throw 'ui/app.js syntax check failed' }
+          Get-ChildItem 'ui/app/*.js' -File | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$($_.Name) syntax check failed" }
+          }
 
       - name: Frontend contract regression tests
         run: node --test tests/*.test.mjs

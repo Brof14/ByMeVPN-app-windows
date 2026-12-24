@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
-const js = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const js = readFrontendSource();
 const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
 const rust = readServiceSource();
 

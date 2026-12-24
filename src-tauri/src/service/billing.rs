@@ -195,7 +195,7 @@ pub(crate) async fn create_payment(
     Ok(result)
 }
 
-fn payment_url_is_allowed(url: &str) -> bool {
+pub(crate) fn payment_url_is_allowed(url: &str) -> bool {
     let Ok(parsed) = Url::parse(url) else {
         return false;
     };

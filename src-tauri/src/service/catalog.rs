@@ -257,7 +257,7 @@ pub(crate) async fn get_servers(
 
 /// Android V2 sells exact, device-scoped plans (1m_d2, 3m_d5, etc.).
 /// Never infer prices/durations from legacy flat catalogs or other tiers.
-fn mobile_plan_duration(code: &str, devices: i64) -> Option<i64> {
+pub(crate) fn mobile_plan_duration(code: &str, devices: i64) -> Option<i64> {
     for (base, days) in [("1m", 30), ("3m", 120), ("6m", 240), ("12m", 450)] {
         if code == format!("{base}_d{devices}") {
             return Some(days);
@@ -301,7 +301,7 @@ fn confirmed_mobile_plan(plan: &Value, devices: i64, checkout_default: bool) -> 
     Some(verified)
 }
 
-fn mobile_catalog_plans(catalog: &Value, devices: i64) -> Vec<Value> {
+pub(crate) fn mobile_catalog_plans(catalog: &Value, devices: i64) -> Vec<Value> {
     let checkout_default = catalog
         .get("payment_enabled")
         .and_then(Value::as_bool)

@@ -139,7 +139,7 @@ mod tests {
         text.session = json!("not an object");
         assert!(prepare(&text).is_err());
         let mut nul = spec();
-        nul.session = json!({ "server": "192.0.2.10\\u{0}" });
+        nul.session = json!({ "server": "192.0.2.10\u{0}" });
         assert!(prepare(&nul).is_err());
     }
 

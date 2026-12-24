@@ -480,6 +480,7 @@ pub(crate) async fn vpn_status(
         let service_vpn = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status)
             .await
             .ok()
+            .flatten()
             .map(|status| status.vpn);
         let path_ready = service_vpn
             .as_ref()
@@ -526,7 +527,9 @@ pub(crate) async fn vpn_status(
     // Liveness is the service's answer, never a process handle in the app.
     let engine_running = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status)
         .await
-        .and_then(|status| status.map(|value| value.vpn.connected))
+        .ok()
+        .flatten()
+        .map(|status| status.vpn.connected)
         .unwrap_or(false);
     let active_info = {
         let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
@@ -681,7 +684,7 @@ pub(crate) async fn vpn_health_report(
     // The service owns every measurement the user sees: adapter, default
     // routes, IPv6 protection and the reason a tunnel stopped.
     let report = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status).await;
-    let vpn = report.as_ref().ok().map(|status| status.vpn.clone());
+    let vpn = report.as_ref().ok().and_then(|status| status.as_ref()).map(|status| status.vpn.clone());
     let diagnostics = crate::vpn_engine::request(bymevpn_service::protocol::Command::Diagnostics)
         .await
         .ok()

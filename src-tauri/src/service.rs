@@ -940,14 +940,14 @@ async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String>
     if !tracked {
         // Nothing the app knows about, but the service may still be running a
         // tunnel after an app crash. Stopping an idle engine is a no-op.
-        let _ = crate::vpn_engine::stop().await;
+        let _ = crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await;
         return Ok(());
     }
     // The service stops the core, restores routes and DNS and only then
     // releases the kill switch, in that order. A failure keeps the recovery
     // flag set so the next connect retries the restore instead of leaving the
     // machine half-configured.
-    if let Err(error) = crate::vpn_engine::stop().await {
+    if let Err(error) = crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await {
         if let Ok(mut required) = state.network_recovery_required.lock() {
             *required = true;
         }
@@ -2319,7 +2319,11 @@ async fn vpn_start_inner(
         // adapter, no route and no DNS change on the machine, so a broken
         // server can never blackhole the PC.
         let probe = tokio::select! {
-            result = crate::vpn_engine::probe(spec.clone()) => result?,
+            result = crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelProbe { tunnel: spec.clone() }) => {
+                result?
+                    .and_then(|status| status.probe)
+                    .ok_or_else(|| "Служба VPN не подтвердила проверку сервера.".to_string())?
+            },
             _ = wait_for_connect_cancel() => return Err(CONNECTION_CANCELLED.into()),
         };
         if !probe.running || !probe.listener {
@@ -2352,15 +2356,18 @@ async fn vpn_start_inner(
         // The service arms the kill switch first, starts the core, then proves
         // the adapter and its default routes before reporting success.
         let status = tokio::select! {
-            result = crate::vpn_engine::start(spec) => result?,
+            result = crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStart { tunnel: spec }) => {
+                result?
+                    .ok_or_else(|| "Служба VPN не подтвердила подключение.".to_string())?
+            },
             _ = wait_for_connect_cancel() => {
-                crate::vpn_engine::stop().await.ok();
+                crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await.ok();
                 return Err(CONNECTION_CANCELLED.into());
             }
         };
         let vpn = status.vpn;
         if !vpn.connected {
-            crate::vpn_engine::stop().await.ok();
+            crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await.ok();
             return Err(vpn
                 .last_error
                 .unwrap_or_else(|| "VPN не запустился.".to_string()));
@@ -2385,7 +2392,7 @@ async fn vpn_start_inner(
             TunnelProof::ProbeUnavailable
         };
         if proof == TunnelProof::RoutingBypass {
-            crate::vpn_engine::stop().await.ok();
+            crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await.ok();
             return Err(
                 "Трафик прошёл мимо VPN. Обычный интернет уже восстановлен — нажмите «Повторить» или выберите другую страну."
                     .into(),
@@ -2400,7 +2407,7 @@ async fn vpn_start_inner(
         if let Err(error) = require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))
         {
             drop(auth_guard);
-            crate::vpn_engine::stop().await.ok();
+            crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await.ok();
             return Err(error);
         }
         let ping = match tokio::time::timeout(Duration::from_millis(250), latency_task).await {
@@ -2531,7 +2538,7 @@ pub async fn vpn_status(
         // reserved for the user-facing diagnostics.
         // The service measured the adapter, its default routes and the IPv6
         // path; the app never computes that state a second time.
-        let service_vpn = crate::vpn_engine::status()
+        let service_vpn = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status)
             .await
             .ok()
             .map(|status| status.vpn);
@@ -2569,7 +2576,7 @@ pub async fn vpn_status(
                     // confirmed bypass remains fail-closed; repeated transfer
                     // failures stop the engine and let the auto-reconnect
                     // watchdog start a fresh attempt.
-                    crate::vpn_engine::stop_blocking();
+                    let _ = crate::vpn_engine::request_blocking(bymevpn_service::protocol::Command::TunnelStop);
                     if lock.take().is_some() {
                         revoke_session = true;
                     }
@@ -2578,9 +2585,9 @@ pub async fn vpn_status(
         }
     }
     // Liveness is the service's answer, never a process handle in the app.
-    let engine_running = crate::vpn_engine::status()
+    let engine_running = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status)
         .await
-        .map(|status| status.vpn.connected)
+        .and_then(|status| status.map(|value| value.vpn.connected))
         .unwrap_or(false);
     let active_info = {
         let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
@@ -2618,7 +2625,7 @@ pub async fn vpn_status(
         if let Ok(_gate) = state.connection_gate.try_lock() {
             // Never leave the UI falsely connected if Windows refuses our
             // route cleanup: report a disconnected process and a repair state.
-            recovery_failed = crate::vpn_engine::stop().await.is_err();
+            recovery_failed = crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await.is_err();
             if let Ok(mut required) = state.network_recovery_required.lock() {
                 *required = recovery_failed;
             }
@@ -2734,9 +2741,13 @@ pub async fn vpn_health_report(
     let baseline_known = baseline_ip.is_some();
     // The service owns every measurement the user sees: adapter, default
     // routes, IPv6 protection and the reason a tunnel stopped.
-    let report = crate::vpn_engine::status().await;
+    let report = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status).await;
     let vpn = report.as_ref().ok().map(|status| status.vpn.clone());
-    let diagnostics = crate::vpn_engine::diagnostics().await.ok();
+    let diagnostics = crate::vpn_engine::request(bymevpn_service::protocol::Command::Diagnostics)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|status| status.diagnostics);
     let dns_resolution = if process_tracked {
         crate::tun_health::dns_resolution_check().await
     } else {
@@ -3192,7 +3203,7 @@ mod tests {
     fn a_missing_service_is_explained_without_internal_details() {
         // The app has no privileged fallback, so this sentence is what a user
         // sees when the service is absent or broken.
-        let text = crate::vpn_engine::service_unavailable();
+        let text = crate::vpn_engine::SERVICE_UNAVAILABLE_MESSAGE.to_string();
         assert!(text.contains("Переустановите приложение"));
         for leak in [".exe", "pipe", "\\", "0x", "service"] {
             assert!(!text.contains(leak), "{text}");

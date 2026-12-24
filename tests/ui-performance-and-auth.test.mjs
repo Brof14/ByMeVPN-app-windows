@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { readServiceSource } from './helpers/service-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const js = read('ui/app.js');
@@ -61,7 +62,7 @@ test('sign-in errors render beside the email field and the retry panel can appea
 });
  
 test('Windows email sign-in and registration use passwordless OTP only', () => {
-  const service = read('src-tauri/src/service.rs');
+  const service = readServiceSource();
   const native = read('src-tauri/src/main.rs');
   const html = read('ui/index.html');
   assert.ok(service.includes('pub async fn auth_request_email_code'));

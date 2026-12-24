@@ -139,7 +139,7 @@ test('the core is a supervised child of the service, not of the app', () => {
   assert.doesNotMatch(clientService, /xray\.exe/);
   assert.doesNotMatch(clientService, /\.child\.kill\(\)/);
   assert.doesNotMatch(clientService, /wintun/);
-  assert.match(desktop, /Command::TunnelStart/);
+  assert.match(clientService, /Command::TunnelStart/);
 });
 
 test('only the pinned engine binaries are ever executed', () => {

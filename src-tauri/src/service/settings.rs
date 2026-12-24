@@ -139,4 +139,3 @@ pub(crate) async fn list_installed_apps() -> Vec<crate::installed_apps::Installe
         .await
         .unwrap_or_default()
 }
-

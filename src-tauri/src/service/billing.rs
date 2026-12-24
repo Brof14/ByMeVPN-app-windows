@@ -254,4 +254,3 @@ pub(crate) async fn check_payment(app: AppHandle, invoice_id: String) -> Result<
     }
     Ok(result)
 }
-

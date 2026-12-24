@@ -149,4 +149,3 @@ fn support_mailto(is_russian: bool) -> &'static str {
         "mailto:support@bymevpn.com?subject=ByMeVPN%20support"
     }
 }
-

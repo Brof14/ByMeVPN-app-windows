@@ -187,7 +187,6 @@ impl Command {
     }
 }
 
-
 /// Largest session document the client may send. A real session is under 2 KiB.
 pub const MAX_SESSION_BYTES: usize = 8 * 1024;
 /// Upper bound on split-tunnel entries, matching the builder's own limit.

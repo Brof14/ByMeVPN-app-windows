@@ -684,15 +684,14 @@ pub struct TelegramCheckResult {
     pub auth: Option<AuthResult>,
 }
 
-
 mod auth;
-mod catalog;
 mod billing;
-mod settings;
-mod tunnel;
+mod catalog;
 mod desktop;
+mod settings;
 #[cfg(test)]
 mod tests;
+mod tunnel;
 
 pub(crate) use auth::*;
 pub(crate) use billing::*;

@@ -31,7 +31,9 @@ fn is_transient_start_failure(error: &str) -> bool {
 /// Selects the server with the smallest positive outbound latency. Used by
 /// automatic mode so the fastest measured server is chosen instead of a
 /// TCP-only catalog probe.
-pub(crate) fn select_fastest_server_latency<S: AsRef<str>>(candidates: &[(S, u32)]) -> Option<String> {
+pub(crate) fn select_fastest_server_latency<S: AsRef<str>>(
+    candidates: &[(S, u32)],
+) -> Option<String> {
     candidates
         .iter()
         .filter(|(_, ping)| *ping > 0)
@@ -516,7 +518,9 @@ pub(crate) async fn vpn_status(
                     // confirmed bypass remains fail-closed; repeated transfer
                     // failures stop the engine and let the auto-reconnect
                     // watchdog start a fresh attempt.
-                    let _ = crate::vpn_engine::request_blocking(bymevpn_service::protocol::Command::TunnelStop);
+                    let _ = crate::vpn_engine::request_blocking(
+                        bymevpn_service::protocol::Command::TunnelStop,
+                    );
                     if lock.take().is_some() {
                         revoke_session = true;
                     }
@@ -567,7 +571,10 @@ pub(crate) async fn vpn_status(
         if let Ok(_gate) = state.connection_gate.try_lock() {
             // Never leave the UI falsely connected if Windows refuses our
             // route cleanup: report a disconnected process and a repair state.
-            recovery_failed = crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await.is_err();
+            recovery_failed =
+                crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop)
+                    .await
+                    .is_err();
             if let Ok(mut required) = state.network_recovery_required.lock() {
                 *required = recovery_failed;
             }
@@ -684,7 +691,11 @@ pub(crate) async fn vpn_health_report(
     // The service owns every measurement the user sees: adapter, default
     // routes, IPv6 protection and the reason a tunnel stopped.
     let report = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status).await;
-    let vpn = report.as_ref().ok().and_then(|status| status.as_ref()).map(|status| status.vpn.clone());
+    let vpn = report
+        .as_ref()
+        .ok()
+        .and_then(|status| status.as_ref())
+        .map(|status| status.vpn.clone());
     let diagnostics = crate::vpn_engine::request(bymevpn_service::protocol::Command::Diagnostics)
         .await
         .ok()
@@ -760,4 +771,3 @@ pub(crate) async fn vpn_health_report(
         "report": diagnostics.unwrap_or_default()
     }))
 }
-

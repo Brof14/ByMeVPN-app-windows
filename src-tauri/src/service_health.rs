@@ -244,7 +244,10 @@ mod platform {
             health.protocol = Some(protocol);
         }
         match crate::vpn_engine::request_blocking(bymevpn_service::protocol::Command::Status)
-            .and_then(|status| status.ok_or_else(|| bymevpn_service::errors::Problem::new(Code::ServiceUnresponsive))) {
+            .and_then(|status| {
+                status
+                    .ok_or_else(|| bymevpn_service::errors::Problem::new(Code::ServiceUnresponsive))
+            }) {
             Ok(status) => {
                 health.state = if status.engine_ready {
                     State::Running

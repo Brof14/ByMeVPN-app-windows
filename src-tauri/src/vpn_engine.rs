@@ -23,9 +23,7 @@ mod platform {
         }
     }
 
-    pub(super) fn request_blocking(
-        command: Command,
-    ) -> Result<Option<StatusReport>, Problem> {
+    pub(super) fn request_blocking(command: Command) -> Result<Option<StatusReport>, Problem> {
         let mut client = ServiceClient::connect().map_err(map_error)?;
         client.call(command).map_err(map_error)
     }
@@ -35,9 +33,7 @@ mod platform {
 mod platform {
     use super::{Code, Command, Problem, StatusReport};
 
-    pub(super) fn request_blocking(
-        _command: Command,
-    ) -> Result<Option<StatusReport>, Problem> {
+    pub(super) fn request_blocking(_command: Command) -> Result<Option<StatusReport>, Problem> {
         Err(Problem::new(Code::ServiceNotInstalled))
     }
 }

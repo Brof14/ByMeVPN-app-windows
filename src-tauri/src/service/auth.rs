@@ -263,7 +263,9 @@ async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String>
     // releases the kill switch, in that order. A failure keeps the recovery
     // flag set so the next connect retries the restore instead of leaving the
     // machine half-configured.
-    if let Err(error) = crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await {
+    if let Err(error) =
+        crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop).await
+    {
         if let Ok(mut required) = state.network_recovery_required.lock() {
             *required = true;
         }
@@ -471,4 +473,3 @@ pub(crate) async fn restore_session(app: AppHandle) -> Result<Option<AuthResult>
 pub(crate) async fn account_snapshot(app: AppHandle) -> Result<Value, String> {
     snapshot(&app).await
 }
-

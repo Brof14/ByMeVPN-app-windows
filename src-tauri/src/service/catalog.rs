@@ -509,4 +509,3 @@ pub(crate) async fn activate_trial(app: AppHandle) -> Result<Subscription, Strin
     serde_json::from_value(normalized_subscription_value(sub))
         .map_err(|e| format!("Некорректный статус: {e}"))
 }
-

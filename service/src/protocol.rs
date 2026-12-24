@@ -152,7 +152,7 @@ impl Command {
         match self {
             Command::EndpointSet { host, port } => Ok(Some(Endpoint::parse(host, *port)?)),
             Command::TunnelProbe { tunnel } | Command::TunnelStart { tunnel } => {
-                crate::tunnel::spec::check_wire(tunnel).map_err(|_| ProtocolError::BadTunnel)?;
+                check_tunnel_spec(tunnel).map_err(|_| ProtocolError::BadTunnel)?;
                 Ok(None)
             }
             _ => Ok(None),
@@ -185,6 +185,61 @@ impl Command {
             Command::Ping | Command::Status | Command::Diagnostics | Command::Logs { .. }
         )
     }
+}
+
+
+/// Largest session document the client may send. A real session is under 2 KiB.
+pub const MAX_SESSION_BYTES: usize = 8 * 1024;
+/// Upper bound on split-tunnel entries, matching the builder's own limit.
+pub const MAX_SPLIT_APPS: usize = 256;
+/// Shortest accepted attestation password.
+pub const MIN_PROBE_PASSWORD: usize = 16;
+/// Longest accepted attestation password.
+pub const MAX_PROBE_PASSWORD: usize = 64;
+
+/// Validates the complete tunnel payload at the wire boundary, before any
+/// privileged command can be dispatched. Kept beside the wire types so the
+/// transport layer does not depend on the tunnel implementation.
+pub fn check_tunnel_spec(spec: &TunnelSpec) -> Result<(), String> {
+    let fail = || "Приложение передало недопустимые настройки VPN.".to_string();
+    Endpoint::parse(&spec.endpoint_host, spec.endpoint_port).map_err(|_| fail())?;
+    if !matches!(spec.dns_mode.as_str(), "cloudflare" | "adguard" | "google") {
+        return Err(fail());
+    }
+    if !matches!(spec.ad_block.as_str(), "none" | "basic" | "recommended") {
+        return Err(fail());
+    }
+    if spec.split_apps.len() > MAX_SPLIT_APPS {
+        return Err(fail());
+    }
+    for app in &spec.split_apps {
+        if app.len() > 260 || app.chars().any(char::is_control) {
+            return Err(fail());
+        }
+    }
+    if !spec.session.is_object() {
+        return Err(fail());
+    }
+    let bytes = serde_json::to_vec(&spec.session).map_err(|_| fail())?;
+    if bytes.is_empty() || bytes.len() > MAX_SESSION_BYTES {
+        return Err(fail());
+    }
+    if spec.session.to_string().contains('\\u{0}') {
+        return Err(fail());
+    }
+    if spec.probe_port == 0 {
+        return Err(fail());
+    }
+    let password = &spec.probe_password;
+    if password.len() < MIN_PROBE_PASSWORD
+        || password.len() > MAX_PROBE_PASSWORD
+        || !password
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
+        return Err(fail());
+    }
+    Ok(())
 }
 
 impl Endpoint {

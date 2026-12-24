@@ -59,3 +59,8 @@ pub async fn request(command: Command) -> Result<Option<StatusReport>, String> {
 pub fn request_blocking(command: Command) -> Result<Option<StatusReport>, Problem> {
     platform::request_blocking(command)
 }
+
+/// Best-effort synchronous shutdown used by the desktop exit handler.
+pub fn stop_blocking() {
+    let _ = request_blocking(Command::TunnelStop);
+}

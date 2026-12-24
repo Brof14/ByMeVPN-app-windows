@@ -244,7 +244,7 @@ jobs:
             Download the NSIS `.exe` installer. It includes the verified Xray/Wintun runtime and routing databases; a SHA-256 file is provided for verification.
 
             WARNING: This is an experimental preview, not an independently verified leak-proof VPN. Real Windows 10/11 network tests, DNS/IPv6 checks, true Kill Switch, sleep/reconnect and code-signing acceptance remain incomplete.
-            The current desktop executable requests Administrator privileges. Never disable Windows security controls to install it.
+            The desktop UI runs as a standard user; the installer may request elevation to install the privileged service. Never disable Windows security controls to install it.
 
             See [release blockers](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/RELEASE_BLOCKERS.md).
           files: |

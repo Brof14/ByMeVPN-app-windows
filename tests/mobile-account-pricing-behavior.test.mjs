@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext,runInContext} from 'node:vm';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = path => readFileSync(new URL('../'+path, import.meta.url),'utf8');
-const source = read('ui/app.js');
+const source = readFrontendSource();
 const html = read('ui/index.html');
 function makeHarness() {
   const nodes = new Map();

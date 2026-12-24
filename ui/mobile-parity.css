@@ -229,7 +229,10 @@ html, body, .app-root, .app-shell-layout {
   background: radial-gradient(circle at 50% 52%, rgba(0, 216, 255, .16), rgba(46, 233, 184, .10) 50%, transparent 74%);
   box-shadow: 0 0 64px rgba(46, 233, 184, .18);
 }
-#tab-home .pulse-power-ring:hover { box-shadow: 0 0 70px rgba(0, 136, 255, .22); }
+#tab-home .pulse-power-ring:hover {
+  box-shadow: 0 0 70px rgba(0, 136, 255, .22);
+  transform: scale(1.014);
+}
 #tab-home .pulse-power-ring.is-cancelling { border-color: rgba(255, 143, 150, .8); }
 #tab-home .pulse-power-ring .inner-shield-circle {
   display: grid;
@@ -284,7 +287,6 @@ html, body, .app-root, .app-shell-layout {
   outline: 2px solid #2ee9b8;
   outline-offset: 5px;
 }
-#tab-home .pulse-power-ring:hover { transform: scale(1.014); }
 #tab-home .pulse-power-ring[aria-busy="true"] { cursor: wait; }
 #tab-home .pulse-power-ring[aria-busy="true"]::before {
   content: '';

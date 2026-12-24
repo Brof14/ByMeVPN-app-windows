@@ -234,7 +234,7 @@ fn main() {
                 // then releases the kill switch, so a normal exit never leaves
                 // the machine without internet. The second call covers the case
                 // where protection was armed without a tunnel.
-                crate::vpn_engine::stop_blocking();
+                let _ = crate::vpn_engine::request_blocking(bymevpn_service::protocol::Command::TunnelStop);
                 crate::protection::disarm_blocking();
                 if let Some(state) = app_handle.try_state::<service::AppState>() {
                     if let Ok(mut lock) = state.tunnel.lock() {

@@ -1,6 +1,5 @@
 use super::*;
 
-
 #[test]
 fn email_otp_requires_six_ascii_digits() {
     assert!(validate_email_code("012345").is_ok());

@@ -4,7 +4,7 @@ Windows desktop client for ByMeVPN, built with Tauri 2, Rust and a small HTML/CS
 
 ## Release status
 
-**Current source version: 1.2.47.**
+**Current source version: 1.2.48.**
 
 This repository is in experimental preview. Passing CI confirms that selected source contracts, Rust tests, service tests and installer checks pass; it does not prove that the VPN is leak-free or production-ready on a user's Windows device. There is no approved stable release.
 

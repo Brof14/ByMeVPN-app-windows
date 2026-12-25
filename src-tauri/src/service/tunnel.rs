@@ -32,7 +32,7 @@ fn is_transient_start_failure(error: &str) -> bool {
 /// Selects the server with the smallest positive outbound latency. Used by
 /// automatic mode so the fastest measured server is chosen instead of a
 /// TCP-only catalog probe.
-pub(crate) fn select_fastest_server_latency<S: AsRef<str>>(
+pub fn select_fastest_server_latency<S: AsRef<str>>(
     candidates: &[(S, u32)],
 ) -> Option<String> {
     candidates

@@ -1,6 +1,6 @@
 use super::*;
 
-fn default_settings() -> Value {
+pub(super) fn default_settings() -> Value {
     json!({
         "autoStart": false,
         "autoConnect": false,
@@ -18,7 +18,7 @@ fn default_settings() -> Value {
     })
 }
 
-fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
+pub(super) fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
     match key {
         "autoStart" | "autoConnect" | "autoReconnect" | "backgroundUpdates" | "bypassRu"
         | "splitTunneling" => {

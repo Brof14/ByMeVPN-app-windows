@@ -723,22 +723,25 @@ mod tests {
         );
     }
 
-    #[tokio::test(start_paused = true)]
+    #[tokio::test]
     async fn waits_for_the_xray_listener_when_startup_is_delayed() {
         let reservation = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let port = reservation.local_addr().unwrap().port();
         drop(reservation);
 
+        // This exercises real OS socket readiness. A paused Tokio clock can
+        // expire TcpStream::connect before Windows reports the listener.
         let delayed_listener = tokio::spawn(async move {
-            tokio::time::advance(Duration::from_millis(120)).await;
+            tokio::time::sleep(Duration::from_millis(120)).await;
             let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
                 .await
                 .unwrap();
             let _ = listener.accept().await;
         });
 
-        assert!(wait_for_attestation_listener(port, Duration::from_secs(1)).await);
+        assert!(wait_for_attestation_listener(port, Duration::from_secs(3)).await);
         delayed_listener.abort();
+        let _ = delayed_listener.await;
     }
 
     #[test]

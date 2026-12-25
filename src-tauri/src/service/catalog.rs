@@ -1,6 +1,6 @@
 use super::*;
 
-fn server_array(data: &Value) -> Option<&Vec<Value>> {
+pub(super) fn server_array(data: &Value) -> Option<&Vec<Value>> {
     data.as_array()
         .or_else(|| data.get("servers").and_then(Value::as_array))
         .or_else(|| {

@@ -1,4 +1,5 @@
 use super::*;
+use super::auth::stop_tunnel_and_restore_network;
 
 #[tauri::command]
 pub(crate) async fn vpn_start(

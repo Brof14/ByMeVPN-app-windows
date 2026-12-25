@@ -2,13 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-const source = read('ui/app.js');
+const source = readFrontendSource();
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const parityCss = read('ui/mobile-parity.css');
-const native = read('src-tauri/src/service.rs');
+const native = readServiceSource();
 const nativeMain = read('src-tauri/src/main.rs');
 
 function harness(native = async () => null, overrides = {}) {
@@ -258,7 +260,7 @@ test('Android system locale resolves English variants and defaults to Russian ot
     assert.equal(app.eval('effectiveLanguage()'), expected, 'locale ' + locale);
     assert.equal(app.eval("uiText('Привет', 'Hello')"), expected === 'en' ? 'Hello' : 'Привет');
   }
-  assert.match(read('src-tauri/src/service.rs'), /"language": "system"/);
+  assert.match(readServiceSource(), /"language": "system"/);
   assert.match(read('ui/index.html'), /data-lang="system"/);
 });
 
@@ -345,7 +347,7 @@ test('Android account places devices, plans, and renewal in the management group
 });
 
 test('VPN captures original egress before starting the full tunnel and rolls back failed sessions', () => {
-  const rust = read('src-tauri/src/service.rs');
+  const rust = readServiceSource();
   const start = rust.indexOf('pub async fn vpn_start(');
   const startupHeader = rust.slice(start, rust.indexOf('let connection_result:', start));
   assert.ok(start > 0);
@@ -358,7 +360,7 @@ test('VPN captures original egress before starting the full tunnel and rolls bac
   // Windows, where a literal "\n" in a bundle of source text never appears.
   const baselineAwait = startup.search(/let baseline_ip =\s*match tokio::time::timeout\(/);
   const preflightEnd = startup.indexOf('if !probe.running || !probe.listener');
-  const fullTunnelStart = startup.indexOf('crate::vpn_engine::start(spec)', baselineAwait);
+  const fullTunnelStart = startup.indexOf('Command::TunnelStart { tunnel: spec }', baselineAwait);
   assert.ok(baselineStart >= 0 && baselineStart < session - start,
     'capture baseline while session and no-TUN preflight start');
   assert.ok(preflightEnd >= 0 && baselineAwait > preflightEnd,
@@ -369,7 +371,7 @@ test('VPN captures original egress before starting the full tunnel and rolls bac
   // The service builds the configuration from this session; the app sends the
   // session itself and never a document it assembled.
   assert.ok(startup.includes('session: session.clone(),'));
-  assert.ok(startup.includes('crate::vpn_engine::probe(spec.clone())'));
+  assert.ok(startup.includes('Command::TunnelProbe { tunnel: spec.clone() }'));
   const engineSpec = read('service/src/tunnel/spec.rs');
   assert.ok(engineSpec.includes('config::build_tun_config_split('));
   assert.ok(engineSpec.includes('config::add_attestation_http_inbound('));

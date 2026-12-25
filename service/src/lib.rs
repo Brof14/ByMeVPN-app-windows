@@ -20,6 +20,7 @@ pub mod errors;
 pub mod killswitch;
 pub mod logging;
 pub mod pathmatch;
+pub mod paths;
 pub mod protocol;
 pub mod tunnel;
 

@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const rust = read('src-tauri/src/service.rs');
+const rust = readServiceSource();
 const oauth = read('src-tauri/src/google_desktop.rs');
-const probes = read('src-tauri/src/egress.rs');
-const ui = read('ui/app.js');
+const probes = read('src-tauri/src/network/egress.rs');
+const ui = readFrontendSource();
 const css = read('ui/styles.css');
 const main = read('src-tauri/src/main.rs');
 const html = read('ui/index.html');
@@ -35,7 +37,7 @@ test('external IP probe outage is not a proven leak', () => {
   assert.match(rust, /if proof == TunnelProof::RoutingBypass \{/);
   // A confirmed bypass stops the engine and returns the machine to normal
   // networking; the service does the cleanup.
-  assert.match(rust, /crate::vpn_engine::stop\(\)\.await\.ok\(\);/);
+  assert.match(rust, /Command::TunnelStop/);
   assert.match(rust, /async fn stop_tunnel_and_restore_network\(/);
   assert.match(rust, /\.manually_stopped\(\);/);
   assert.match(main, /network_recover_blocking\(\)/);

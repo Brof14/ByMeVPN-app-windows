@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 const read = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const html=read('ui/index.html');
 const css=read('ui/mobile-parity.css');
@@ -17,7 +18,7 @@ test('Android Compose home has one shared server and subscription dock for conne
   assert.match(html,/data-i18n="home_location_title"/);
   assert.match(html,/id="home-server-country">Автоматически/);
   assert.equal((html.match(/id="home-sub-title"/g)||[]).length,1);
-  assert.match(read('ui/app.js'),/sharedDock\?\.classList\?\.toggle\('hidden', showNoPlan \|\| accessUnknown\)/);
+  assert.match(readFrontendSource(),/sharedDock\?\.classList\?\.toggle\('hidden', showNoPlan \|\| accessUnknown\)/);
 });
 
 test('Tauri frontend loads Android mobile parity CSS after historical desktop styles',()=>{

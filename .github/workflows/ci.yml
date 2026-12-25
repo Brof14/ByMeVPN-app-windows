@@ -22,7 +22,11 @@ jobs:
         with:
           node-version: 22
       - name: Validate JavaScript
-        run: node --check ui/app.js
+        run: |
+          node --check ui/app.js
+          for file in ui/app/*.js; do node --check "$file"; done
+          { cat ui/app.js; for file in ui/app/*.js; do cat "$file"; done; } > "$RUNNER_TEMP/bymevpn-frontend-combined.js"
+          node --check "$RUNNER_TEMP/bymevpn-frontend-combined.js"
       - name: Frontend regressions
         run: node --test tests/*.test.mjs
 
@@ -70,7 +74,14 @@ jobs:
         run: cargo fmt --all --manifest-path src-tauri/Cargo.toml -- --check
 
       - name: Validate frontend JavaScript
-        run: node --check ui/app.js
+        shell: pwsh
+        run: |
+          node --check ui/app.js
+          if ($LASTEXITCODE -ne 0) { throw 'ui/app.js syntax check failed' }
+          Get-ChildItem 'ui/app/*.js' -File | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$($_.Name) syntax check failed" }
+          }
 
       - name: Frontend contract regression tests
         run: node --test tests/*.test.mjs
@@ -166,7 +177,12 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $svc = (Resolve-Path ./service/target/release/ByMeVPNService.exe).Path
+          $binary = './service/target/release/ByMeVPNService.exe'
+          if (-not (Test-Path $binary)) {
+            Write-Host 'Service binary was not built; nothing to uninstall.'
+            exit 0
+          }
+          $svc = (Resolve-Path $binary).Path
           & $svc --uninstall
           Start-Sleep -Seconds 2
           & sc.exe query ByMeVPNService
@@ -178,7 +194,7 @@ jobs:
 
   package-windows:
     name: Build the Windows .exe installer
-    needs: [frontend, test]
+    needs: [frontend, test, service]
     runs-on: windows-latest
     permissions:
       contents: read
@@ -244,7 +260,7 @@ jobs:
             Download the NSIS `.exe` installer. It includes the verified Xray/Wintun runtime and routing databases; a SHA-256 file is provided for verification.
 
             WARNING: This is an experimental preview, not an independently verified leak-proof VPN. Real Windows 10/11 network tests, DNS/IPv6 checks, true Kill Switch, sleep/reconnect and code-signing acceptance remain incomplete.
-            The current desktop executable requests Administrator privileges. Never disable Windows security controls to install it.
+            The desktop UI runs as a standard user; the installer may request elevation to install the privileged service. Never disable Windows security controls to install it.
 
             See [release blockers](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/RELEASE_BLOCKERS.md).
           files: |

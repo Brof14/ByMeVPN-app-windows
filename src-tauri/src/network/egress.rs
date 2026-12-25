@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::net::IpAddr;
 use std::time::Duration;
 use tokio::task::JoinSet;
@@ -175,18 +176,28 @@ fn authenticated_proxy_client(port: u16, password: &str) -> Result<reqwest::Clie
 /// Wait for the local socket before sending remote probes so an early
 /// connection-refused result is not misreported as an unreachable VPN server.
 pub async fn wait_for_attestation_listener(port: u16, timeout: Duration) -> bool {
+    wait_for_attestation_listener_with(timeout, || async move {
+        tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .map(drop)
+    })
+    .await
+}
+
+async fn wait_for_attestation_listener_with<F, Fut>(timeout: Duration, mut connect: F) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = std::io::Result<()>>,
+{
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         if remaining.is_zero() {
             return false;
         }
-        if tokio::time::timeout(
-            remaining,
-            tokio::net::TcpStream::connect(("127.0.0.1", port)),
-        )
-        .await
-        .is_ok_and(|result| result.is_ok())
+        if tokio::time::timeout(remaining, connect())
+            .await
+            .is_ok_and(|result| result.is_ok())
         {
             return true;
         }
@@ -723,22 +734,36 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn waits_for_the_xray_listener_when_startup_is_delayed() {
-        let reservation = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = reservation.local_addr().unwrap().port();
-        drop(reservation);
+    #[tokio::test(start_paused = true)]
+    async fn retries_until_the_xray_listener_is_ready() {
+        let mut attempts = 0;
+        let ready = wait_for_attestation_listener_with(Duration::from_secs(1), || {
+            attempts += 1;
+            let listener_ready = attempts >= 3;
+            async move {
+                if listener_ready {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::from(std::io::ErrorKind::ConnectionRefused))
+                }
+            }
+        })
+        .await;
 
-        let delayed_listener = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(120)).await;
-            let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-                .await
-                .unwrap();
-            let _ = listener.accept().await;
-        });
+        assert!(ready);
+        assert_eq!(attempts, 3);
+    }
+
+    // Exercise the real Windows TCP stack with a live clock. Tokio's paused
+    // clock can advance a connection timeout before IOCP reports socket readiness.
+    #[tokio::test]
+    async fn connects_when_the_xray_listener_is_already_available() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
 
         assert!(wait_for_attestation_listener(port, Duration::from_secs(1)).await);
-        delayed_listener.abort();
     }
 
     #[test]

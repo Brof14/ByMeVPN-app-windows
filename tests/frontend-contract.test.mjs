@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createContext, runInContext } from 'node:vm';
+import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
-const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const source = readFrontendSource();
 
 // Android V2: GET /mobile/v2/plans?devices=2,5,10.
 const canonical = [
@@ -57,7 +59,7 @@ test('session recovery retries only a transient API outage once', () => {
 });
 
 test('pending invoice survives app restart and is bound to the backend invoice', () => {
-  const native = readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8');
+  const native = readServiceSource();
   const app = readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url), 'utf8');
   assert.match(native, /PENDING_PAYMENT_KEY: &str = "pending_payment"/);
   assert.match(native, /save_secret\(PENDING_PAYMENT_KEY/);
@@ -267,7 +269,7 @@ test('failed authenticated Android V2 catalog request blocks checkout', async ()
 });
 
 test('payment and catalog endpoints track current Android V2 and reject stale payment contracts', () => {
-  const native = readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8');
+  const native = readServiceSource();
   assert.match(native, /\/mobile\/v2\/plans\?devices=\{devices\}/);
   assert.match(native, /\/mobile\/v2\/payment\/create/);
   assert.match(native, /\/mobile\/v2\/payment\/check/);
@@ -313,7 +315,7 @@ test('a canceled Telegram ticket is revoked at the native IPC boundary', () => {
   assert.equal(app.eval('tgActiveToken'), null);
   assert.equal(app.eval('tgPollingInterval'), null);
   // Assert the user-visible handler cannot restore a canceled auth token.
-  assert.match(readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8'),
+  assert.match(readServiceSource(),
     /saved == token && \*ticket_generation == generation/);
 });
 
@@ -476,7 +478,7 @@ test('late trial response cannot replace a different signed-in account', async (
 });
 
 test('trial paywall remains open until server confirms trial activation', () => {
-  const src = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const src = readFrontendSource();
   assert.match(src, /getElementById\('btn-paywall-trial'\)\?\.addEventListener\('click', handleActivateTrial\)/);
   assert.match(src, /if \(!sameAccount\(\)\) return;/);
   assert.match(src, /setTrialPending\(true\)/);

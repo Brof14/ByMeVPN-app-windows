@@ -235,7 +235,7 @@ async fn a_body_that_exceeds_the_budget_while_streaming_is_refused() {
     assert!(!target.exists());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn a_slow_but_progressing_body_is_accepted() {
     // A 16 MB installer on a 1 Mbit/s link takes 130 seconds. The download must
     // not be abandoned for being slow, only for standing still.
@@ -253,8 +253,9 @@ async fn a_slow_but_progressing_body_is_accepted() {
         );
         let _ = socket.write_all(header.as_bytes()).await;
         for chunk in payload.chunks(4096) {
-            tokio::time::sleep(Duration::from_millis(150)).await;
             let _ = socket.write_all(chunk).await;
+            tokio::task::yield_now().await;
+            tokio::time::advance(Duration::from_millis(150)).await;
         }
         let _ = socket.shutdown().await;
     });

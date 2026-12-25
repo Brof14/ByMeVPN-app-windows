@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 // Checkout on Windows rewrites line endings, so compare against LF text.
 const read = path =>
@@ -23,9 +25,9 @@ const protector = read('service/src/protector.rs');
 const manifest = read('src-tauri/tauri.conf.json');
 const hooks = read('src-tauri/windows/installer-hooks.nsh');
 const build = read('src-tauri/build.rs');
-const clientService = read('src-tauri/src/service.rs');
-const desktop = read('src-tauri/src/vpn_engine.rs');
-const app = read('ui/app.js');
+const clientService = readServiceSource();
+
+const app = readFrontendSource();
 
 test('the watchdog never re-locks the engine it already holds', () => {
   const engine = read('service/src/tunnel/engine.rs');
@@ -137,7 +139,7 @@ test('the core is a supervised child of the service, not of the app', () => {
   assert.doesNotMatch(clientService, /xray\.exe/);
   assert.doesNotMatch(clientService, /\.child\.kill\(\)/);
   assert.doesNotMatch(clientService, /wintun/);
-  assert.match(desktop, /Command::TunnelStart/);
+  assert.match(clientService, /Command::TunnelStart/);
 });
 
 test('only the pinned engine binaries are ever executed', () => {

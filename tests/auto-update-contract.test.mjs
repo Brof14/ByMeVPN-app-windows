@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = p => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const updater = read('src-tauri/src/updater.rs');
 const helper = read('src-tauri/src/updater_helper.rs');
 const state = read('src-tauri/src/update_state.rs');
 const main = read('src-tauri/src/main.rs');
-const service = read('src-tauri/src/service.rs');
+const service = readServiceSource();
 const html = read('ui/index.html');
-const app = read('ui/app.js');
+const app = readFrontendSource();
 const helperPage = read('ui/updater.html');
 const config = JSON.parse(read('src-tauri/tauri.conf.json'));
 

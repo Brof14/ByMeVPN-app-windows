@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = name => readFileSync(new URL('../'+name,import.meta.url),'utf8');
 const html = read('ui/index.html');
@@ -32,7 +33,7 @@ test('desktop-only styles do not move Android snackbars into the titlebar area',
 
 test('a status verification failure is shown as persistent inline warning, not repeated toast', () => {
   assert.match(html, /id="home-verification-notice"/);
-  const js = read('ui/app.js');
+  const js = readFrontendSource();
   assert.match(js, /home-verification-notice/);
   assert.doesNotMatch(js,/showToast\(state\.vpnVerified\s*\?/);
 });

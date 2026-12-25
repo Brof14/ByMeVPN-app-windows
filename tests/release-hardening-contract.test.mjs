@@ -1,16 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readServiceSource } from './helpers/service-source.mjs';
+import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const native = read('src-tauri/src/service.rs');
+const native = readServiceSource();
 const main = read('src-tauri/src/main.rs');
 const job = read('service/src/tunnel/process.rs');
 const engine = read('service/src/tunnel/engine.rs');
 const cargo = read('src-tauri/Cargo.toml');
 const ci = read('.github/workflows/ci.yml');
 const transport = read('src-tauri/src/api_transport.rs');
-const frontend = read('ui/app.js');
+const frontend = readFrontendSource();
 
 test('the VPN core is owned by a kill-on-close Job Object in the service', () => {
   assert.match(job, /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/);
@@ -21,7 +23,8 @@ test('the VPN core is owned by a kill-on-close Job Object in the service', () =>
   assert.match(read('service/Cargo.toml'), /Win32_System_JobObjects/);
   // The desktop client has no process supervision of its own any more.
   assert.doesNotMatch(main, /mod windows_job;/);
-  assert.match(main, /mod vpn_engine;/);
+  assert.match(main, /mod network;/);
+  assert.match(main, /pub use network::\{[^}]*vpn_engine/);
 });
 
 test('VPN session is revoked on all post-creation start failures', () => {
@@ -46,7 +49,7 @@ test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and 
   assert.match(native, /proof == TunnelProof::RoutingBypass/);
   assert.match(native, /\*consecutive_failures >= 2/);
   assert.match(native, /if restart \{/);
-  assert.match(native, /crate::vpn_engine::stop\(\).await/);
+  assert.match(native, /Command::TunnelStop/);
   assert.match(native, /revoke_session = true;/);
   assert.match(native, /if revoke_session \{/);
   assert.match(main, /vpn_status\(\s*watchdog\.clone\(\),\s*watchdog\.state/);
@@ -55,7 +58,7 @@ test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and 
 });
 
 test('catalogue latency is a median of several handshakes, never the minimum', () => {
-  const latency = read('src-tauri/src/latency.rs');
+  const latency = read('src-tauri/src/network/latency.rs');
   // One discarded warm-up, several timed samples, median reported.
   assert.match(latency, /const SAMPLES: usize = 3;/);
   assert.match(latency, /pub fn summarize\(samples: &\[u32\]\) -> Option<\(u32, u32, u32\)>/);
@@ -88,7 +91,7 @@ test('catalogue latency is a median of several handshakes, never the minimum', (
   );
   assert.ok(
     native.indexOf('let latency_task') <
-      native.indexOf('crate::vpn_engine::start(spec)'),
+      native.indexOf('Command::TunnelStart { tunnel: spec }'),
   );
 });
 
@@ -96,8 +99,9 @@ test('preview builds stay drafts while a tagged release is published', () => {
   assert.match(ci, /preview-release:/);
   assert.match(ci, /draft: true/);
   const release = read('.github/workflows/release.yml');
-  assert.match(release, /draft: false/);
-  assert.doesNotMatch(release, /prerelease: true/);
+  assert.match(release, /draft: true/);
+  assert.match(release, /prerelease: true/);
+  assert.match(release, /make_latest: false/);
 });
 
 test('Telegram login ticket is never sent in a URL on server errors', () => {

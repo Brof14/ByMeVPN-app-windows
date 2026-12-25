@@ -6,7 +6,7 @@
 //! restarted process concludes from them.
 
 use std::path::PathBuf;
-use std::time::{SystemTime, UNIX_EPOCH};
+use uuid::Uuid;
 
 use bymevpn::update_state::{
     self, ack_path, confirm_path, load_at, recover, request_path, save_at, Busy, Confirmation,
@@ -15,11 +15,7 @@ use bymevpn::update_state::{
 use bymevpn::updater::hash_file;
 
 fn scratch(name: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|elapsed| elapsed.as_nanos())
-        .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("bymevpn-{name}-{nanos}"));
+    let dir = std::env::temp_dir().join(format!("bymevpn-{name}-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&dir).expect("scratch directory");
     dir
 }

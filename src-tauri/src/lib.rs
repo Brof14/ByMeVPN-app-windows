@@ -1,16 +1,12 @@
 pub mod api_transport;
-pub mod egress;
 pub mod google_desktop;
 pub mod installed_apps;
-pub mod latency;
-pub mod net_watch;
-pub mod process_util;
-pub mod protection;
+pub mod network;
 pub mod service;
-pub mod service_health;
-pub mod tun_health;
 pub mod update_state;
 pub mod updater;
 pub mod updater_helper;
-pub mod vpn_engine;
 pub mod window_layout;
+pub use network::{
+    egress, latency, net_watch, process_util, protection, service_health, tun_health, vpn_engine,
+};

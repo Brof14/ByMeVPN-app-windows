@@ -131,7 +131,7 @@ pub fn init(directory: impl AsRef<Path>) {
 
 /// Directory the service logs into.
 pub fn log_dir() -> PathBuf {
-    crate::audit::data_dir().join("logs")
+    crate::paths::log_dir()
 }
 
 /// Appends one record. Never panics, never blocks on I/O errors and never
@@ -421,13 +421,12 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         let directory = std::env::temp_dir().join(format!(
             "bymevpn-log-{name}-{}-{}",
             std::process::id(),
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            NEXT.fetch_add(1, Ordering::Relaxed)
         ));
         fs::create_dir_all(&directory).unwrap();
         directory

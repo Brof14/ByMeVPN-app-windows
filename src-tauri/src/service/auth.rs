@@ -189,7 +189,7 @@ pub(crate) async fn auth_request_email_code(
     Ok(())
 }
 
-fn validate_email_code(code: &str) -> Result<(), String> {
+pub(super) fn validate_email_code(code: &str) -> Result<(), String> {
     if code.len() == 6 && code.bytes().all(|byte| byte.is_ascii_digit()) {
         Ok(())
     } else {
@@ -241,7 +241,7 @@ pub(crate) async fn auth_resend_email_code(app: AppHandle, email: String) -> Res
 
 /// One local shutdown path for manual disconnect, logout and cleanup retries.
 /// It only removes routes and DNS settings owned by the ByMeVPN adapter.
-pub(crate) async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String> {
+pub(super) async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String> {
     state
         .reconnect
         .lock()
@@ -368,7 +368,7 @@ pub(crate) async fn auth_delete_account(
     Ok(())
 }
 
-fn device_is_current(object: &serde_json::Map<String, Value>, install_id: &str) -> bool {
+pub(super) fn device_is_current(object: &serde_json::Map<String, Value>, install_id: &str) -> bool {
     object
         .get("is_current")
         .and_then(Value::as_bool)

@@ -1,4 +1,9 @@
 use super::*;
+use super::auth::{device_is_current, validate_email_code};
+use super::billing::{confirm_renewal_activation, confirm_renewal_cancellation, renewal_can_enable, renewal_status};
+use super::catalog::{mobile_catalog_plans, mobile_plan_duration, server_array};
+use super::desktop::support_mailto;
+use super::settings::{default_settings, validate_setting};
 
 #[test]
 fn email_otp_requires_six_ascii_digits() {

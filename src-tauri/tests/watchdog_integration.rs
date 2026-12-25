@@ -15,10 +15,9 @@ async fn watchdog_triggers_xray_restart_after_crash() {
     // A connected tunnel arms automatic reconnect with bounded backoff.
     let mut reconnect = ReconnectState::default();
     reconnect.connected("node-auto".to_string());
-    let now = tokio::time::Instant::now().into_std();
-    assert_eq!(reconnect.due_node(true, now), None);
+    assert_eq!(reconnect.due_node(true, Duration::ZERO), None);
     assert_eq!(
-        reconnect.due_node(true, now + Duration::from_secs(2)),
+        reconnect.due_node(true, Duration::from_secs(2)),
         Some("node-auto".to_string())
     );
 }

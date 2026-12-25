@@ -4,7 +4,7 @@
 
 ## Reporting a vulnerability
 
-Email **support@bymevpn.space** with a description and the app version shown in *Support → About*. Do not open a public issue for a suspected leak, credential exposure or privilege-escalation flaw. Never include tokens, subscription URLs or account passwords in a report.
+Email **support@bymevpn.com** with a description and the app version shown in *Support → About*. Do not open a public issue for a suspected leak, credential exposure or privilege-escalation flaw. Never include tokens, subscription URLs or account passwords in a report.
 
 ## Implemented controls
 

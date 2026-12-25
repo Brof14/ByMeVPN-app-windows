@@ -1,4 +1,5 @@
 use super::*;
+use super::catalog::{mobile_catalog_plans, mobile_plan_duration};
 
 #[tauri::command]
 pub(crate) async fn get_auto_renewal(app: AppHandle) -> Result<Value, String> {
@@ -48,21 +49,21 @@ pub(crate) async fn cancel_auto_renewal(app: AppHandle, generation: u64) -> Resu
     confirm_renewal_cancellation(&value)
 }
 
-fn renewal_status(value: &Value) -> Result<bool, String> {
+pub(super) fn renewal_status(value: &Value) -> Result<bool, String> {
     value
         .get("auto_renew")
         .and_then(Value::as_bool)
         .ok_or_else(|| "Сервер не подтвердил статус автопродления.".into())
 }
 
-fn renewal_can_enable(value: &Value) -> Result<bool, String> {
+pub(super) fn renewal_can_enable(value: &Value) -> Result<bool, String> {
     value
         .get("can_enable")
         .and_then(Value::as_bool)
         .ok_or_else(|| "Сервер не подтвердил возможность включения автопродления.".into())
 }
 
-fn confirm_renewal_activation(value: &Value) -> Result<(), String> {
+pub(super) fn confirm_renewal_activation(value: &Value) -> Result<(), String> {
     if value.get("enabled").and_then(Value::as_bool) != Some(true)
         || value.get("auto_renew").and_then(Value::as_bool) != Some(true)
     {
@@ -71,7 +72,7 @@ fn confirm_renewal_activation(value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-fn confirm_renewal_cancellation(value: &Value) -> Result<(), String> {
+pub(super) fn confirm_renewal_cancellation(value: &Value) -> Result<(), String> {
     if value.get("cancelled").and_then(Value::as_bool) != Some(true)
         || value.get("auto_renew").and_then(Value::as_bool) != Some(false)
         || value.get("paid_access_preserved").and_then(Value::as_bool) != Some(true)

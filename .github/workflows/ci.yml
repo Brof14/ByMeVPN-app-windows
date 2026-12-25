@@ -25,6 +25,8 @@ jobs:
         run: |
           node --check ui/app.js
           for file in ui/app/*.js; do node --check "$file"; done
+          { cat ui/app.js; for file in ui/app/*.js; do cat "$file"; done; } > "$RUNNER_TEMP/bymevpn-frontend-combined.js"
+          node --check "$RUNNER_TEMP/bymevpn-frontend-combined.js"
       - name: Frontend regressions
         run: node --test tests/*.test.mjs
 

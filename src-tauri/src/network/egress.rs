@@ -754,7 +754,9 @@ mod tests {
         assert_eq!(attempts, 3);
     }
 
-    #[tokio::test(start_paused = true)]
+    // Exercise the real Windows TCP stack with a live clock. Tokio's paused
+    // clock can advance a connection timeout before IOCP reports socket readiness.
+    #[tokio::test]
     async fn connects_when_the_xray_listener_is_already_available() {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
             .await

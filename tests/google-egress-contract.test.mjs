@@ -32,22 +32,23 @@ test('external IP probe outage is not a proven leak', () => {
   assert.match(probes, /pub fn traffic_confirmed\(/);
   assert.match(rust, /verify_tunnel_path\(/);
   assert.match(rust, /active\.egress_verified = path_ready && result\.verified_ip\(\)\.is_some\(\)/);
-  // An inconclusive proof never fails a running tunnel; only a confirmed
-  // routing bypass does.
-  assert.match(rust, /if proof == TunnelProof::RoutingBypass \{/);
-  // A confirmed bypass stops the engine and returns the machine to normal
-  // networking; the service does the cleanup.
-  assert.match(rust, /Command::TunnelStop/);
+  // A status probe never stops or restarts a running tunnel: the service
+  // repairs its own core and only a real outage drops the session.
+  assert.doesNotMatch(rust, /let restart = should_restart_after_health_probe/);
+  assert.doesNotMatch(rust, /should_restart_after_health_probe/);
+  assert.doesNotMatch(rust, /manually_stopped/);
+  assert.match(rust, /TUNNEL_REPAIR_GRACE/);
+  assert.match(rust, /revoke_session = true;/);
   assert.match(rust, /async fn stop_tunnel_and_restore_network\(/);
-  assert.match(rust, /\.manually_stopped\(\);/);
   assert.match(main, /network_recover_blocking\(\)/);
+  assert.doesNotMatch(main, /auto_reconnect_if_due|on_physical_network_change/);
 });
 
 test('VPN UI only claims protection when native egress verification passed', () => {
   assert.match(rust, /pub verified: bool/);
   assert.match(ui, /state\.vpnVerified = metrics\?\.verified === true/);
   assert.match(ui, /state\.vpnVerified = status\.verified === true/);
-  assert.match(ui, /status\?\.connected === true && status\?\.verified === true/);
+  assert.match(ui, /state\.statusMisses/);
   assert.match(ui, /uiText\('VPN подключён', 'VPN connected'\)/);
   // Клиент никогда не видит внутренних проверок: заголовок и галочка просто
   // называют состояние подключения. Единственное исключение — туннель, через

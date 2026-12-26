@@ -9,7 +9,7 @@ commands.
 
 | Module | Responsibility |
 | --- | --- |
-| `main.rs` | Application entry, tray, command registration, native watchdog loop, exit cleanup. |
+| `main.rs` | Application entry, tray, command registration, background startup recovery, exit cleanup. |
 | `service.rs` | Account/session API, settings, VPN lifecycle, cancellation, health status. Known long file; new behaviour belongs in a focused module. |
 | `api_transport.rs` | HTTPS/Rustls transport, base-URL selection, account-deletion header. |
 | `google_desktop.rs` | Desktop Google OAuth with PKCE S256 and a loopback callback page. |
@@ -18,7 +18,6 @@ commands.
 | `egress.rs` | External-IP probes, protocol-outbound HTTPS latency, tunnel proof classification. |
 | `tunnel_runtime.rs` | SHA-256 verification of the bundled Xray and Wintun binaries. |
 | `windows_job.rs` | Kill-on-close Job Object ownership of the Xray child process. |
-| `net_watch.rs` | Detects physical interface changes and prompts an immediate re-probe. |
 | `updater.rs` | GitHub release check, SHA-256 verification, host allowlist, silent NSIS install. |
 | `protection.rs` | Client side of the service pipe: typed `kill_switch_status` / `kill_switch_set` commands, endpoint handoff on connect, release on disconnect and exit. No privileged operation. |
 | `installed_apps.rs` | Registry/program-folder catalog for split tunneling. |

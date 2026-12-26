@@ -405,7 +405,7 @@ function persistSplitApps(nextPaths) {
   const enable = nextPaths.length > 0 && state.settings.splitTunneling !== true;
   state.settings.splitTunnelingApps = nextPaths;
   if (enable) state.settings.splitTunneling = true;
-  // A running tunnel keeps its loaded routing table until it reconnects.
+  // A running tunnel keeps its loaded routing table until the next connect.
   state.splitPending = state.vpnConnected;
   applySettingsToUi();
   syncSplitRows();
@@ -440,12 +440,13 @@ async function setSplitTunnelEnabled(enabled) {
   updateSplitTunnelSummary();
 }
 
-async function reconnectForSplitTunnel() {
+// The app list is applied by the next manual connection. Never disconnect the
+// user's active tunnel just to load a new routing list.
+function dismissSplitPending() {
   state.splitPending = false;
   updateSplitPendingCard();
-  if (!state.vpnConnected || state.connectionBusy) return;
-  await toggleVpn();
-  if (!state.vpnConnected) await toggleVpn();
+  showToast(uiText('Список приложений применится при следующем подключении VPN.',
+    'The app list applies on your next VPN connection.'));
 }
 
 // The kernel kill switch lives in the privileged service. This client only

@@ -49,12 +49,13 @@ test('all external links pass through the validated native Tauri broker', () => 
   assert.match(source, /invoke\('open_external_url'/);
 });
 
-test('session recovery retries only a transient API outage once', () => {
+test('session recovery keeps the boot screen while a transient API outage retries', () => {
   const app = harness();
   assert.equal(app.eval("isTransientSessionRestoreError('Не удалось связаться с ByMeVPN API: истекло время ожидания ответа')"), true);
   assert.equal(app.eval("isTransientSessionRestoreError('Запрос завершился ошибкой (HTTP 503)')"), true);
   assert.equal(app.eval("isTransientSessionRestoreError('Сеанс истёк. Войдите в аккаунт снова.')"), false);
-  assert.match(source, /await new Promise\(resolve => setTimeout\(resolve, 450\)\)/);
+  assert.match(source, /const delays = \[450, 1000, 2000, 4000, 8000, 15000\]/);
+  assert.match(source, /showBootScreen\(true, true\)/);
   assert.match(source, /sessionRestoreErrorMessage\(restoreError\)/);
 });
 
@@ -595,57 +596,34 @@ test('automatic connection uses a concrete unmeasured candidate instead of a bac
   assert.equal(measuredCalls[0].nodeCode, 'fast');
 });
 
-test('automatic connection retries one alternate only after a server reachability failure', async () => {
+test('automatic connection makes one attempt and never switches servers on failure', async () => {
   const calls = [];
   const app = harness(undefined, {
     vpn_start: async args => {
       calls.push(args);
-      if (args.nodeCode === 'first') {
-        throw new Error('Выбранный сервер не передал проверочный HTTPS-запрос через свой протокол.');
-      }
-      return { connected: true, verified: false };
+      throw new Error('Выбранный сервер не передал проверочный HTTPS-запрос через свой протокол.');
     }
   });
   app.eval(`state.subscription = {status:'active', seconds_remaining:3600};
     state.servers = [
       {code:'first',supported:true,ping_method:'vpn_https',ping:18},
-      {code:'second',supported:true,ping_method:'vpn_https',ping:31},
-      {code:'known-failure',supported:true,ping_method:'vpn_https',ping:-2}
+      {code:'second',supported:true,ping_method:'vpn_https',ping:31}
     ];
     state.selectedServer = {code:'auto',name:'Автоматически',country:'',flag:'🌐',ping:0};
     state.serversStale = false;
     updateVpnUi = () => {}; showToast = () => {};
     startLiveTimer = () => {}; startStatusPolling = () => {};`);
   await app.eval('toggleVpn()');
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [
-    {nodeCode:'first'}, {nodeCode:'second'}
-  ]);
-
-  const safeErrors = [];
-  const unavailable = harness(undefined, {
-    vpn_start: async args => {
-      safeErrors.push(args);
-      throw new Error('VPN не передаёт трафик (probe_unavailable). Сетевые настройки Windows восстановлены.');
-    }
-  });
-  unavailable.eval(`state.subscription = {status:'active', seconds_remaining:3600};
-    state.servers = [{code:'first',supported:true,ping_method:'vpn_https',ping:18}];
-    state.selectedServer = {code:'auto',name:'Автоматически',country:'',flag:'🌐',ping:0};
-    state.serversStale = false;
-    updateVpnUi = () => {}; showToast = () => {};`);
-  await unavailable.eval('toggleVpn()');
-  assert.equal(safeErrors.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [{nodeCode:'first'}]);
+  assert.equal(app.eval('state.vpnConnected'), false);
 });
 
-test('automatic connection fails over even when no latency pinned a node', async () => {
+test('automatic connection does not fall over to a second catalog node', async () => {
   const calls = [];
   const app = harness(undefined, {
     vpn_start: async args => {
       calls.push(args.nodeCode);
-      if (args.nodeCode === 'de') {
-        throw new Error('VPN не передаёт трафик (server_unreachable). Сетевые настройки Windows восстановлены.');
-      }
-      return { connected: true, verified: false };
+      throw new Error('VPN не передаёт трафик (server_unreachable). Сетевые настройки Windows восстановлены.');
     }
   });
   app.eval(`state.subscription = {status:'active', seconds_remaining:3600};
@@ -658,9 +636,8 @@ test('automatic connection fails over even when no latency pinned a node', async
     updateVpnUi = () => {}; showToast = () => {};
     startLiveTimer = () => {}; startStatusPolling = () => {};`);
   await app.eval('toggleVpn()');
-  // No measured node: the protocol-ranked VLESS Reality candidate failed,
-  // then the next explicit catalog candidate was tried instead of stopping.
-  assert.deepEqual(JSON.parse(JSON.stringify(calls)), ['de', 'hy2']);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), ['de']);
+  assert.equal(app.eval('state.vpnConnected'), false);
 });
 
 test('server latency action requests fresh outbound probes and identifies supported protocols', async () => {

@@ -37,6 +37,14 @@ pub const MAX_INSTANCES: u32 = 4;
 pub const IO_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a client may take to connect.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
+/// How long a client keeps retrying while every pipe instance is busy.
+///
+/// A busy pipe is not a stopped service, and it used to be reported as one:
+/// the client read "no VPN" from a transport error and threw away a working
+/// tunnel.
+pub const CONNECT_WAIT: Duration = Duration::from_millis(1500);
+/// `ERROR_PIPE_BUSY`: every instance exists but all are connected.
+const ERROR_PIPE_BUSY: u32 = 231;
 /// Buffer handed to the pipe driver. Larger than one frame so a whole frame
 /// fits in a single write.
 const PIPE_BUFFER: u32 = (MAX_FRAME_BYTES as u32) + 64;
@@ -314,19 +322,28 @@ pub fn connect_client() -> Result<PipeStream, PipeError> {
         CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE, OPEN_EXISTING,
     };
     let name = wide(PIPE_NAME);
-    let handle = unsafe {
-        CreateFileW(
-            name.as_ptr(),
-            FILE_GENERIC_READ | FILE_GENERIC_WRITE,
-            0,
-            std::ptr::null(),
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
-            std::ptr::null_mut(),
-        )
-    };
-    if handle == INVALID_HANDLE_VALUE {
-        return Err(PipeError::Io(unsafe { GetLastError() }));
+    let deadline = Instant::now() + CONNECT_WAIT;
+    loop {
+        let handle = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED,
+                std::ptr::null_mut(),
+            )
+        };
+        if handle != INVALID_HANDLE_VALUE {
+            return PipeStream::new(handle);
+        }
+        let error = unsafe { GetLastError() };
+        // Wait for a free instance instead of calling a busy service absent.
+        if error == ERROR_PIPE_BUSY && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(15));
+            continue;
+        }
+        return Err(PipeError::Io(error));
     }
-    PipeStream::new(handle)
 }

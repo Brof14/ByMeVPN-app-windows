@@ -130,13 +130,16 @@ pub(crate) async fn telegram_check_session(
             .and_then(|_| save_secret(ACCESS_KEY, access_token))
         {
             clear_secrets();
+            clear_profile_cache(&app);
             return Err(err);
         }
         *ticket = None;
         clear_telegram_session();
+        let auth = AuthResult { user, subscription };
+        save_profile_cache(&app, &auth);
         return Ok(TelegramCheckResult {
             status: "approved".into(),
-            auth: Some(AuthResult { user, subscription }),
+            auth: Some(auth),
         });
     }
     Ok(TelegramCheckResult {
@@ -242,12 +245,6 @@ pub(crate) async fn auth_resend_email_code(app: AppHandle, email: String) -> Res
 /// One local shutdown path for manual disconnect, logout and cleanup retries.
 /// It only removes routes and DNS settings owned by the ByMeVPN adapter.
 pub(super) async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String> {
-    state
-        .reconnect
-        .lock()
-        .map_err(|e| e.to_string())?
-        .manually_stopped();
-
     let tracked = state
         .tunnel
         .lock()
@@ -311,6 +308,7 @@ pub(crate) async fn auth_logout(app: AppHandle, state: State<'_, AppState>) -> R
     let _guard = REFRESH_LOCK.lock().await;
     require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))?;
     clear_secrets();
+    clear_profile_cache(&app);
     *state.telegram_ticket.lock().map_err(|e| e.to_string())? = None;
     Ok(())
 }
@@ -362,9 +360,7 @@ pub(crate) async fn auth_delete_account(
     require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))?;
     clear_telegram_session();
     clear_secrets();
-    if let Ok(mut reconnect) = state.reconnect.lock() {
-        reconnect.manually_stopped();
-    }
+    clear_profile_cache(&app);
     Ok(())
 }
 
@@ -380,13 +376,21 @@ pub(super) fn device_is_current(object: &serde_json::Map<String, Value>, install
         })
 }
 
-async fn snapshot(app: &AppHandle) -> Result<Value, String> {
+async fn snapshot(app: &AppHandle, include_devices: bool) -> Result<Value, String> {
     let generation = AUTH_GENERATION.load(Ordering::SeqCst);
-    let me =
-        request_in_session(app, Method::GET, "/me", None, true, false, Some(generation)).await?;
-    // An outage in the subscription panel must not look like invalid login.
-    // Unknown is different from "none" and must not trigger a purchase prompt.
-    let sub = request_in_session(
+    // The profile, subscription and devices are independent reads. Running
+    // them together keeps startup at one network round trip instead of three
+    // sequential ones.
+    let me_fut = request_in_session(
+        app,
+        Method::GET,
+        "/me",
+        None,
+        true,
+        false,
+        Some(generation),
+    );
+    let sub_fut = request_in_session(
         app,
         Method::GET,
         "/subscription/status",
@@ -394,30 +398,49 @@ async fn snapshot(app: &AppHandle) -> Result<Value, String> {
         true,
         false,
         Some(generation),
-    )
-    .await
-    .unwrap_or_else(|_| {
+    );
+    let devices_fut = async move {
+        if include_devices {
+            request_in_session(
+                app,
+                Method::GET,
+                "/devices",
+                None,
+                true,
+                false,
+                Some(generation),
+            )
+            .await
+            .ok()
+        } else {
+            None
+        }
+    };
+    let (me, sub, devices) = tokio::join!(me_fut, sub_fut, devices_fut);
+    let me = me?;
+    // An outage in the subscription panel must not look like invalid login.
+    // Unknown is different from "none" and must not trigger a purchase prompt.
+    let sub = sub.unwrap_or_else(|_| {
         json!({
             "status": "unknown",
             "plan_name": "Не удалось проверить подписку",
             "trial_available": false
         })
     });
-    // Device-management downtime must never break login or session recovery.
-    let devices = request_in_session(
-        app,
-        Method::GET,
-        "/devices",
-        None,
-        true,
-        false,
-        Some(generation),
-    )
-    .await
-    .ok();
     require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))?;
-    let user = me.get("user").unwrap_or(&me).clone();
+    let user_value = me.get("user").unwrap_or(&me);
+    let user: UserProfile = serde_json::from_value(user_value.clone())
+        .map_err(|e| format!("Некорректный профиль: {e}"))?;
     let subscription = normalized_subscription_value(sub.get("subscription").unwrap_or(&sub));
+    let parsed_subscription: Option<Subscription> =
+        serde_json::from_value(subscription.clone()).ok();
+    save_profile_cache(
+        app,
+        &AuthResult {
+            user: user.clone(),
+            subscription: parsed_subscription,
+        },
+    );
     let current_install_id = install_id(app)?;
     let mut device_list = devices
         .as_ref()
@@ -442,6 +465,13 @@ async fn snapshot(app: &AppHandle) -> Result<Value, String> {
 
 #[tauri::command]
 pub(crate) async fn restore_session(app: AppHandle) -> Result<Option<AuthResult>, String> {
+    // A saved profile paints the window immediately. The background account
+    // snapshot then verifies the tokens and updates or ends the session.
+    if read_secret(ACCESS_KEY).is_some() {
+        if let Some(cached) = read_profile_cache(&app) {
+            return Ok(Some(cached));
+        }
+    }
     {
         let _guard = REFRESH_LOCK.lock().await;
         if read_secret(ACCESS_KEY).is_none() {
@@ -451,25 +481,39 @@ pub(crate) async fn restore_session(app: AppHandle) -> Result<Option<AuthResult>
             if read_secret(REFRESH_KEY).is_none() {
                 return Ok(None);
             }
-            match refresh(&http(&app)?).await {
+            match refresh(&app, &http(&app)?).await {
                 Ok(()) => {}
                 Err(RefreshError::InvalidSession) => {
                     clear_secrets();
+                    clear_profile_cache(&app);
                     return Ok(None);
                 }
                 Err(RefreshError::Unavailable(message)) => return Err(message),
             }
         }
     }
-    let data = snapshot(&app).await?;
+    let data = match snapshot(&app, false).await {
+        Ok(data) => data,
+        Err(error) => {
+            // The server explicitly rejected the session and the tokens were
+            // cleared: this is a real sign-out, not a temporary outage.
+            if read_secret(ACCESS_KEY).is_none() && read_secret(REFRESH_KEY).is_none() {
+                clear_profile_cache(&app);
+                return Ok(None);
+            }
+            return Err(error);
+        }
+    };
     let user: UserProfile = serde_json::from_value(data["user"].clone())
         .map_err(|e| format!("Некорректный профиль: {e}"))?;
     let subscription =
         serde_json::from_value(normalized_subscription_value(&data["subscription"])).ok();
-    Ok(Some(AuthResult { user, subscription }))
+    let auth = AuthResult { user, subscription };
+    save_profile_cache(&app, &auth);
+    Ok(Some(auth))
 }
 
 #[tauri::command]
 pub(crate) async fn account_snapshot(app: AppHandle) -> Result<Value, String> {
-    snapshot(&app).await
+    snapshot(&app, true).await
 }

@@ -34,15 +34,43 @@ function sessionRestoreErrorMessage(error) {
   );
 }
 
+let bootLoginRequested = false;
+
+async function restoreSessionWithRetry(epoch) {
+  const delays = [450, 1000, 2000, 4000, 8000, 15000];
+  let lastError = null;
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    if (bootLoginRequested || epoch !== state.sessionEpoch) return { session: null, error: null };
+    try {
+      return { session: await invoke('restore_session'), error: null };
+    } catch (error) {
+      lastError = error;
+      if (!isTransientSessionRestoreError(error) || bootLoginRequested || epoch !== state.sessionEpoch) {
+        break;
+      }
+      if (attempt < delays.length) {
+        // Keep the startup screen while a slow sign-in server answers. The
+        // user never sees a temporary login screen and never loses the session.
+        showBootScreen(true, true);
+        await new Promise(resolve => setTimeout(resolve, delays[attempt]));
+      }
+    }
+  }
+  return { session: null, error: lastError };
+}
+
 async function loadInitialData() {
+  bootLoginRequested = false;
   const epoch = state.sessionEpoch;
-  // Autostart is owned by the Windows Run registry key, not by settings.json.
-  // Read both without delaying startup with sequential calls; never report a
-  // stale enabled switch when Windows has disabled that executable.
-  const [savedSettings, nativeStartupEnabled] = await Promise.all([
+  showBootScreen(true, false);
+  // Read local startup state and restore the saved session together. The
+  // cached profile answers at once; the network verification runs later.
+  const [savedSettings, nativeStartupEnabled, restored] = await Promise.all([
     invoke('get_settings').catch(() => null),
-    invoke('startup_enabled').catch(() => null)
+    invoke('startup_enabled').catch(() => null),
+    restoreSessionWithRetry(epoch)
   ]);
+  if (epoch !== state.sessionEpoch) return;
   if (savedSettings) {
     state.settings = { ...state.settings, ...savedSettings };
     state.preferredServerCode = savedSettings.selectedServerCode || 'auto';
@@ -53,31 +81,9 @@ async function loadInitialData() {
   applySettingsToUi();
   // Updates are checked without an account, so this never waits for login.
   scheduleUpdateChecks();
-
-  // Plans can be requested without an authenticated user. Never show stale
-  // local price constants as a live checkout option.
-  // Pricing is nonessential for login: never delay startup on /plans timeout.
-  let session = null;
-  let restoreFailed = false;
-  let restoreError = null;
-  try {
-    session = await invoke('restore_session');
-  } catch (error) {
-    restoreFailed = true;
-    restoreError = error;
-    if (isTransientSessionRestoreError(error)) {
-      await new Promise(resolve => setTimeout(resolve, 450));
-      if (epoch !== state.sessionEpoch) return;
-      try {
-        session = await invoke('restore_session');
-        restoreFailed = false;
-        restoreError = null;
-      } catch (retryError) {
-        restoreError = retryError;
-      }
-    }
-  }
-  if (epoch !== state.sessionEpoch) return;
+  if (bootLoginRequested) return;
+  const { session, error: restoreError } = restored;
+  const restoreFailed = Boolean(restoreError);
   if (session?.user) {
     state.user = session.user;
     setSubscription(session.subscription);
@@ -412,7 +418,13 @@ function setSubscription(value) {
   }
 }
 
+function showBootScreen(show, offerLogin = false) {
+  document.getElementById('boot-screen')?.classList.toggle('hidden', !show);
+  document.getElementById('btn-boot-login')?.classList.toggle('hidden', !offerLogin);
+}
+
 function showAuthScreen(box = 'login') {
+  showBootScreen(false);
   clearServerCatalogRetry();
   document.getElementById('view-auth')?.classList.remove('hidden');
   document.getElementById('view-auth')?.setAttribute('data-auth-mode', box);
@@ -433,6 +445,7 @@ function showAuthScreen(box = 'login') {
 }
 
 function showAppShell() {
+  showBootScreen(false);
   state.sessionEpoch += 1;
   const accountId = String(state.user?.id ?? '');
   if (state.activeAccountId && accountId && state.activeAccountId !== accountId) {
@@ -675,6 +688,10 @@ function setupEventListeners() {
     document.getElementById('btn-retry-session')?.classList.add('hidden');
     await loadInitialData();
   });
+  document.getElementById('btn-boot-login')?.addEventListener('click', () => {
+    bootLoginRequested = true;
+    showAuthScreen('login');
+  });
 
   // Google sign in buttons
   document.getElementById('btn-google-login')?.addEventListener('click', handleGoogleAuth);
@@ -748,9 +765,6 @@ function setupEventListeners() {
     if (field) field.value = '';
     updateSplitToolbar();
     renderSplitApps();
-  });
-  document.getElementById('btn-split-reconnect')?.addEventListener('click', () => {
-    void reconnectForSplitTunnel();
   });
   // One delegated listener keeps a 300-row catalog cheap to render.
   document.getElementById('split-app-list')?.addEventListener('click', event => {
@@ -953,7 +967,6 @@ function setupEventListeners() {
   // Settings switches
   document.getElementById('set-autostart')?.addEventListener('change', (e) => handleSettingChange('autoStart', e.target.checked));
   document.getElementById('set-autoconnect')?.addEventListener('change', e => handleSettingChange('autoConnect', e.target.checked));
-  document.getElementById('set-autoreconnect')?.addEventListener('change', e => handleSettingChange('autoReconnect', e.target.checked));
   document.getElementById('set-background')?.addEventListener('change', (e) => handleSettingChange('stayConnectedInBackground', e.target.checked));
   document.getElementById('set-background-updates')?.addEventListener('change', (e) => handleSettingChange('backgroundUpdates', e.target.checked));
   document.getElementById('btn-check-updates')?.addEventListener('click', () => void checkForUpdates({ manual: true }));

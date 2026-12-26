@@ -54,137 +54,6 @@ fn protected_retry_rejects_a_changed_account_session() {
 }
 
 #[test]
-fn tunnel_recovery_ignores_one_probe_miss_but_keeps_routing_leaks_fail_closed() {
-    let mut failures = 0;
-    assert!(!should_restart_after_health_probe(
-        TunnelProof::ProxyUnreachable,
-        false,
-        &mut failures,
-    ));
-    assert_eq!(failures, 1);
-    assert!(!should_restart_after_health_probe(
-        TunnelProof::ProbeUnavailable,
-        false,
-        &mut failures,
-    ));
-    assert_eq!(failures, 0);
-
-    assert!(!should_restart_after_health_probe(
-        TunnelProof::ProxyUnreachable,
-        false,
-        &mut failures,
-    ));
-    assert!(should_restart_after_health_probe(
-        TunnelProof::TunUnreachable,
-        false,
-        &mut failures,
-    ));
-    assert_eq!(failures, 2);
-
-    let ip = "198.51.100.8".parse().unwrap();
-    assert!(!should_restart_after_health_probe(
-        TunnelProof::Verified(ip),
-        true,
-        &mut failures,
-    ));
-    assert_eq!(failures, 0);
-    assert!(should_restart_after_health_probe(
-        TunnelProof::RoutingBypass,
-        false,
-        &mut failures,
-    ));
-}
-
-#[test]
-fn reconnect_uses_bounded_backoff_only_after_a_successful_connection() {
-    let now = Duration::ZERO;
-    let mut reconnect = ReconnectState::default();
-    assert_eq!(reconnect.due_node(true, now), None);
-
-    reconnect.connected("node-de".into());
-    assert_eq!(reconnect.due_node(true, now), None);
-    assert_eq!(reconnect.due_node(true, now + Duration::from_secs(1)), None);
-    assert_eq!(
-        reconnect.due_node(true, now + Duration::from_secs(2)),
-        Some("node-de".into())
-    );
-    assert_eq!(reconnect.due_node(true, now + Duration::from_secs(5)), None);
-    assert_eq!(
-        reconnect.due_node(true, now + Duration::from_secs(6)),
-        Some("node-de".into())
-    );
-    for (before, due) in [(13, 14), (29, 30), (59, 60), (89, 90)] {
-        assert_eq!(
-            reconnect.due_node(true, now + Duration::from_secs(before)),
-            None
-        );
-        assert_eq!(
-            reconnect.due_node(true, now + Duration::from_secs(due)),
-            Some("node-de".into())
-        );
-    }
-}
-
-#[test]
-fn a_network_switch_drops_a_backoff_earned_on_the_old_link() {
-    let mut reconnect = ReconnectState::default();
-    let now = Duration::ZERO;
-    reconnect.connected("de-fra".into());
-    assert_eq!(reconnect.due_node(true, now), None);
-    assert_eq!(
-        reconnect.due_node(true, now + Duration::from_secs(2)),
-        Some("de-fra".to_string())
-    );
-    // The next retry is 4 s away; a new physical path must not wait it out.
-    assert_eq!(reconnect.due_node(true, now + Duration::from_secs(3)), None);
-    reconnect.retry_now();
-    assert_eq!(
-        reconnect.due_node(true, Duration::ZERO),
-        Some("de-fra".to_string())
-    );
-}
-
-#[test]
-fn a_manual_stop_is_not_overridden_by_a_network_signal() {
-    let mut reconnect = ReconnectState::default();
-    reconnect.connected("de-fra".into());
-    reconnect.manually_stopped();
-    reconnect.retry_now();
-    assert_eq!(reconnect.due_node(true, Duration::ZERO), None);
-}
-
-#[test]
-fn reconnect_stops_when_disabled_or_manually_disconnected() {
-    let now = Duration::ZERO;
-    let mut reconnect = ReconnectState::default();
-    reconnect.connected("auto".into());
-    assert_eq!(reconnect.due_node(false, now), None);
-    assert_eq!(reconnect.due_node(true, now), None);
-    assert_eq!(
-        reconnect.due_node(true, now + Duration::from_secs(2)),
-        Some("auto".into())
-    );
-    reconnect.manually_stopped();
-    assert_eq!(
-        reconnect.due_node(true, now + Duration::from_secs(60)),
-        None
-    );
-}
-
-#[test]
-fn queued_reconnect_is_cancelled_by_manual_stop_or_server_change() {
-    let mut reconnect = ReconnectState::default();
-    reconnect.connected("node-a".into());
-    let queued = Some("node-a".to_string());
-    assert!(reconnect.permits_retry(true, &queued));
-    assert!(!reconnect.permits_retry(false, &queued));
-    reconnect.manually_stopped();
-    assert!(!reconnect.permits_retry(true, &queued));
-    reconnect.connected("node-b".into());
-    assert!(!reconnect.permits_retry(true, &queued));
-}
-
-#[test]
 fn server_catalog_accepts_android_and_backend_response_envelopes() {
     assert_eq!(
         server_array(&json!({"servers":[{"node_code":"nl"}]}))
@@ -242,8 +111,7 @@ fn a_missing_service_is_explained_without_internal_details() {
 fn settings_are_type_safe_and_unsupported_features_stay_disabled() {
     assert!(validate_setting("bypassRu", &json!(true)).is_ok());
     assert!(validate_setting("bypassRu", &json!("true")).is_err());
-    assert!(validate_setting("autoReconnect", &json!(true)).is_ok());
-    assert!(validate_setting("autoReconnect", &json!("yes")).is_err());
+    assert!(validate_setting("autoReconnect", &json!(true)).is_err());
     assert!(validate_setting("stayConnectedInBackground", &json!(true)).is_ok());
     assert!(validate_setting("stayConnectedInBackground", &json!("yes")).is_err());
     assert!(validate_setting("selectedServerCode", &json!("node_de-1")).is_ok());
@@ -256,7 +124,7 @@ fn settings_are_type_safe_and_unsupported_features_stay_disabled() {
     assert!(validate_setting("dnsMode", &json!("adguard")).is_ok());
     assert!(validate_setting("dnsMode", &json!("fake")).is_err());
     assert_eq!(default_settings()["bypassRu"], true);
-    assert_eq!(default_settings()["autoReconnect"], true);
+    assert!(default_settings().get("autoReconnect").is_none());
     assert_eq!(default_settings()["stayConnectedInBackground"], true);
     assert_eq!(default_settings()["adBlock"], "none");
 }
@@ -360,7 +228,8 @@ fn missing_explicit_payment_capability_disables_checkout() {
 #[test]
 fn refresh_only_invalidates_session_for_rejected_credentials() {
     assert!(refresh_status_invalidates_session(StatusCode::UNAUTHORIZED));
-    assert!(refresh_status_invalidates_session(StatusCode::FORBIDDEN));
+    // A temporary 403 from a proxy or rate limiter must not sign the user out.
+    assert!(!refresh_status_invalidates_session(StatusCode::FORBIDDEN));
     assert!(!refresh_status_invalidates_session(
         StatusCode::INTERNAL_SERVER_ERROR
     ));

@@ -356,6 +356,41 @@ async function startTelegramAuthFlow() {
   }
 }
 
+function clearClientSessionState() {
+  state.sessionEpoch += 1;
+  cancelTelegramPolling();
+  for (const interval of ['pollInterval', 'timerInterval']) {
+    if (state[interval]) clearInterval(state[interval]);
+    state[interval] = null;
+  }
+  state.vpnConnected = false;
+  state.vpnVerified = false;
+  state.vpnPhase = 'idle';
+  state.connectionError = null;
+  state.vpnSequence += 1;
+  state.statusMisses = 0;
+  state.metrics = { download_mbps: 0, upload_mbps: 0, ping_ms: 0 };
+  state.servers = [];
+  state.serversStale = false;
+  try { localStorage.removeItem(SERVER_CATALOG_CACHE_KEY); } catch (_) { /* optional cache */ }
+  state.devices = [];
+  state.devicesRefreshGeneration += 1;
+  state.devicesSupported = false;
+  state.devicesLoaded = false;
+  state.devicesUnavailable = false;
+  state.devicesRefreshing = false;
+  state.user = null;
+  setSubscription(null);
+  state.pendingCheckout = null;
+}
+
+function expireSessionToLogin() {
+  clearClientSessionState();
+  closeModal('modal-account-settings');
+  showAuthScreen('login');
+  showToast(uiText('Сеанс истёк. Войдите в аккаунт снова.', 'Your session has expired. Sign in again.'), true);
+}
+
 async function handleLogout() {
   showConfirm(
     uiText('Выход из аккаунта', 'Sign out'),
@@ -372,31 +407,7 @@ async function handleLogout() {
         showToast(uiText('Не удалось выйти. Проверьте, остановлен ли VPN.', 'Sign-out failed. Check whether VPN has stopped.'), true);
         return;
       }
-      state.sessionEpoch += 1;
-      cancelTelegramPolling();
-      for (const interval of ['pollInterval', 'timerInterval']) {
-        if (state[interval]) clearInterval(state[interval]);
-        state[interval] = null;
-      }
-      state.vpnConnected = false;
-      state.vpnVerified = false;
-      state.vpnPhase = 'idle';
-      state.reconnectPending = false;
-      state.connectionError = null;
-      state.vpnSequence += 1;
-      state.metrics = { download_mbps: 0, upload_mbps: 0, ping_ms: 0 };
-      state.servers = [];
-      state.serversStale = false;
-      try { localStorage.removeItem(SERVER_CATALOG_CACHE_KEY); } catch (_) { /* optional cache */ }
-      state.devices = [];
-      state.devicesRefreshGeneration += 1;
-      state.devicesSupported = false;
-      state.devicesLoaded = false;
-      state.devicesUnavailable = false;
-      state.devicesRefreshing = false;
-      state.user = null;
-      setSubscription(null);
-      state.pendingCheckout = null;
+      clearClientSessionState();
       showAuthScreen('login');
       showToast('Вы вышли из системы');
     }
@@ -432,31 +443,7 @@ async function handleDeleteAccount() {
       try {
         await invoke('auth_delete_account', { generation });
         if (epoch !== state.sessionEpoch || String(state.user?.id ?? '') !== accountId) return;
-        state.sessionEpoch += 1;
-        cancelTelegramPolling();
-        for (const interval of ['pollInterval', 'timerInterval']) {
-          if (state[interval]) clearInterval(state[interval]);
-          state[interval] = null;
-        }
-        state.vpnConnected = false;
-        state.vpnVerified = false;
-        state.vpnPhase = 'idle';
-        state.reconnectPending = false;
-        state.connectionError = null;
-        state.vpnSequence += 1;
-        state.metrics = { download_mbps: 0, upload_mbps: 0, ping_ms: 0 };
-        state.user = null;
-        setSubscription(null);
-        state.devices = [];
-        state.devicesRefreshGeneration += 1;
-        state.devicesSupported = false;
-        state.devicesLoaded = false;
-        state.devicesUnavailable = false;
-        state.devicesRefreshing = false;
-        state.servers = [];
-        state.serversStale = false;
-        try { localStorage.removeItem(SERVER_CATALOG_CACHE_KEY); } catch (_) { /* optional cache */ }
-        state.pendingCheckout = null;
+        clearClientSessionState();
         closeModal('modal-account-settings');
         showAuthScreen('login');
         showToast(uiText('Аккаунт удалён.', 'Account deleted.'));

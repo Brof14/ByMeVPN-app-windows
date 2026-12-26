@@ -67,9 +67,7 @@ function updateVpnUi() {
   } else {
     // Has active plan, disconnected
     const heading = document.querySelector('#home-state-disconnected .status-title-text');
-    if (heading) heading.textContent = state.vpnPhase === 'reconnecting'
-      ? uiText('Сервер перестал работать', 'The server stopped responding')
-      : state.vpnPhase === 'disconnecting'
+    if (heading) heading.textContent = state.vpnPhase === 'disconnecting'
         ? uiText('Отключаем VPN', 'Disconnecting VPN')
       : state.vpnPhase === 'connecting'
         ? (state.cancelRequested
@@ -90,19 +88,16 @@ function updateVpnUi() {
 
     if (desc) desc.textContent = state.cancelRequested
       ? uiText('Отменяем подключение…', 'Canceling the connection…')
-      : state.vpnPhase === 'reconnecting' ?
-      uiText('Подключаемся через другую страну…', 'Connecting through another country…') :
-      state.vpnPhase === 'disconnecting' ?
+      : state.vpnPhase === 'disconnecting' ?
         uiText('Останавливаем соединение…', 'Stopping the connection…') :
       state.vpnPhase === 'connecting' ?
         uiText('Нажмите ещё раз, чтобы отменить', 'Tap again to cancel') :
         uiText('Нажмите, чтобы подключиться', 'Click to connect');
-    if (btn) btn.textContent = state.vpnPhase === 'reconnecting' ?
-      uiText('Подключаемся...', 'Connecting...') : state.vpnPhase === 'connecting' ?
+    if (btn) btn.textContent = state.vpnPhase === 'connecting' ?
         uiText('Подключаемся...', 'Connecting...') : state.vpnPhase === 'disconnecting' ?
           uiText('Отключаем...', 'Disconnecting...') : state.connectionError ?
             uiText('Повторить', 'Try again') : uiText('Подключиться', 'Connect');
-    ringOff?.classList.toggle('is-reconnecting', state.vpnPhase === 'reconnecting');
+    ringOff?.classList.remove('is-reconnecting');
     ringOff?.classList.remove('ring-off');
     ringOff?.classList.add('ring-ready');
     promoBox?.classList.add('hidden');
@@ -120,8 +115,8 @@ function updateVpnUi() {
     const showError = !isConn && hasPlan && !accessUnknown && !!state.connectionError;
     connectionError.textContent = showError ? state.connectionError : '';
     connectionError.classList.toggle('hidden', !showError);
-    connectionError.classList.toggle('reconnecting', showError && state.vpnPhase === 'reconnecting');
-    connectionError.setAttribute('role', state.vpnPhase === 'reconnecting' ? 'status' : 'alert');
+    connectionError.classList.remove('reconnecting');
+    connectionError.setAttribute('role', 'alert');
   }
 
   // Android's error state offers the same support entry as its Support tab.
@@ -1027,9 +1022,8 @@ function renderServersList(filter = state.serverSearchQuery) {
   });
 }
 
-// Android reconnects when a different server is selected during an active
-// session. Keep the displayed endpoint tied to the actual tunnel: stop first,
-// persist the selection, then establish and verify the new session.
+// A server choice is saved as a preference. A live tunnel is never stopped,
+// restarted or relabelled: the new server applies on the next manual connect.
 async function selectServer(server) {
   if (state.connectionBusy || state.serverSwitchBusy) {
     showToast(uiText('Дождитесь завершения подключения.', 'Wait for the VPN operation to finish.'), true);
@@ -1040,42 +1034,34 @@ async function selectServer(server) {
     switchTab('tab-home');
     return;
   }
-  const previous = state.selectedServer;
-  const wasConnected = state.vpnConnected;
-  const wasReconnecting = state.reconnectPending;
-  const shouldRestoreConnection = wasConnected || wasReconnecting;
   const epoch = state.sessionEpoch;
   state.serverSwitchBusy = true;
   try {
-    if (shouldRestoreConnection) {
-      await toggleVpn(true);
-      if (state.vpnConnected) return; // Native stop failed; keep the old endpoint.
-    }
     await invoke('save_setting', { key: 'selectedServerCode', value: server.code });
     if (epoch !== state.sessionEpoch) return;
     state.preferredServerCode = server.code;
+    if (state.vpnConnected) {
+      // Keep showing the endpoint that actually carries traffic.
+      showToast(uiText('Сервер применится при следующем подключении VPN.',
+        'The server applies on your next VPN connection.'));
+      switchTab('tab-home');
+      return;
+    }
     state.selectedServer = server;
-    state.autoSelectedServer = null;
+    state.autoSelectedServer = server.code === 'auto'
+      ? chooseAutomaticServer(state.servers) : null;
     const autoButton = document.getElementById('recommended-server-auto');
     autoButton?.classList.toggle('selected', server.code === 'auto');
     autoButton?.setAttribute('aria-pressed', String(server.code === 'auto'));
     renderServersList();
     updateVpnUi();
     switchTab('tab-home');
-    if (shouldRestoreConnection && epoch === state.sessionEpoch) await toggleVpn(true);
-    if (state.vpnConnected || !shouldRestoreConnection) {
-      showToast(uiText('Выбран сервер: ', 'Server selected: ') + serverDisplayName(server));
-    }
+    showToast(uiText('Выбран сервер: ', 'Server selected: ') + serverDisplayName(server));
   } catch (error) {
     showToast(uiText('Не удалось сменить сервер. Настройка не сохранена.',
       'Could not switch servers. Selection was not saved.'), true);
-    if (epoch === state.sessionEpoch && shouldRestoreConnection && !state.vpnConnected &&
-        state.selectedServer === previous) {
-      await toggleVpn(true); // Restore the previous active endpoint when possible.
-    }
   } finally {
     state.serverSwitchBusy = false;
-    // Re-enable the main connect control after a completed or failed switch.
     updateVpnUi();
   }
 }
@@ -1092,19 +1078,10 @@ function automaticServerProtocolRank(server) {
   return 3;
 }
 
-// Узел, который только что перестал работать, не должен выиграть автовыбор
-// повторно. Список не опустевает: если других серверов нет, он остаётся.
-function excludeFailedServer(servers) {
-  const skipped = state.recoverySkippedServer;
-  if (!skipped) return servers;
-  const rest = servers.filter(server => server.code !== skipped);
-  return rest.length ? rest : servers;
-}
-
 function automaticServerCandidates(servers) {
   const supported = (Array.isArray(servers) ? servers : [])
     .filter(server => server && server.supported !== false && Number(server.ping) !== -2);
-  const candidates = excludeFailedServer(supported);
+  const candidates = supported.slice();
   const latency = server => Number(server.ping) > 0
     ? Number(server.ping) : Number.POSITIVE_INFINITY;
   return candidates.sort((a, b) =>
@@ -1115,8 +1092,8 @@ function automaticServerCandidates(servers) {
 // measured-success list is tried first, then nodes whose probe failed, so an
 // all-“could not measure” catalog no longer disables automatic failover.
 function automaticFallbackCandidates(servers) {
-  const usable = excludeFailedServer((Array.isArray(servers) ? servers : [])
-    .filter(server => server && server.supported !== false && ![-3, -4].includes(Number(server.ping))));
+  const usable = (Array.isArray(servers) ? servers : [])
+    .filter(server => server && server.supported !== false && ![-3, -4].includes(Number(server.ping)));
   const measured = usable
     .filter(serverHasFreshMeasurement)
     .sort((a, b) => Number(a.ping) - Number(b.ping) ||
@@ -1145,45 +1122,6 @@ function serverHasFreshMeasurement(server) {
   // Zero means the age is unknown (for example a catalog restored without a
   // load timestamp); do not discard a usable measurement in that case.
   return measuredAt === 0 || Date.now() - measuredAt < AUTOMATIC_MEASUREMENT_TTL_MS;
-}
-
-function isRetryableAutomaticServerFailure(error) {
-  const message = String(typeof error === 'string' ? error : error?.message || '');
-  return /Выбранный сервер не передал проверочный HTTPS-запрос|VPN не передаёт трафик \(server_unreachable\)|Сервер отвечает, но интернет через него не идёт|VPN остановился сразу после запуска|Windows не применила маршруты VPN|Xray завершился во время локальной проверки|Xray не открыл локальный порт проверки|Ошибка конфигурации Xray|Сервер вернул|Сервер не вернул|Сервер использует|Некорректные параметры Hysteria/i.test(message);
-}
-
-// Automatic selection must also fail over when no latency result pinned a
-// node. Before this guard, an unmeasured "auto" attempt got exactly one try
-// and an auto-assigned dead server surfaced as a dead end.
-async function startVpnWithAutomaticFallback(code) {
-  try {
-    return await invoke('vpn_start', { nodeCode: code });
-  } catch (firstError) {
-    // Отмена — решение пользователя, а не повод пробовать другие страны.
-    if (state.cancelRequested || state.selectedServer.code !== 'auto' ||
-        !isRetryableAutomaticServerFailure(firstError)) {
-      throw firstError;
-    }
-    const attempted = new Set(code ? [code] : []);
-    const fallbacks = automaticFallbackCandidates(state.servers)
-      .filter(server => !attempted.has(server.code))
-      .slice(0, 2);
-    let lastError = firstError;
-    for (const fallback of fallbacks) {
-      state.autoSelectedServer = fallback;
-      updateVpnUi();
-      showToast(uiText(`Сервер не ответил. Проверяем ${serverDisplayName(fallback)}…`,
-        `The server did not respond. Trying ${serverDisplayName(fallback)}…`));
-      try {
-        return await invoke('vpn_start', { nodeCode: fallback.code });
-      } catch (error) {
-        lastError = error;
-        // A probe/route failure is not fixed by another catalog entry.
-        if (!isRetryableAutomaticServerFailure(error)) break;
-      }
-    }
-    throw lastError;
-  }
 }
 
 function autoMeasureServerLatencyIfNeeded() {

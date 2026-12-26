@@ -113,8 +113,9 @@ test('the restarted application verifies itself before claiming success', () => 
   assert.match(updater, /crate::vpn_engine::status\(\)\.await\.is_err\(\)/);
   assert.match(updater, /update_state::write_json\(&update_state::confirm_path\(&dir\), &confirmation\)/);
   assert.match(updater, /fn launched_after_update\(\) -> Option<String>/);
-  // The native task runs at startup, before the window is used.
-  assert.match(main, /crate::updater::startup_recovery\(&recovery\)\.await/);
+  // The native task runs at startup in the background, after the window paints.
+  assert.match(main, /let update = crate::updater::startup_recovery\(&recovery\);/);
+  assert.match(main, /tokio::join!\(repair, update\)/);
   assert.match(main, /updater::update_status,/);
   assert.match(main, /updater::update_acknowledge,/);
 });

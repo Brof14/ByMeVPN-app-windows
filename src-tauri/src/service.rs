@@ -59,12 +59,18 @@ pub struct ActiveTunnel {
     pub egress_verified: bool,
     /// Windows has no usable IPv6 path outside the tunnel, or the TUN owns it.
     pub ipv6_protected: bool,
-    /// Transient public probe failures are tolerated before restarting Xray.
-    pub failed_health_probes: u8,
     pub probe_port: u16,
     pub probe_password: String,
     pub last_tunnel_proof: TunnelProof,
+    /// When the service first stopped reporting this tunnel as connected.
+    /// A repair that is still running is not an outage.
+    pub unconnected_since: Option<std::time::Instant>,
 }
+
+/// How long the service may rebuild a tunnel before the client treats it as
+/// an outage. The service restarts its core and re-applies routes in a few
+/// seconds; anything far longer is a genuine loss.
+const TUNNEL_REPAIR_GRACE: Duration = Duration::from_secs(20);
 
 pub fn cleanup_stale_server_ping_configs(app_dir: &std::path::Path) {
     let Ok(entries) = fs::read_dir(app_dir) else {
@@ -117,28 +123,6 @@ pub async fn vpn_cancel_connect(state: State<'_, AppState>) -> Result<(), String
     Ok(())
 }
 
-pub fn should_restart_after_health_probe(
-    proof: TunnelProof,
-    path_ready: bool,
-    consecutive_failures: &mut u8,
-) -> bool {
-    if proof == TunnelProof::RoutingBypass {
-        return true;
-    }
-    if proof.traffic_confirmed() && path_ready {
-        *consecutive_failures = 0;
-    } else if matches!(
-        proof,
-        TunnelProof::ProxyUnreachable | TunnelProof::TunUnreachable
-    ) || (proof.traffic_confirmed() && !path_ready)
-    {
-        *consecutive_failures = consecutive_failures.saturating_add(1);
-    } else {
-        *consecutive_failures = 0;
-    }
-    *consecutive_failures >= 2
-}
-
 #[derive(Default)]
 pub struct AppState {
     pub tunnel: Mutex<Option<ActiveTunnel>>,
@@ -150,89 +134,10 @@ pub struct AppState {
     pub google_gate: tokio::sync::Mutex<()>,
     // One Telegram session is allowed to authorize this desktop process at a time.
     pub telegram_ticket: Mutex<Option<(String, u64)>>,
-    /// Keeps the last successfully selected node so transient tunnel failures
-    /// can be retried without treating a failed first connection as recovery.
-    pub reconnect: Mutex<ReconnectState>,
     /// A failed startup/exit cleanup must remain visible to status polling
     /// until a later scoped recovery succeeds. Shared so the background
     /// cleanup can clear it once it has actually finished.
     pub network_recovery_required: Arc<Mutex<bool>>,
-}
-
-/// Time since this process first needed the reconnect scheduler. Keeping the
-/// scheduler on relative monotonic durations makes its state easy to test
-/// without sleeping or reading wall-clock time.
-pub(crate) fn reconnect_clock_now() -> Duration {
-    static START: OnceLock<std::time::Instant> = OnceLock::new();
-    START.get_or_init(std::time::Instant::now).elapsed()
-}
-
-#[derive(Default)]
-pub struct ReconnectState {
-    armed: bool,
-    node_code: Option<String>,
-    attempt: usize,
-    next_attempt: Option<Duration>,
-}
-
-impl ReconnectState {
-    pub fn permits_retry(&self, enabled: bool, node_code: &Option<String>) -> bool {
-        enabled && self.armed && &self.node_code == node_code
-    }
-
-    pub fn connected(&mut self, node_code: String) {
-        self.armed = true;
-        self.node_code = Some(node_code);
-        self.attempt = 0;
-        self.next_attempt = None;
-    }
-
-    pub fn manually_stopped(&mut self) {
-        self.armed = false;
-        self.node_code = None;
-        self.attempt = 0;
-        self.next_attempt = None;
-    }
-
-    pub fn due_node(&mut self, enabled: bool, now: Duration) -> Option<String> {
-        const RETRY_DELAYS: [std::time::Duration; 5] = [
-            Duration::from_secs(2),
-            Duration::from_secs(4),
-            Duration::from_secs(8),
-            Duration::from_secs(16),
-            Duration::from_secs(30),
-        ];
-        if !enabled || !self.armed {
-            self.next_attempt = None;
-            return None;
-        }
-        let node_code = self.node_code.clone()?;
-        let due = match self.next_attempt {
-            Some(next) => now >= next,
-            None => {
-                self.next_attempt = Some(now + RETRY_DELAYS[0]);
-                false
-            }
-        };
-        if !due {
-            return None;
-        }
-        self.attempt = self.attempt.saturating_add(1);
-        let delay = RETRY_DELAYS[self.attempt.min(RETRY_DELAYS.len() - 1)];
-        self.next_attempt = Some(now + delay);
-        Some(node_code)
-    }
-
-    /// A network switch or a restored link invalidates the backoff built up
-    /// while the old path was down: retry on the next tick instead of waiting
-    /// out a delay that was earned by a network that no longer exists.
-    pub fn retry_now(&mut self) {
-        if !self.armed {
-            return;
-        }
-        self.attempt = 0;
-        self.next_attempt = Some(Duration::ZERO);
-    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -358,6 +263,37 @@ fn clear_pending_payment() {
     }
 }
 
+// Last confirmed account snapshot. It lets the window paint immediately from
+// local data while the background request verifies the session, so a slow or
+// briefly unavailable sign-in server never flashes the login screen.
+fn profile_cache_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_data_dir().ok().map(|dir| dir.join("session-profile.json"))
+}
+
+fn save_profile_cache(app: &AppHandle, auth: &AuthResult) {
+    let Some(path) = profile_cache_path(app) else {
+        return;
+    };
+    let Ok(bytes) = serde_json::to_vec(auth) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = fs::write(path, bytes);
+}
+
+fn read_profile_cache(app: &AppHandle) -> Option<AuthResult> {
+    let bytes = fs::read(profile_cache_path(app)?).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+pub(crate) fn clear_profile_cache(app: &AppHandle) {
+    if let Some(path) = profile_cache_path(app) {
+        let _ = fs::remove_file(path);
+    }
+}
+
 #[tauri::command]
 pub fn get_pending_payment() -> Option<Value> {
     read_secret(ACCESS_KEY)?;
@@ -447,10 +383,12 @@ enum RefreshError {
 }
 
 fn refresh_status_invalidates_session(status: StatusCode) -> bool {
-    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+    // Only an explicit rejection of the refresh token ends the session.
+    // A temporary 403 from a proxy or rate limiter must not sign the user out.
+    status == StatusCode::UNAUTHORIZED
 }
 
-async fn refresh(client: &Client) -> Result<(), RefreshError> {
+async fn refresh(app: &AppHandle, client: &Client) -> Result<(), RefreshError> {
     let token = read_secret(REFRESH_KEY).ok_or(RefreshError::InvalidSession)?;
     let response = send_to_bases(
         client,
@@ -496,11 +434,13 @@ async fn refresh(client: &Client) -> Result<(), RefreshError> {
     if !next_refresh.is_empty() {
         if let Err(error) = save_secret(REFRESH_KEY, next_refresh) {
             clear_secrets();
+            clear_profile_cache(app);
             return Err(RefreshError::Unavailable(error));
         }
     }
     if let Err(error) = save_secret(ACCESS_KEY, access) {
         clear_secrets();
+        clear_profile_cache(app);
         return Err(RefreshError::Unavailable(error));
     }
     Ok(())
@@ -575,10 +515,11 @@ async fn request_in_session(
             require_same_session(generation.unwrap(), AUTH_GENERATION.load(Ordering::SeqCst))?;
             // A different request may already have refreshed the same expired token.
             if read_secret(ACCESS_KEY) == token {
-                match refresh(&client).await {
+                match refresh(app, &client).await {
                     Ok(()) => {}
                     Err(RefreshError::InvalidSession) => {
                         clear_secrets();
+                        clear_profile_cache(app);
                         return Err("Сеанс истёк. Войдите в аккаунт снова.".into());
                     }
                     Err(RefreshError::Unavailable(message)) => return Err(message),

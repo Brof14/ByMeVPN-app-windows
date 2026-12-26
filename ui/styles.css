@@ -3952,3 +3952,42 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+.boot-screen {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #070b14;
+}
+
+.boot-mark {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.boot-loading {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.boot-login {
+  margin-top: 6px;
+  padding: 8px 18px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.boot-login:hover {
+  background: rgba(255, 255, 255, 0.12);
+}

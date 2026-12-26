@@ -24,6 +24,11 @@ async function refreshAccountSnapshot(notify = false) {
   }
 }
 
+function isSessionExpiredError(err) {
+  const message = String(typeof err === 'string' ? err : err?.message || '');
+  return /Сеанс истёк|session (?:has )?expired|Сначала войдите|HTTP 401/i.test(message);
+}
+
 async function performAccountSnapshot(entry) {
   const { epoch } = entry;
   const devicesGeneration = ++state.devicesRefreshGeneration;
@@ -59,6 +64,12 @@ async function performAccountSnapshot(entry) {
       updateDevicesUi();
     }
   } catch (err) {
+    if (epoch === state.sessionEpoch && isSessionExpiredError(err)) {
+      // Only an explicit rejection from the server ends the session. A
+      // network outage keeps the signed-in shell and every VPN control.
+      expireSessionToLogin();
+      return;
+    }
     if (epoch === state.sessionEpoch && devicesGeneration === state.devicesRefreshGeneration) {
       state.devices = [];
       state.devicesSupported = false;

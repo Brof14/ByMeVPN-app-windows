@@ -147,17 +147,11 @@ test('Windows autostart registry state is rolled back if settings persistence fa
   assert.equal(app.eval('state.settings.autoStart'), false);
 });
 
-test('a dropped server switches to another country automatically without a recovery state', async () => {
+test('a dropped server only reports the drop and never reconnects or switches country', async () => {
   const callbacks = [];
-  const replies = [
-    { connected: false, proof: 'tun_no_traffic' },
-    { connected: true, verified: true, connected_seconds: 1 }
-  ];
-  const app = harness(async (command, args) => {
-    if (command === 'vpn_status') return replies.length > 1 ? replies.shift() : replies[0];
-    if (command === 'vpn_start') {
-      return { connected: true, verified: true, connected_seconds: 0, node_code: args.nodeCode };
-    }
+  const app = harness(async command => {
+    if (command === 'vpn_status') return { connected: false, proof: 'tun_no_traffic' };
+    if (command === 'vpn_start') return { connected: true, verified: true, connected_seconds: 0 };
     return null;
   }, {
     setInterval: callback => { callbacks.push(callback); return callbacks.length; },
@@ -166,7 +160,6 @@ test('a dropped server switches to another country automatically without a recov
   app.eval(`
     state.user = { id: 'user' };
     state.subscription = { status: 'active' };
-    state.settings.autoReconnect = true;
     state.vpnConnected = true;
     state.servers = [
       { code: 'de-1', name: 'Германия', country: 'Германия', supported: true, ping: 40, ping_method: 'tcp_rtt' },
@@ -176,44 +169,41 @@ test('a dropped server switches to another country automatically without a recov
     state.autoSelectedServer = state.servers[0];
     startStatusPolling();
   `);
+  // One empty status is noise; two in a row are a real drop.
   await callbacks[0]();
-  // Падение сервера снимает нативную попытку вернуть тот же узел и сразу
-  // подключается к другой стране — промежуточного «восстанавливаем» нет.
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const started = app.calls.filter(call => call.command === 'vpn_start');
-  assert.equal(started.length, 1);
-  assert.equal(started[0].args.nodeCode, 'nl-1', 'the failed node must not be retried');
-  assert.ok(app.calls.some(call => call.command === 'vpn_stop'));
   assert.equal(app.eval('state.vpnConnected'), true);
-  assert.equal(app.eval('state.vpnPhase'), 'connected');
-  assert.equal(app.eval('state.connectionError'), null);
-  assert.equal(app.eval('state.recoverySkippedServer'), null);
+  await callbacks[0]();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(app.calls.filter(call => call.command === 'vpn_start').length, 0);
+  assert.equal(app.calls.filter(call => call.command === 'vpn_stop').length, 0);
+  assert.equal(app.eval('state.vpnConnected'), false);
+  assert.equal(app.eval('state.vpnPhase'), 'idle');
+  assert.match(app.eval('state.connectionError'), /отключился|disconnected/i);
   // Аварийная защита может честно сообщать «Восстанавливаем защиту…»: это
   // состояние ядра, а не выдуманное состояние VPN. Запрет касается только
   // ложного восстановления соединения.
   assert.doesNotMatch(source, /Восстанавливаем (соединение|подключение|VPN)/);
 });
 
-test('auto reconnect does not show a false recovery state before any connection', async () => {
+test('status polling stays idle before any connection', async () => {
   const callbacks = [];
   const app = harness(async () => ({ connected: false, proof: 'disconnected' }), {
     setInterval: callback => { callbacks.push(callback); return callbacks.length; },
     clearInterval() {}
   });
-  app.eval("state.user = { id: 'user' }; state.settings.autoReconnect = true; startStatusPolling()");
+  app.eval("state.user = { id: 'user' }; startStatusPolling()");
   await callbacks[0]();
   assert.equal(app.calls.filter(call => call.command === 'vpn_status').length, 0);
-  assert.equal(app.eval('state.reconnectPending'), false);
   assert.equal(app.eval('state.vpnPhase'), 'idle');
 });
 
-test('the power control cancels pending automatic retries on manual disconnect', async () => {
+test('the power control manually disconnects a live tunnel', async () => {
   const app = harness(async () => null);
-  app.eval("state.user = { id: 'user' }; state.subscription = { status: 'active' }; state.reconnectPending = true; state.vpnPhase = 'reconnecting'");
+  app.eval("state.user = { id: 'user' }; state.subscription = { status: 'active' }; state.vpnConnected = true; state.vpnPhase = 'connected'");
   await app.eval('toggleVpn()');
   assert.deepEqual(app.calls.map(call => call.command), ['vpn_stop']);
-  assert.equal(app.eval('state.reconnectPending'), false);
   assert.equal(app.eval('state.vpnConnected'), false);
+  assert.equal(app.eval('state.vpnPhase'), 'idle');
 });
 
 test('browser failure keeps the Telegram auth session actionable', async () => {
@@ -301,8 +291,7 @@ test('Android primary settings contains the everyday connection toggles and lang
     assert.match(primary, new RegExp('id="' + id + '"'));
     assert.doesNotMatch(advanced, new RegExp('id="' + id + '"'));
   }
-  assert.match(advanced, /id="set-autoreconnect"/);
-  assert.doesNotMatch(primary, /id="set-autoreconnect"/);
+  assert.doesNotMatch(html, /id="set-autoreconnect"/);
   for (const id of ['set-autostart', 'set-background']) {
     assert.match(advanced, new RegExp('id="' + id + '"'));
     assert.doesNotMatch(primary, new RegExp('id="' + id + '"'));
@@ -390,7 +379,8 @@ test('Split tunneling mirrors Android: catalog screen, master toggle, and recone
   assert.match(split, /id="split-count-label"/);
   assert.match(split, /id="btn-split-reset"/);
   assert.match(split, /id="split-pending-card"/);
-  assert.match(split, /id="btn-split-reconnect"/);
+  assert.doesNotMatch(split, /id="btn-split-reconnect"/);
+  assert.match(source, /не отключает|Never disconnect|next manual connection/);
   assert.match(html, /id="row-open-split-tunnel"/);
   // The Advanced screen links to it, and Back returns there.
   assert.match(source, /'tab-split-tunnel': 'tab-advanced'/);

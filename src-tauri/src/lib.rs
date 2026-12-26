@@ -8,5 +8,5 @@ pub mod updater;
 pub mod updater_helper;
 pub mod window_layout;
 pub use network::{
-    egress, latency, net_watch, process_util, protection, service_health, tun_health, vpn_engine,
+    egress, latency, process_util, protection, service_health, tun_health, vpn_engine,
 };

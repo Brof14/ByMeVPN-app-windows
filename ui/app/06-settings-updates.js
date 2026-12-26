@@ -13,19 +13,6 @@ async function handleSettingChange(key, value) {
     state.settings[key] = value;
     if (key === 'language') applyLanguage(value);
     if (key === 'backgroundUpdates') scheduleUpdateChecks();
-    if (key === 'autoReconnect') {
-      if (value && state.user && !state.vpnConnected && !state.pollInterval) startStatusPolling();
-      if (!value && !state.vpnConnected && state.pollInterval) {
-        clearInterval(state.pollInterval);
-        state.pollInterval = null;
-      }
-      if (!value && state.vpnPhase === 'reconnecting') {
-        state.reconnectPending = false;
-        state.vpnPhase = 'idle';
-        state.connectionError = null;
-        updateVpnUi();
-      }
-    }
     showToast(key === 'bypassRu'
       ? uiText('Изменение маршрутизации применится при следующем подключении.',
         'Routing changes take effect on your next connection.')
@@ -47,7 +34,6 @@ function applySettingsToUi() {
   const s = state.settings;
   const setAuto = document.getElementById('set-autostart');
   const setAutoConnect = document.getElementById('set-autoconnect');
-  const setAutoReconnect = document.getElementById('set-autoreconnect');
   const setBg = document.getElementById('set-background');
   const setBackgroundUpdates = document.getElementById('set-background-updates');
   const setBypass = document.getElementById('set-bypass');
@@ -59,7 +45,6 @@ function applySettingsToUi() {
 
   if (setAuto) setAuto.checked = !!s.autoStart;
   if (setAutoConnect) setAutoConnect.checked = !!s.autoConnect;
-  if (setAutoReconnect) setAutoReconnect.checked = s.autoReconnect !== false;
   if (setBg) setBg.checked = !!s.stayConnectedInBackground;
   if (setBackgroundUpdates) setBackgroundUpdates.checked = s.backgroundUpdates !== false;
   if (setBypass) setBypass.checked = !!s.bypassRu;

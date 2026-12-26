@@ -4,7 +4,6 @@ pub(super) fn default_settings() -> Value {
     json!({
         "autoStart": false,
         "autoConnect": false,
-        "autoReconnect": true,
         "stayConnectedInBackground": true,
         "bypassRu": true,
         "splitTunneling": false,
@@ -20,8 +19,7 @@ pub(super) fn default_settings() -> Value {
 
 pub(super) fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
     match key {
-        "autoStart" | "autoConnect" | "autoReconnect" | "backgroundUpdates" | "bypassRu"
-        | "splitTunneling" => {
+        "autoStart" | "autoConnect" | "backgroundUpdates" | "bypassRu" | "splitTunneling" => {
             if !value.is_boolean() {
                 return Err("Эта настройка должна иметь значение вкл./выкл.".into());
             }

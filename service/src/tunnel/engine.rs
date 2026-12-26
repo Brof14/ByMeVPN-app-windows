@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use sha2::{Digest, Sha256};
+
 use crate::errors::{Code, Failure, Problem};
 use crate::logging;
 use crate::protector::Protector;
@@ -44,7 +46,19 @@ const ADAPTER_DEADLINE: Duration = Duration::from_millis(4000);
 /// back. Six seconds covers several of the core's own retries.
 const ROUTE_DEADLINE: Duration = Duration::from_millis(6000);
 /// Poll interval while waiting for the tunnel to own public traffic.
-const ROUTE_POLL: Duration = Duration::from_millis(120);
+const ROUTE_POLL: Duration = Duration::from_millis(25);
+/// Poll interval while waiting for the adapter to appear.
+const ADAPTER_POLL: Duration = Duration::from_millis(20);
+/// How long a successful TUN-free probe is trusted for the same server and
+/// the same options.
+///
+/// The probe runs a second copy of the core without a TUN, and starting that
+/// copy is the largest single cost of a connection. A server that answered one
+/// minute ago has not become a different server, so a repeat connection to it
+/// skips the probe. Nothing is trusted on the strength of this cache: the
+/// tunnel is still proved by the adapter, its routes and one real HTTPS round
+/// trip after it starts.
+const PROBE_TRUST: Duration = Duration::from_secs(600);
 /// How long a stopped adapter may take to disappear.
 const ADAPTER_RELEASE: Duration = Duration::from_millis(1500);
 /// How long the local test listener may take to open.
@@ -55,10 +69,6 @@ const ADAPTER_RELEASE: Duration = Duration::from_millis(1500);
 /// server became an error on slow machines. Four seconds still bounds the
 /// wait and is enough for a first start.
 const PROBE_DEADLINE: Duration = Duration::from_millis(4000);
-/// Restarts allowed inside one window before the tunnel is declared broken.
-const MAX_RESTARTS: u32 = 4;
-/// Length of that window.
-const RESTART_WINDOW: Duration = Duration::from_secs(600);
 /// Bounded wait for a killed core to exit.
 const STOP_TIMEOUT: Duration = Duration::from_secs(4);
 /// Engine log is rotated at this size; two rotations are kept.
@@ -116,8 +126,9 @@ struct Report {
     endpoint: Option<Endpoint>,
     started: Option<Instant>,
     restarts: u32,
-    window_start: Option<Instant>,
     failures: u32,
+    /// Watchdog ticks that found the core alive but the adapter unusable.
+    unhealthy: u8,
     last_attempt: Option<Instant>,
     detail: String,
     last_error: Option<String>,
@@ -138,8 +149,8 @@ impl Default for Report {
             endpoint: None,
             started: None,
             restarts: 0,
-            window_start: None,
             failures: 0,
+            unhealthy: 0,
             last_attempt: None,
             detail: Phase::Idle.detail().to_string(),
             last_error: None,
@@ -159,6 +170,9 @@ pub struct Tunnel {
     /// Serialises start, stop, probe and repair. Status never takes it.
     op: Mutex<()>,
     report: Mutex<Report>,
+    /// Server and options of the last successful TUN-free probe, with its
+    /// time. See [`PROBE_TRUST`].
+    probe_cache: Mutex<Option<(String, Instant)>>,
 }
 
 impl Tunnel {
@@ -169,6 +183,50 @@ impl Tunnel {
             protector,
             op: Mutex::new(()),
             report: Mutex::new(Report::default()),
+            probe_cache: Mutex::new(None),
+        }
+    }
+
+    /// Identity of one server with one set of user options. The loopback port
+    /// and its secret change on every attempt, so they are not part of it.
+    fn spec_fingerprint(spec: &TunnelSpec) -> String {
+        let mut digest = Sha256::new();
+        digest.update(spec.endpoint_host.as_bytes());
+        digest.update(spec.endpoint_port.to_le_bytes());
+        digest.update([u8::from(spec.bypass_ru)]);
+        digest.update(spec.ad_block.as_bytes());
+        digest.update([0]);
+        digest.update(spec.dns_mode.as_bytes());
+        for app in &spec.split_apps {
+            digest.update(app.as_bytes());
+            digest.update([0]);
+        }
+        digest.update(serde_json::to_vec(&spec.session).unwrap_or_default());
+        format!("{:x}", digest.finalize())
+    }
+
+    /// A probe that already passed for this server and these options.
+    fn trusted_probe(&self, fingerprint: &str) -> Option<ProbeReport> {
+        let cache = self.probe_cache.lock().ok()?;
+        let (known, at) = cache.as_ref()?;
+        (known.as_str() == fingerprint && at.elapsed() < PROBE_TRUST).then(|| ProbeReport {
+            listener: true,
+            running: true,
+            detail: "Сервер VPN доступен.".to_string(),
+            exit_code: None,
+            problem: None,
+        })
+    }
+
+    fn remember_probe(&self, fingerprint: &str) {
+        if let Ok(mut cache) = self.probe_cache.lock() {
+            *cache = Some((fingerprint.to_string(), Instant::now()));
+        }
+    }
+
+    fn forget_probe(&self) {
+        if let Ok(mut cache) = self.probe_cache.lock() {
+            *cache = None;
         }
     }
 
@@ -256,6 +314,18 @@ impl Tunnel {
                 "Сначала отключите VPN.",
             ));
         }
+        let fingerprint = Self::spec_fingerprint(spec);
+        // A server proved a moment ago does not need a second cold start of
+        // the core: that probe is what made every connect cost seconds.
+        if let Some(report) = self.trusted_probe(&fingerprint) {
+            logging::record(
+                "engine",
+                logging::Level::Info,
+                "probe-skipped",
+                "сервер уже проверен",
+            );
+            return Ok(report);
+        }
         verify_engine(&self.engine_dir)?;
         let prepared = spec::prepare(spec).map_err(config_failure)?;
         self.update(|report| {
@@ -265,6 +335,9 @@ impl Tunnel {
             report.problem = None;
         });
         let outcome = self.run_probe(&prepared, spec.probe_port);
+        if outcome.is_ok() {
+            self.remember_probe(&fingerprint);
+        }
         self.update(|report| {
             report.phase = Phase::Idle;
             report.detail = Phase::Idle.detail().to_string();
@@ -307,7 +380,7 @@ impl Tunnel {
                 listener = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(40));
+            std::thread::sleep(Duration::from_millis(20));
         }
         let running = child.running();
         let exit_code = if running { None } else { child.exit_code() };
@@ -381,8 +454,8 @@ impl Tunnel {
             report.endpoint = Some(prepared.endpoint.clone());
             report.kill_switch = spec.kill_switch;
             report.restarts = 0;
-            report.window_start = Some(Instant::now());
             report.failures = 0;
+            report.unhealthy = 0;
             report.prepared = Some(Arc::clone(&prepared));
         });
 
@@ -516,7 +589,7 @@ impl Tunnel {
             if self.core_finished() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(80));
+            std::thread::sleep(ADAPTER_POLL);
             evidence = self.inspect();
         }
         evidence
@@ -626,6 +699,9 @@ impl Tunnel {
 
     /// Rolls the machine back to a usable state after a failed start.
     fn abort_start(&self, problem: &Problem) {
+        // This server just failed to become a tunnel: the next attempt must
+        // measure it again instead of trusting the earlier probe.
+        self.forget_probe();
         self.release_core();
         let _ = netcheck::cleanup_adapter();
         self.reset_after_failure();
@@ -659,7 +735,9 @@ impl Tunnel {
             Ok(report) => (report.phase, report.kill_switch),
             Err(_) => return,
         };
-        if phase != Phase::Connected {
+        // A repair that failed once keeps the loop alive: a failed launch only
+        // moves the phase to `Repairing`, and the next tick tries again.
+        if !matches!(phase, Phase::Connected | Phase::Repairing) {
             return;
         }
         let evidence = self.inspect();
@@ -681,51 +759,42 @@ impl Tunnel {
                 report.routes_v6 = evidence.routes_v6;
                 report.ipv6_leak = evidence.ipv6_leak;
                 report.failures = 0;
+                report.unhealthy = 0;
             });
+            return;
+        }
+        // A running core whose adapter was not readable on one tick is not a
+        // broken tunnel. Windows rebuilds its adapter table after sleep and
+        // during Wi-Fi roaming, and one busy read used to restart the core and
+        // drop a working session. A dead core is repaired at once; an alive one
+        // needs several failed inspections in a row.
+        let misses = self
+            .report
+            .lock()
+            .map(|mut report| {
+                report.unhealthy = report.unhealthy.saturating_add(1);
+                report.unhealthy
+            })
+            .unwrap_or(0);
+        if alive && misses < 5 {
             return;
         }
         self.restart(evidence, kill_switch);
     }
 
     fn restart(&self, evidence: Evidence, _kill_switch: bool) {
-        let (failures, attempts, prepared) = match self.report.lock() {
+        let (failures, prepared) = match self.report.lock() {
             Ok(mut report) => {
                 report.failures = report.failures.saturating_add(1);
-                let since_window = report
-                    .window_start
-                    .map(|start| start.elapsed() > RESTART_WINDOW)
-                    .unwrap_or(true);
-                if since_window {
-                    report.window_start = Some(Instant::now());
-                    report.restarts = 0;
-                }
-                (
-                    report.failures,
-                    report.restarts,
-                    report.prepared.as_ref().map(Arc::clone),
-                )
+                (report.failures, report.prepared.as_ref().map(Arc::clone))
             }
             Err(_) => return,
         };
-        if failures > MAX_RESTARTS || attempts >= MAX_RESTARTS {
-            logging::record(
-                "engine",
-                logging::Level::Error,
-                "restart-budget-exhausted",
-                "",
-            );
-            // Called with `op` already held by the watchdog.
-            let _ = self.stop_owned();
-            let problem = Problem::new(Code::EngineExitedEarly);
-            self.update(|report| {
-                report.phase = Phase::Failed;
-                report.detail = "VPN остановился и не восстановился.".to_string();
-                report.last_error = Some(problem.message.clone());
-                report.problem = Some(problem);
-            });
-            return;
-        }
-        // Backoff grows with each attempt inside the window.
+        // A tunnel the user turned on repairs itself for as long as the client
+        // runs. It never stops on its own, and it never reports a failure that
+        // would make the customer connect again by hand.
+        // The wait between attempts grows with the failure count and stops at
+        // three seconds, so a long outage still recovers quickly.
         let backoff = Duration::from_millis(600 * u64::from(failures.min(5)));
         let ready = self
             .report
@@ -741,6 +810,21 @@ impl Tunnel {
             return;
         }
         let Some(prepared) = prepared else {
+            // There is no saved configuration to start the core with: it was
+            // dropped by a failed start or by a stop. Staying in `Repairing`
+            // here would loop forever without a tunnel, so release what is left
+            // and report an honest end state. The client asks for a fresh
+            // connection on its next status poll.
+            self.release_core();
+            let _ = netcheck::cleanup_adapter();
+            self.reset_after_failure();
+            self.update(|report| {
+                report.phase = Phase::Failed;
+                report.detail = Phase::Failed.detail().to_string();
+                report.last_error = None;
+                report.problem = None;
+                report.failures = 0;
+            });
             return;
         };
         self.update(|report| {
@@ -748,6 +832,7 @@ impl Tunnel {
             report.detail = Phase::Repairing.detail().to_string();
             report.last_attempt = Some(Instant::now());
             report.adapter = evidence.adapter.clone();
+            report.unhealthy = 0;
         });
         logging::record(
             "engine",
@@ -770,9 +855,11 @@ impl Tunnel {
             );
             self.release_core();
             let _ = netcheck::cleanup_adapter();
+            // Stay in the repair phase: the next watchdog tick tries again.
+            // The tunnel is never declared dead while the user has it on.
             self.update(|report| {
-                report.phase = Phase::Failed;
-                report.detail = "Восстановление VPN не удалось.".to_string();
+                report.phase = Phase::Repairing;
+                report.detail = Phase::Repairing.detail().to_string();
                 report.last_error = Some(problem.message.clone());
                 report.problem = Some(problem);
             });
@@ -973,13 +1060,13 @@ impl Evidence {
     }
 }
 
-fn wait_until(budget: Duration, mut condition: impl FnMut() -> bool) -> bool {
+    fn wait_until(budget: Duration, mut condition: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
         if condition() {
             return true;
         }
-        std::thread::sleep(Duration::from_millis(60));
+        std::thread::sleep(Duration::from_millis(30));
     }
     condition()
 }

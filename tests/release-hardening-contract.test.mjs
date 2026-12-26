@@ -43,18 +43,33 @@ test('the service keeps its configuration out of reach and cleans it on stop', (
   assert.match(read('service/src/tunnel/install.rs'), /remove_engine/);
 });
 
-test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and can reconnect', () => {
+test('no automatic reconnect or disconnect exists; the service owns repair', () => {
+  // No client watchdog, no reconnect scheduler, no network-change reconnect.
+  assert.doesNotMatch(native, /should_restart_after_health_probe/);
+  assert.doesNotMatch(native, /on_physical_network_change/);
+  assert.doesNotMatch(native, /auto_reconnect_if_due/);
+  assert.doesNotMatch(native, /ReconnectState/);
+  assert.doesNotMatch(main, /auto_reconnect_if_due/);
+  assert.doesNotMatch(main, /on_physical_network_change/);
+  assert.doesNotMatch(main, /from_secs\(2\)/);
+  // Status polling never stops the core; it drops a session only after the
+  // service has failed to repair a tunnel for the whole grace period.
   assert.match(native, /let mut revoke_session = false;/);
-  assert.match(native, /should_restart_after_health_probe\(/);
-  assert.match(native, /proof == TunnelProof::RoutingBypass/);
-  assert.match(native, /\*consecutive_failures >= 2/);
-  assert.match(native, /if restart \{/);
-  assert.match(native, /Command::TunnelStop/);
+  assert.match(native, /TUNNEL_REPAIR_GRACE/);
+  assert.match(native, /since\.elapsed\(\) >= TUNNEL_REPAIR_GRACE/);
   assert.match(native, /revoke_session = true;/);
   assert.match(native, /if revoke_session \{/);
-  assert.match(main, /vpn_status\(\s*watchdog\.clone\(\),\s*watchdog\.state/);
-  assert.match(main, /auto_reconnect_if_due\(watchdog\.clone\(\)\)/);
-  assert.match(main, /interval\(std::time::Duration::from_secs\(2\)\)/);
+  // The service repairs without a restart budget and tolerates transient
+  // adapter read misses.
+  assert.doesNotMatch(engine, /MAX_RESTARTS/);
+  assert.doesNotMatch(engine, /RESTART_WINDOW/);
+  assert.match(engine, /if alive && misses < 5 \{/);
+  assert.match(engine, /report\.phase = Phase::Repairing;/);
+  // The UI never disconnects or reconnects on its own.
+  assert.doesNotMatch(frontend, /autoReconnect/);
+  assert.doesNotMatch(frontend, /reconnectPending/);
+  const drop = frontend.split('function handleServerDrop(')[1].split('function startStatusPolling(')[0];
+  assert.doesNotMatch(drop, /vpn_stop|vpn_start|toggleVpn/);
 });
 
 test('catalogue latency is a median of several handshakes, never the minimum', () => {

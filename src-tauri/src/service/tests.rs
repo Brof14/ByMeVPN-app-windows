@@ -350,11 +350,14 @@ fn missing_explicit_payment_capability_disables_checkout() {
 }
 
 #[test]
-fn refresh_only_invalidates_session_for_rejected_credentials() {
+fn refresh_only_invalidates_session_for_explicit_unauthorized_credentials() {
     assert!(refresh_status_invalidates_session(StatusCode::UNAUTHORIZED));
-    assert!(refresh_status_invalidates_session(StatusCode::FORBIDDEN));
+    assert!(!refresh_status_invalidates_session(StatusCode::FORBIDDEN));
     assert!(!refresh_status_invalidates_session(
         StatusCode::INTERNAL_SERVER_ERROR
+    ));
+    assert!(!refresh_status_invalidates_session(
+        StatusCode::SERVICE_UNAVAILABLE
     ));
     assert!(!refresh_status_invalidates_session(
         StatusCode::TOO_MANY_REQUESTS

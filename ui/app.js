@@ -51,6 +51,7 @@ const state = {
   vpnSequence: 0,
   connectionError: null,
   authBusy: false,
+  authRestoreFailed: false,
   sessionEpoch: 0,
   vpnVerified: false,
   vpnPhase: "idle",

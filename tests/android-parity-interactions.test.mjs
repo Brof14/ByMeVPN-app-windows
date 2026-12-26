@@ -147,17 +147,14 @@ test('Windows autostart registry state is rolled back if settings persistence fa
   assert.equal(app.eval('state.settings.autoStart'), false);
 });
 
-test('a dropped server switches to another country automatically without a recovery state', async () => {
+test('a dropped server is recovered by the Windows service without a competing UI restart', async () => {
   const callbacks = [];
   const replies = [
     { connected: false, proof: 'tun_no_traffic' },
     { connected: true, verified: true, connected_seconds: 1 }
   ];
-  const app = harness(async (command, args) => {
+  const app = harness(async (command) => {
     if (command === 'vpn_status') return replies.length > 1 ? replies.shift() : replies[0];
-    if (command === 'vpn_start') {
-      return { connected: true, verified: true, connected_seconds: 0, node_code: args.nodeCode };
-    }
     return null;
   }, {
     setInterval: callback => { callbacks.push(callback); return callbacks.length; },
@@ -172,25 +169,25 @@ test('a dropped server switches to another country automatically without a recov
       { code: 'de-1', name: 'Германия', country: 'Германия', supported: true, ping: 40, ping_method: 'tcp_rtt' },
       { code: 'nl-1', name: 'Нидерланды', country: 'Нидерланды', supported: true, ping: 90, ping_method: 'tcp_rtt' }
     ];
-    state.measurementsAt = Date.now();
     state.autoSelectedServer = state.servers[0];
     startStatusPolling();
   `);
+
   await callbacks[0]();
-  // Падение сервера снимает нативную попытку вернуть тот же узел и сразу
-  // подключается к другой стране — промежуточного «восстанавливаем» нет.
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const started = app.calls.filter(call => call.command === 'vpn_start');
-  assert.equal(started.length, 1);
-  assert.equal(started[0].args.nodeCode, 'nl-1', 'the failed node must not be retried');
-  assert.ok(app.calls.some(call => call.command === 'vpn_stop'));
+  assert.equal(app.eval('state.vpnConnected'), false);
+  assert.equal(app.eval('state.reconnectPending'), true);
+  assert.equal(app.eval('state.vpnPhase'), 'reconnecting');
+  assert.equal(app.calls.filter(call => call.command === 'vpn_start').length, 0);
+  assert.equal(app.calls.filter(call => call.command === 'vpn_stop').length, 0);
+
+  // The next authoritative service status reports the repaired tunnel.
+  await callbacks[0]();
   assert.equal(app.eval('state.vpnConnected'), true);
+  assert.equal(app.eval('state.reconnectPending'), false);
   assert.equal(app.eval('state.vpnPhase'), 'connected');
   assert.equal(app.eval('state.connectionError'), null);
-  assert.equal(app.eval('state.recoverySkippedServer'), null);
-  // Аварийная защита может честно сообщать «Восстанавливаем защиту…»: это
-  // состояние ядра, а не выдуманное состояние VPN. Запрет касается только
-  // ложного восстановления соединения.
+  assert.equal(app.calls.filter(call => call.command === 'vpn_start').length, 0);
+  assert.equal(app.calls.filter(call => call.command === 'vpn_stop').length, 0);
   assert.doesNotMatch(source, /Восстанавливаем (соединение|подключение|VPN)/);
 });
 

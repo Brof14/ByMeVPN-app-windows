@@ -46,6 +46,7 @@ test('the service keeps its configuration out of reach and cleans it on stop', (
 test('VPN health checks fail closed only on a proven routing bypass', () => {
   assert.match(native, /should_restart_after_health_probe\(/);
   assert.match(native, /proof == TunnelProof::RoutingBypass/);
+  assert.match(native, /terminal_proof = Some\("routing_bypass"\.to_string\(\)\)/);
   assert.doesNotMatch(native, /\*consecutive_failures >= 2/);
   assert.match(native, /Command::TunnelStop/);
   assert.match(native, /revoke_session = true;/);
@@ -60,6 +61,7 @@ test('temporary service IPC errors do not become disconnects or duplicate starts
   assert.doesNotMatch(main, /let dropped = was_connected && !connected/);
   const dropHandler = frontend.slice(frontend.indexOf('function handleServerDrop'), frontend.indexOf('function startStatusPolling'));
   assert.doesNotMatch(dropHandler, /invoke\('vpn_stop'\)|toggleVpn\(/);
+  assert.match(dropHandler, /proof === 'routing_bypass'/);
   assert.match(read('ui/index.html'), /id="auth-session-recovery"/);
   assert.match(frontend, /function isDefinitiveSessionExpiry/);
 });

@@ -406,8 +406,7 @@ async fn snapshot(app: &AppHandle) -> Result<Value, String> {
         false,
         Some(generation),
     );
-    let (subscription_result, devices_result) =
-        tokio::join!(subscription_request, devices_request);
+    let (subscription_result, devices_result) = tokio::join!(subscription_request, devices_request);
     // An outage in the subscription panel must not look like invalid login.
     let sub = subscription_result.unwrap_or_else(|_| {
         json!({

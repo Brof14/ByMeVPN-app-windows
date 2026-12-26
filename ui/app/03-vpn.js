@@ -371,6 +371,21 @@ function handleServerDrop(proof) {
     return;
   }
 
+  if (proof === 'routing_bypass') {
+    state.reconnectPending = false;
+    if (state.pollInterval) {
+      clearInterval(state.pollInterval);
+      state.pollInterval = null;
+    }
+    state.vpnPhase = 'idle';
+    state.connectionError = uiText(
+      'Обнаружена маршрутизация вне VPN. VPN остановлен для защиты. Выберите другой сервер.',
+      'Traffic bypassed the VPN. It was stopped for protection. Choose another server.'
+    );
+    updateVpnUi();
+    return;
+  }
+
   if (state.settings.autoReconnect === true) {
     // The privileged service owns Xray repair and the bounded retry schedule.
     // The WebView must never race it by issuing another stop/start pair.

@@ -119,24 +119,14 @@ pub async fn vpn_cancel_connect(state: State<'_, AppState>) -> Result<(), String
 
 pub fn should_restart_after_health_probe(
     proof: TunnelProof,
-    path_ready: bool,
+    _path_ready: bool,
     consecutive_failures: &mut u8,
 ) -> bool {
-    if proof == TunnelProof::RoutingBypass {
-        return true;
-    }
-    if proof.traffic_confirmed() && path_ready {
-        *consecutive_failures = 0;
-    } else if matches!(
-        proof,
-        TunnelProof::ProxyUnreachable | TunnelProof::TunUnreachable
-    ) || (proof.traffic_confirmed() && !path_ready)
-    {
-        *consecutive_failures = consecutive_failures.saturating_add(1);
-    } else {
-        *consecutive_failures = 0;
-    }
-    *consecutive_failures >= 2
+    // A missed Internet probe is not evidence that the tunnel stopped. The
+    // privileged service independently checks its process, adapter and routes
+    // and owns ordinary repair. Only a proven routing bypass is fail-closed.
+    *consecutive_failures = 0;
+    proof == TunnelProof::RoutingBypass
 }
 
 #[derive(Default)]

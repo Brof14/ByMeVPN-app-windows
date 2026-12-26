@@ -464,7 +464,7 @@ pub(crate) async fn vpn_status(
         let lock = state.tunnel.lock().map_err(|e| e.to_string())?;
         lock.as_ref().and_then(|active| {
             let due = active.force_egress_probe
-                || active.last_egress_probe.elapsed() >= Duration::from_secs(60);
+                || active.last_egress_probe.elapsed() >= Duration::from_secs(20);
             due.then(|| {
                 (
                     active.started_at,
@@ -477,6 +477,7 @@ pub(crate) async fn vpn_status(
     };
 
     let mut revoke_session = false;
+    let mut service_stopped = false;
     let mut terminal_proof: Option<String> = None;
     if let Some((started_at, baseline_ip, port, password)) = probe {
         let result = verify_tunnel_path(baseline_ip, port, &password).await;
@@ -510,25 +511,48 @@ pub(crate) async fn vpn_status(
         };
 
         if should_stop {
-            // A confirmed bypass is the one case where the desktop client may
-            // stop the engine immediately. A failed/missing probe never does.
-            if crate::vpn_engine::request_blocking(
-                bymevpn_service::protocol::Command::TunnelStop,
-            )
-            .is_ok()
-            {
-                let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
-                if lock
-                    .as_ref()
-                    .is_some_and(|active| active.started_at == started_at)
+            // Do not race a user-requested stop, connect, or server switch.
+            // If another lifecycle operation owns the gate, mark this proof
+            // dirty and repeat it on the next status tick.
+            if let Ok(_lifecycle_guard) = state.connection_gate.try_lock() {
+                let still_same_tunnel = state
+                    .tunnel
+                    .lock()
+                    .map(|lock| {
+                        lock.as_ref()
+                            .is_some_and(|active| active.started_at == started_at)
+                    })
+                    .unwrap_or(false);
+                if still_same_tunnel
+                    && crate::vpn_engine::request_blocking(
+                        bymevpn_service::protocol::Command::TunnelStop,
+                    )
+                    .is_ok()
                 {
-                    lock.take();
-                    revoke_session = true;
+                    if let Ok(mut lock) = state.tunnel.lock() {
+                        if lock
+                            .as_ref()
+                            .is_some_and(|active| active.started_at == started_at)
+                        {
+                            lock.take();
+                            revoke_session = true;
+                            service_stopped = true;
+                        }
+                    }
+                    if service_stopped {
+                        service_running = false;
+                        terminal_proof = Some("routing_bypass".to_string());
+                        if let Ok(mut reconnect) = state.reconnect.lock() {
+                            reconnect.manually_stopped();
+                        }
+                    }
                 }
-                service_running = false;
-                terminal_proof = Some("routing_bypass".to_string());
-                if let Ok(mut reconnect) = state.reconnect.lock() {
-                    reconnect.manually_stopped();
+            } else if let Ok(mut lock) = state.tunnel.lock() {
+                if let Some(active) = lock
+                    .as_mut()
+                    .filter(|active| active.started_at == started_at)
+                {
+                    active.force_egress_probe = true;
                 }
             }
         }
@@ -574,10 +598,15 @@ pub(crate) async fn vpn_status(
         .unwrap_or(true);
     if revoke_session {
         if let Ok(_gate) = state.connection_gate.try_lock() {
-            recovery_failed =
+            // A fail-closed stop already completed under the lifecycle gate.
+            // For an externally exited process, still run scoped network cleanup.
+            recovery_failed = if service_stopped {
+                false
+            } else {
                 crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop)
                     .await
-                    .is_err();
+                    .is_err()
+            };
             if let Ok(mut required) = state.network_recovery_required.lock() {
                 *required = recovery_failed;
             }

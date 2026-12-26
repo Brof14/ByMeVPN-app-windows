@@ -35,7 +35,9 @@ session restoration, and the Windows release workflow.
 
 ## Changes in this patch
 
-- Status now treats service IPC failure as an error/unknown state. No tunnel
+- Status treats service IPC failure and in-flight `probing`/`stopping` phases as
+  unknown states. Neither observation can trigger a duplicate start or clear an
+  existing tunnel. No tunnel
   metadata is discarded, no server session is revoked, and the watchdog skips
   that tick.
 - The WebView only reflects reconnect state. It no longer issues its own

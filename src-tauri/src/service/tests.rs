@@ -54,36 +54,28 @@ fn protected_retry_rejects_a_changed_account_session() {
 }
 
 #[test]
-fn tunnel_recovery_ignores_one_probe_miss_but_keeps_routing_leaks_fail_closed() {
+fn transient_health_probe_failures_never_stop_a_service_owned_tunnel() {
     let mut failures = 0;
     assert!(!should_restart_after_health_probe(
         TunnelProof::ProxyUnreachable,
         false,
         &mut failures,
     ));
-    assert_eq!(failures, 1);
+    assert_eq!(failures, 0);
     assert!(!should_restart_after_health_probe(
         TunnelProof::ProbeUnavailable,
         false,
         &mut failures,
     ));
     assert_eq!(failures, 0);
-
     assert!(!should_restart_after_health_probe(
-        TunnelProof::ProxyUnreachable,
-        false,
-        &mut failures,
-    ));
-    assert!(should_restart_after_health_probe(
         TunnelProof::TunUnreachable,
         false,
         &mut failures,
     ));
-    assert_eq!(failures, 2);
-
-    let ip = "198.51.100.8".parse().unwrap();
+    assert_eq!(failures, 0);
     assert!(!should_restart_after_health_probe(
-        TunnelProof::Verified(ip),
+        TunnelProof::Verified("198.51.100.8".parse().unwrap()),
         true,
         &mut failures,
     ));

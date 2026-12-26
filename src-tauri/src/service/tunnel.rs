@@ -450,16 +450,16 @@ pub(crate) async fn vpn_status(
     let service_vpn = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status)
         .await?
         .ok_or_else(crate::vpn_engine::service_unavailable)?;
-    if tunnel_lifecycle_is_pending(service_vpn.connected, &service_vpn.state) {
+    if tunnel_lifecycle_is_pending(service_vpn.vpn.connected, &service_vpn.vpn.state) {
         return Err("Служба VPN выполняет операцию с туннелем.".into());
     }
-    let mut service_running = service_vpn.connected
+    let mut service_running = service_vpn.vpn.connected
         || matches!(
-            service_vpn.state.as_str(),
+            service_vpn.vpn.state.as_str(),
             "connected" | "repairing" | "starting" | "verifying"
         );
-    let path_ready = service_vpn.connected && service_vpn.routes_v4;
-    let ipv6_protected = service_vpn.ipv6_protected;
+    let path_ready = service_vpn.vpn.connected && service_vpn.vpn.routes_v4;
+    let ipv6_protected = service_vpn.vpn.ipv6_protected;
 
     // Public egress verification is diagnostic, not a liveness signal. Keep
     // the interval deliberately longer than the 2–5 s service/UI status loop.
@@ -576,7 +576,7 @@ pub(crate) async fn vpn_status(
                 active.egress_verified,
                 active.ipv6_protected,
                 active.cached_ping_ms,
-                if service_vpn.state == "repairing" {
+                if service_vpn.vpn.state == "repairing" {
                     "repairing".to_string()
                 } else {
                     active.last_tunnel_proof.status().to_string()
@@ -640,12 +640,12 @@ pub(crate) async fn vpn_status(
             connected: true,
             verified: false,
             ipv6_protected,
-            proof: if service_vpn.state == "repairing" {
+            proof: if service_vpn.vpn.state == "repairing" {
                 "repairing".into()
             } else {
                 "service_connected".into()
             },
-            connected_seconds: service_vpn.uptime_seconds,
+            connected_seconds: service_vpn.vpn.uptime_seconds,
             download_mbps: 0.0,
             upload_mbps: 0.0,
             ping_ms: 0,

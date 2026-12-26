@@ -54,6 +54,15 @@ fn protected_retry_rejects_a_changed_account_session() {
 }
 
 #[test]
+fn tunnel_probe_and_stop_phases_are_not_reported_as_disconnected() {
+    assert!(tunnel_lifecycle_is_pending(false, "probing"));
+    assert!(tunnel_lifecycle_is_pending(false, "stopping"));
+    assert!(!tunnel_lifecycle_is_pending(true, "probing"));
+    assert!(!tunnel_lifecycle_is_pending(false, "idle"));
+    assert!(!tunnel_lifecycle_is_pending(false, "failed"));
+}
+
+#[test]
 fn transient_health_probe_failures_never_stop_a_service_owned_tunnel() {
     let mut failures = 0;
     assert!(!should_restart_after_health_probe(

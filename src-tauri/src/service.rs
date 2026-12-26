@@ -59,7 +59,7 @@ pub struct ActiveTunnel {
     pub egress_verified: bool,
     /// Windows has no usable IPv6 path outside the tunnel, or the TUN owns it.
     pub ipv6_protected: bool,
-    /// Transient public probe failures are tolerated before restarting Xray.
+    /// Probe misses are diagnostic only; restart ownership stays in the service.
     pub failed_health_probes: u8,
     pub probe_port: u16,
     pub probe_password: String,

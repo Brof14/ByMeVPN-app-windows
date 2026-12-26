@@ -437,7 +437,10 @@ enum RefreshError {
 }
 
 fn refresh_status_invalidates_session(status: StatusCode) -> bool {
-    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+    // ByMeVPN's refresh endpoint uses 401 for an expired/revoked credential
+    // and 503 for temporary backend/DB failures. A 403 is not proof that the
+    // refresh token is invalid, so never erase the locally saved session.
+    status == StatusCode::UNAUTHORIZED
 }
 
 async fn refresh(client: &Client) -> Result<(), RefreshError> {

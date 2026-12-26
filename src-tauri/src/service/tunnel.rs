@@ -453,7 +453,7 @@ pub(crate) async fn vpn_status(
     let mut service_running = service_vpn.connected
         || matches!(
             service_vpn.state.as_str(),
-            "repairing" | "starting" | "verifying"
+            "connected" | "repairing" | "starting" | "verifying"
         );
     let path_ready = service_vpn.connected && service_vpn.routes_v4;
     let ipv6_protected = service_vpn.ipv6_protected;
@@ -477,6 +477,7 @@ pub(crate) async fn vpn_status(
     };
 
     let mut revoke_session = false;
+    let mut terminal_proof: Option<String> = None;
     if let Some((started_at, baseline_ip, port, password)) = probe {
         let result = verify_tunnel_path(baseline_ip, port, &password).await;
         let should_stop = {
@@ -525,6 +526,7 @@ pub(crate) async fn vpn_status(
                     revoke_session = true;
                 }
                 service_running = false;
+                terminal_proof = Some("routing_bypass".to_string());
                 if let Ok(mut reconnect) = state.reconnect.lock() {
                     reconnect.manually_stopped();
                 }
@@ -628,7 +630,7 @@ pub(crate) async fn vpn_status(
         proof: if recovery_failed {
             "network_recovery_required".into()
         } else {
-            "disconnected".into()
+            terminal_proof.unwrap_or_else(|| "disconnected".into())
         },
         connected_seconds: 0,
         download_mbps: 0.0,

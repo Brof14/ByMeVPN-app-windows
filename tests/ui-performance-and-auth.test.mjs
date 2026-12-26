@@ -68,6 +68,9 @@ test('sign-in errors render beside the email field and temporary session failure
   assert.ok(html.includes('id="btn-session-recovery-disconnect"'));
   assert.ok(js.includes("if (!state.user && state.vpnConnected)"));
   assert.ok(js.includes("The VPN remains active independently of account verification."));
+  const views = read('ui/app/04-views.js');
+  assert.ok(views.includes("['tun_no_traffic', 'server_unreachable'].includes(proof)"));
+  assert.ok(views.includes('The VPN is connected, but the server is not responding.'));
 });
  
 test('Windows email sign-in and registration use passwordless OTP only', () => {

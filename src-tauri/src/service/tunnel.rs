@@ -524,8 +524,10 @@ pub(crate) async fn vpn_status(
                     })
                     .unwrap_or(false);
                 if still_same_tunnel
-                    && crate::vpn_engine::request_blocking(bymevpn_service::protocol::Command::TunnelStop)
-                        .is_ok()
+                    && crate::vpn_engine::request_blocking(
+                        bymevpn_service::protocol::Command::TunnelStop,
+                    )
+                    .is_ok()
                 {
                     if let Ok(mut lock) = state.tunnel.lock() {
                         if lock

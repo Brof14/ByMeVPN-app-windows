@@ -80,7 +80,7 @@ pub fn network_recover_blocking() -> Result<(), String> {
     if status.vpn.connected
         || matches!(
             status.vpn.state.as_str(),
-            "repairing" | "starting" | "verifying"
+            "connected" | "repairing" | "starting" | "verifying"
         )
     {
         return Ok(());

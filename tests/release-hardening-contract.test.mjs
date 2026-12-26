@@ -58,7 +58,7 @@ test('VPN health checks fail closed only on a proven routing bypass', () => {
 test('temporary service IPC errors do not become disconnects or duplicate starts', () => {
   assert.match(native, /request\(bymevpn_service::protocol::Command::Status\)\s*\.await\?\s*\.ok_or_else/);
   assert.match(native, /pub fn tunnel_lifecycle_is_pending\(connected: bool, state: &str\)/);
-  assert.match(native, /if tunnel_lifecycle_is_pending\(service_vpn\.connected, &service_vpn\.state\)/);
+  assert.match(native, /if tunnel_lifecycle_is_pending\(service_vpn\.vpn\.connected, &service_vpn\.vpn\.state\)/);
   assert.match(main, /let Ok\(metrics\) = status else \{\s*continue;/);
   assert.doesNotMatch(main, /let dropped = was_connected && !connected/);
   const dropHandler = frontend.slice(frontend.indexOf('function handleServerDrop'), frontend.indexOf('function startStatusPolling'));

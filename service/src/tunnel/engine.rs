@@ -1060,7 +1060,7 @@ impl Evidence {
     }
 }
 
-    fn wait_until(budget: Duration, mut condition: impl FnMut() -> bool) -> bool {
+fn wait_until(budget: Duration, mut condition: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + budget;
     while Instant::now() < deadline {
         if condition() {

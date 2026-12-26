@@ -381,15 +381,7 @@ async fn snapshot(app: &AppHandle, include_devices: bool) -> Result<Value, Strin
     // The profile, subscription and devices are independent reads. Running
     // them together keeps startup at one network round trip instead of three
     // sequential ones.
-    let me_fut = request_in_session(
-        app,
-        Method::GET,
-        "/me",
-        None,
-        true,
-        false,
-        Some(generation),
-    );
+    let me_fut = request_in_session(app, Method::GET, "/me", None, true, false, Some(generation));
     let sub_fut = request_in_session(
         app,
         Method::GET,

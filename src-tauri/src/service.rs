@@ -267,7 +267,10 @@ fn clear_pending_payment() {
 // local data while the background request verifies the session, so a slow or
 // briefly unavailable sign-in server never flashes the login screen.
 fn profile_cache_path(app: &AppHandle) -> Option<PathBuf> {
-    app.path().app_data_dir().ok().map(|dir| dir.join("session-profile.json"))
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join("session-profile.json"))
 }
 
 fn save_profile_cache(app: &AppHandle, auth: &AuthResult) {

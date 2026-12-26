@@ -43,18 +43,25 @@ test('the service keeps its configuration out of reach and cleans it on stop', (
   assert.match(read('service/src/tunnel/install.rs'), /remove_engine/);
 });
 
-test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and can reconnect', () => {
-  assert.match(native, /let mut revoke_session = false;/);
+test('VPN health checks fail closed only on a proven routing bypass', () => {
   assert.match(native, /should_restart_after_health_probe\(/);
   assert.match(native, /proof == TunnelProof::RoutingBypass/);
-  assert.match(native, /\*consecutive_failures >= 2/);
-  assert.match(native, /if restart \{/);
+  assert.doesNotMatch(native, /\*consecutive_failures >= 2/);
   assert.match(native, /Command::TunnelStop/);
   assert.match(native, /revoke_session = true;/);
-  assert.match(native, /if revoke_session \{/);
   assert.match(main, /vpn_status\(\s*watchdog\.clone\(\),\s*watchdog\.state/);
   assert.match(main, /auto_reconnect_if_due\(watchdog\.clone\(\)\)/);
   assert.match(main, /interval\(std::time::Duration::from_secs\(2\)\)/);
+});
+
+test('temporary service IPC errors do not become disconnects or duplicate starts', () => {
+  assert.match(native, /request\(bymevpn_service::protocol::Command::Status\)\s*\.await\?\s*\.ok_or_else/);
+  assert.match(main, /let Ok\(metrics\) = status else \{\s*continue;/);
+  assert.doesNotMatch(main, /let dropped = was_connected && !connected/);
+  const dropHandler = frontend.slice(frontend.indexOf('function handleServerDrop'), frontend.indexOf('function startStatusPolling'));
+  assert.doesNotMatch(dropHandler, /invoke\('vpn_stop'\)|toggleVpn\(/);
+  assert.match(read('ui/index.html'), /id="auth-session-recovery"/);
+  assert.match(frontend, /function isDefinitiveSessionExpiry/);
 });
 
 test('catalogue latency is a median of several handshakes, never the minimum', () => {

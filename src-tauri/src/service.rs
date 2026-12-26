@@ -129,6 +129,13 @@ pub fn should_restart_after_health_probe(
     proof == TunnelProof::RoutingBypass
 }
 
+/// True when a service status read observed a tunnel operation in flight.
+/// These states are neither "connected" nor "disconnected": callers must not
+/// launch another session or clear the current one from this observation.
+pub fn tunnel_lifecycle_is_pending(connected: bool, state: &str) -> bool {
+    !connected && matches!(state, "probing" | "stopping")
+}
+
 #[derive(Default)]
 pub struct AppState {
     pub tunnel: Mutex<Option<ActiveTunnel>>,

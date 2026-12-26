@@ -3952,3 +3952,25 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   from { opacity: 0; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
+/* Saved-session recovery is separate from the sign-in form: a temporary API
+   outage must not look like an account logout. */
+.session-recovery-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 16px;
+}
+.session-recovery-card .auth-title {
+  margin: 0;
+  text-align: left;
+}
+.auth-session-message {
+  margin: 0;
+  color: var(--text-secondary, #aeb9ca);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.session-recovery-card .auth-submit-btn {
+  width: 100%;
+}

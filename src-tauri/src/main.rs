@@ -105,7 +105,6 @@ fn main() {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
                 interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 let mut physical_link = crate::net_watch::current_interface_index();
-                let mut was_connected = false;
                 loop {
                     interval.tick().await;
                     // Wi-Fi → Ethernet, a new Wi-Fi network or a lost link are
@@ -123,25 +122,18 @@ fn main() {
                         watchdog.state::<service::AppState>(),
                     )
                     .await;
-                    let connected = status
-                        .as_ref()
-                        .map(|metrics| metrics.connected)
-                        .unwrap_or(false);
-                    let dropped = was_connected && !connected;
-                    was_connected = connected;
-                    if connected {
+                    // A broken pipe is not a disconnect. Keep the prior
+                    // service-owned tunnel untouched until an authoritative
+                    // status response is available.
+                    let Ok(metrics) = status else {
+                        continue;
+                    };
+                    if metrics.connected {
                         continue;
                     }
-                    if let Ok(metrics) = &status {
-                        if metrics.proof == "network_recovery_required" {
-                            // Repair already failed; the UI keeps that visible and
-                            // retrying every 2 s would only thrash the network stack.
-                            continue;
-                        }
-                    }
-                    if dropped {
-                        // A tunnel that was up and is now down already had its
-                        // routes and DNS restored by the service.
+                    if metrics.proof == "network_recovery_required" {
+                        // Repair already failed; do not loop destructive cleanup.
+                        continue;
                     }
                     // Retrying while offline only burns attempts on a network
                     // that does not exist yet; the restored link resets the
@@ -225,22 +217,7 @@ fn main() {
                     }
                 }
             }
-            if matches!(event, RunEvent::ExitRequested { .. }) {
-                // The service stops the core, restores routes and DNS and only
-                // then releases the kill switch, so a normal exit never leaves
-                // the machine without internet. The second call covers the case
-                // where protection was armed without a tunnel.
-                crate::vpn_engine::stop_blocking();
-                crate::protection::disarm_blocking();
-                if let Some(state) = app_handle.try_state::<service::AppState>() {
-                    if let Ok(mut lock) = state.tunnel.lock() {
-                        lock.take();
-                    }
-                    if let Ok(mut required) = state.network_recovery_required.lock() {
-                        *required = false;
-                    }
-                }
-            }
+
         });
 }
 

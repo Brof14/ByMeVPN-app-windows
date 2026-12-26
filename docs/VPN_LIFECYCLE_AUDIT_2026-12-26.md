@@ -24,7 +24,12 @@ session restoration, and the Windows release workflow.
    unconditionally stopped the service-owned tunnel. This allowed GUI lifetime
    and a transient app restart to interrupt a connection that belonged to the
    Windows service.
-5. The account restore screen fell back to the normal sign-in form after a
+5. The desktop client treated both HTTP 401 and HTTP 403 from the refresh
+   endpoint as an invalid refresh credential and erased the saved token pair.
+   ByMeVPN's refresh endpoint uses HTTP 401 for expired/revoked credentials and
+   HTTP 503 for temporary backend/DB failures; a 403 is not sufficient proof
+   that local credentials should be deleted.
+6. The account restore screen fell back to the normal sign-in form after a
    temporary API failure even though the saved credentials had not been
    cleared. This looked like an account logout to the user.
 
@@ -43,6 +48,9 @@ session restoration, and the Windows release workflow.
   routes. A live or repairing tunnel is left untouched.
 - Closing the GUI no longer stops or disarms the Windows service tunnel. A
   service-owned connection can be reflected in the UI after the GUI restarts.
+- Only HTTP 401 invalidates the stored refresh session. HTTP 403, 429, 5xx and
+  transport failures preserve credentials and are surfaced as recoverable API
+  errors.
 - Account restoration failures now use a dedicated saved-session recovery
   screen. The user can retry account verification and can still disconnect an
   active VPN without waiting for the account API.

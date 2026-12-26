@@ -56,10 +56,16 @@ test('overlapping account refreshes share one native request', () => {
   assert.match(js, /if \(entry\.notify\) showToast\('Данные аккаунта обновлены'\)/);
 });
 
-test('sign-in errors render beside the email field and the retry panel can appear', () => {
+test('sign-in errors render beside the email field and temporary session failures keep saved credentials', () => {
+  const html = read('ui/index.html');
   assert.ok(js.includes("function setFieldError(errorId, message, inputId = '')"));
   assert.ok(js.includes("function validEmailFormat(email)"));
-  assert.ok(js.includes("recovery?.classList.toggle('hidden', !restoreFailed)"));
+  assert.ok(js.includes("function isDefinitiveSessionExpiry(error)"));
+  assert.ok(js.includes("document.getElementById('auth-session-recovery')?.classList.remove('hidden')"));
+  assert.ok(js.includes('Сохранённые данные входа не удалены.'));
+  assert.ok(html.includes('id="auth-session-recovery"'));
+  assert.ok(html.includes('id="btn-retry-session"'));
+  assert.ok(html.includes('id="btn-session-recovery-disconnect"'));
 });
  
 test('Windows email sign-in and registration use passwordless OTP only', () => {

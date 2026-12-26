@@ -44,10 +44,34 @@ function sessionRestoreErrorMessage(error) {
 }
 
 function updateSessionRecoveryVpnControl() {
+  const panel = document.getElementById('auth-session-recovery');
   const button = document.getElementById('btn-session-recovery-disconnect');
-  if (!button) return;
+  if (!panel || !button) return;
+
   button.classList.toggle('hidden', !state.vpnConnected);
   button.textContent = uiText('Отключить VPN', 'Disconnect VPN');
+
+  if (state.authRestoreFailed) {
+    panel.classList.remove('hidden');
+    return;
+  }
+
+  // An expired login must not hide the only manual disconnect action while
+  // a tunnel left running by the Windows service is still active.
+  if (!state.user && state.vpnConnected) {
+    panel.classList.remove('hidden');
+    const title = document.getElementById('auth-session-recovery-title');
+    const message = document.getElementById('auth-session-message');
+    if (title) title.textContent = uiText('VPN всё ещё подключён', 'VPN is still connected');
+    if (message) message.textContent = uiText(
+      'VPN работает независимо от проверки аккаунта. Его можно отключить здесь или войти в аккаунт ниже.',
+      'The VPN remains active independently of account verification. Disconnect it here or sign in below.'
+    );
+    document.getElementById('btn-retry-session')?.classList.add('hidden');
+    return;
+  }
+
+  panel.classList.add('hidden');
 }
 
 async function loadInitialData() {
@@ -95,6 +119,7 @@ async function loadInitialData() {
     }
   }
   if (epoch !== state.sessionEpoch) return;
+  state.authRestoreFailed = restoreFailed;
   if (session?.user) {
     state.user = session.user;
     setSubscription(session.subscription);

@@ -450,6 +450,9 @@ pub(crate) async fn vpn_status(
     let service_vpn = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status)
         .await?
         .ok_or_else(crate::vpn_engine::service_unavailable)?;
+    if tunnel_lifecycle_is_pending(service_vpn.connected, &service_vpn.state) {
+        return Err("Служба VPN выполняет операцию с туннелем.".into());
+    }
     let mut service_running = service_vpn.connected
         || matches!(
             service_vpn.state.as_str(),

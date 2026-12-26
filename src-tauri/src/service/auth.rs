@@ -386,7 +386,9 @@ async fn snapshot(app: &AppHandle) -> Result<Value, String> {
         request_in_session(app, Method::GET, "/me", None, true, false, Some(generation)).await?;
     // An outage in the subscription panel must not look like invalid login.
     // Unknown is different from "none" and must not trigger a purchase prompt.
-    let sub = request_in_session(
+    // These reads do not depend on one another once /me verifies the account.
+    // Run them together so a slow devices endpoint cannot double startup time.
+    let subscription_request = request_in_session(
         app,
         Method::GET,
         "/subscription/status",
@@ -394,17 +396,8 @@ async fn snapshot(app: &AppHandle) -> Result<Value, String> {
         true,
         false,
         Some(generation),
-    )
-    .await
-    .unwrap_or_else(|_| {
-        json!({
-            "status": "unknown",
-            "plan_name": "Не удалось проверить подписку",
-            "trial_available": false
-        })
-    });
-    // Device-management downtime must never break login or session recovery.
-    let devices = request_in_session(
+    );
+    let devices_request = request_in_session(
         app,
         Method::GET,
         "/devices",
@@ -412,9 +405,18 @@ async fn snapshot(app: &AppHandle) -> Result<Value, String> {
         true,
         false,
         Some(generation),
-    )
-    .await
-    .ok();
+    );
+    let (subscription_result, devices_result) = tokio::join!(subscription_request, devices_request);
+    // An outage in the subscription panel must not look like invalid login.
+    let sub = subscription_result.unwrap_or_else(|_| {
+        json!({
+            "status": "unknown",
+            "plan_name": "Не удалось проверить подписку",
+            "trial_available": false
+        })
+    });
+    // Device-management downtime must never break login or session recovery.
+    let devices = devices_result.ok();
     require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))?;
     let user = me.get("user").unwrap_or(&me).clone();
     let subscription = normalized_subscription_value(sub.get("subscription").unwrap_or(&sub));

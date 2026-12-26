@@ -30,5 +30,7 @@ fn watchdog_does_not_restart_on_transient_single_miss() {
         false,
         &mut failures
     ));
-    assert_eq!(failures, 1);
+    // Transient public probe misses are tracked as unknown/no-op state; the
+    // service-owned process and route watchdog is the only restart authority.
+    assert_eq!(failures, 0);
 }

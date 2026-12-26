@@ -13,25 +13,65 @@ function isTransientSessionRestoreError(error) {
   return /HTTP (?:429|5\d\d)|timeout|истекло время ожидания|не удалось установить защищённое TLS-соединение|ошибка сетевого обмена|не удалось связаться с ByMeVPN API/i.test(message);
 }
 
+function isDefinitiveSessionExpiry(error) {
+  const message = String(typeof error === 'string' ? error : error?.message || '');
+  return /сеанс истёк|session expired|refresh token (?:is )?(?:invalid|revoked)/i.test(message);
+}
+
 function sessionRestoreErrorMessage(error) {
   const message = String(typeof error === 'string' ? error : error?.message || '');
   const status = message.match(/HTTP (\d{3})/i)?.[1];
+  const savedSession = uiText(
+    'Сохранённые данные входа не удалены.',
+    'Your saved sign-in data has not been removed.'
+  );
   if (/timeout|истекло время ожидания|TLS|ошибка сетевого обмена|не удалось связаться с ByMeVPN API/i.test(message)) {
-    return uiText(
-      'Не удалось связаться с сервером авторизации. Проверьте интернет и повторите проверку аккаунта.',
-      'Could not reach the sign-in server. Check your internet connection and retry account verification.'
-    );
+    return `${savedSession} ${uiText(
+      'Сервер авторизации временно недоступен. Проверьте интернет и повторите проверку.',
+      'The sign-in server is temporarily unavailable. Check your connection and retry.'
+    )}`;
   }
   if (status && (status === '429' || Number(status) >= 500)) {
-    return uiText(
-      `Сервер авторизации временно не ответил (HTTP ${status}). Повторите проверку аккаунта.`,
-      `The sign-in server did not respond (HTTP ${status}). Retry account verification.`
-    );
+    return `${savedSession} ${uiText(
+      `Сервер авторизации временно не ответил (HTTP ${status}). Повторите проверку.`,
+      `The sign-in server did not respond (HTTP ${status}). Retry the check.`
+    )}`;
   }
-  return uiText(
+  return `${savedSession} ${uiText(
     'Не удалось проверить сохранённый сеанс. Повторите проверку аккаунта.',
     'Could not verify the saved session. Retry account verification.'
-  );
+  )}`;
+}
+
+function updateSessionRecoveryVpnControl() {
+  const panel = document.getElementById('auth-session-recovery');
+  const button = document.getElementById('btn-session-recovery-disconnect');
+  if (!panel || !button) return;
+
+  button.classList.toggle('hidden', !state.vpnConnected);
+  button.textContent = uiText('Отключить VPN', 'Disconnect VPN');
+
+  if (state.authRestoreFailed) {
+    panel.classList.remove('hidden');
+    return;
+  }
+
+  // An expired login must not hide the only manual disconnect action while
+  // a tunnel left running by the Windows service is still active.
+  if (!state.user && state.vpnConnected) {
+    panel.classList.remove('hidden');
+    const title = document.getElementById('auth-session-recovery-title');
+    const message = document.getElementById('auth-session-message');
+    if (title) title.textContent = uiText('VPN всё ещё подключён', 'VPN is still connected');
+    if (message) message.textContent = uiText(
+      'VPN работает независимо от проверки аккаунта. Его можно отключить здесь или войти в аккаунт ниже.',
+      'The VPN remains active independently of account verification. Disconnect it here or sign in below.'
+    );
+    document.getElementById('btn-retry-session')?.classList.add('hidden');
+    return;
+  }
+
+  panel.classList.add('hidden');
 }
 
 async function loadInitialData() {
@@ -63,7 +103,7 @@ async function loadInitialData() {
   try {
     session = await invoke('restore_session');
   } catch (error) {
-    restoreFailed = true;
+    restoreFailed = !isDefinitiveSessionExpiry(error);
     restoreError = error;
     if (isTransientSessionRestoreError(error)) {
       await new Promise(resolve => setTimeout(resolve, 450));
@@ -74,27 +114,35 @@ async function loadInitialData() {
         restoreError = null;
       } catch (retryError) {
         restoreError = retryError;
+        restoreFailed = !isDefinitiveSessionExpiry(retryError);
       }
     }
   }
   if (epoch !== state.sessionEpoch) return;
+  state.authRestoreFailed = restoreFailed;
   if (session?.user) {
     state.user = session.user;
     setSubscription(session.subscription);
     showAppShell();
   } else {
     showAuthScreen('login');
-    // The retry control lives inside a recovery panel; toggling only the
-    // button left it invisible whenever a saved session could not be checked.
-    const recovery = document.getElementById('auth-session-recovery');
-    recovery?.classList.toggle('hidden', !restoreFailed);
-    document.getElementById('btn-retry-session')?.classList.remove('hidden');
-    const recoveryMessage = document.getElementById('auth-session-message');
-    if (recoveryMessage) recoveryMessage.textContent = restoreFailed
-      ? sessionRestoreErrorMessage(restoreError) : '';
-    if (restoreFailed) showToast(sessionRestoreErrorMessage(restoreError), true);
+    if (restoreFailed) {
+      document.getElementById('auth-box-login')?.classList.add('hidden');
+      document.getElementById('auth-box-register')?.classList.add('hidden');
+      document.getElementById('auth-session-recovery')?.classList.remove('hidden');
+      const title = document.getElementById('auth-session-recovery-title');
+      if (title) title.textContent = uiText(
+        'Проверяем сохранённый аккаунт',
+        'Checking your saved account'
+      );
+      document.getElementById('btn-retry-session')?.classList.remove('hidden');
+      const recoveryMessage = document.getElementById('auth-session-message');
+      if (recoveryMessage) recoveryMessage.textContent = sessionRestoreErrorMessage(restoreError);
+      showToast(sessionRestoreErrorMessage(restoreError), true);
+    }
   }
   await checkVpnStatus();
+  updateSessionRecoveryVpnControl();
   if (state.user && state.settings.autoConnect && !state.vpnConnected) {
     await loadAvailableServers();
     if (state.servers.some(s => s.supported !== false) &&
@@ -419,7 +467,8 @@ function showAuthScreen(box = 'login') {
   document.getElementById('view-app-shell')?.classList.add('hidden');
   // Do not carry a previous session-recovery warning into a fresh sign-in.
   document.getElementById('auth-session-recovery')?.classList.add('hidden');
-  document.getElementById('btn-retry-session')?.classList.remove('hidden');
+  document.getElementById('btn-retry-session')?.classList.add('hidden');
+  document.getElementById('btn-session-recovery-disconnect')?.classList.add('hidden');
   const recoveryMessage = document.getElementById('auth-session-message');
   if (recoveryMessage) recoveryMessage.textContent = '';
   
@@ -674,6 +723,30 @@ function setupEventListeners() {
   document.getElementById('btn-retry-session')?.addEventListener('click', async () => {
     document.getElementById('btn-retry-session')?.classList.add('hidden');
     await loadInitialData();
+  });
+  document.getElementById('btn-session-recovery-disconnect')?.addEventListener('click', async () => {
+    const button = document.getElementById('btn-session-recovery-disconnect');
+    if (!button || button.disabled) return;
+    button.disabled = true;
+    try {
+      await invoke('vpn_stop');
+      state.vpnConnected = false;
+      state.vpnVerified = false;
+      state.reconnectPending = false;
+      state.vpnPhase = 'idle';
+      state.connectionError = null;
+      for (const key of ['pollInterval', 'timerInterval']) {
+        if (state[key]) clearInterval(state[key]);
+        state[key] = null;
+      }
+      showToast(uiText('VPN отключён', 'VPN disconnected'));
+      updateSessionRecoveryVpnControl();
+    } catch (error) {
+      showToast(typeof error === 'string' ? error : error?.message ||
+        uiText('Не удалось отключить VPN.', 'Could not disconnect the VPN.'), true);
+    } finally {
+      button.disabled = false;
+    }
   });
 
   // Google sign in buttons

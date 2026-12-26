@@ -59,7 +59,7 @@ pub struct ActiveTunnel {
     pub egress_verified: bool,
     /// Windows has no usable IPv6 path outside the tunnel, or the TUN owns it.
     pub ipv6_protected: bool,
-    /// Transient public probe failures are tolerated before restarting Xray.
+    /// Probe misses are diagnostic only; restart ownership stays in the service.
     pub failed_health_probes: u8,
     pub probe_port: u16,
     pub probe_password: String,
@@ -119,24 +119,21 @@ pub async fn vpn_cancel_connect(state: State<'_, AppState>) -> Result<(), String
 
 pub fn should_restart_after_health_probe(
     proof: TunnelProof,
-    path_ready: bool,
+    _path_ready: bool,
     consecutive_failures: &mut u8,
 ) -> bool {
-    if proof == TunnelProof::RoutingBypass {
-        return true;
-    }
-    if proof.traffic_confirmed() && path_ready {
-        *consecutive_failures = 0;
-    } else if matches!(
-        proof,
-        TunnelProof::ProxyUnreachable | TunnelProof::TunUnreachable
-    ) || (proof.traffic_confirmed() && !path_ready)
-    {
-        *consecutive_failures = consecutive_failures.saturating_add(1);
-    } else {
-        *consecutive_failures = 0;
-    }
-    *consecutive_failures >= 2
+    // A missed Internet probe is not evidence that the tunnel stopped. The
+    // privileged service independently checks its process, adapter and routes
+    // and owns ordinary repair. Only a proven routing bypass is fail-closed.
+    *consecutive_failures = 0;
+    proof == TunnelProof::RoutingBypass
+}
+
+/// True when a service status read observed a tunnel operation in flight.
+/// These states are neither "connected" nor "disconnected": callers must not
+/// launch another session or clear the current one from this observation.
+pub fn tunnel_lifecycle_is_pending(connected: bool, state: &str) -> bool {
+    !connected && matches!(state, "probing" | "stopping")
 }
 
 #[derive(Default)]
@@ -447,7 +444,10 @@ enum RefreshError {
 }
 
 fn refresh_status_invalidates_session(status: StatusCode) -> bool {
-    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+    // ByMeVPN's refresh endpoint uses 401 for an expired/revoked credential
+    // and 503 for temporary backend/DB failures. A 403 is not proof that the
+    // refresh token is invalid, so never erase the locally saved session.
+    status == StatusCode::UNAUTHORIZED
 }
 
 async fn refresh(client: &Client) -> Result<(), RefreshError> {

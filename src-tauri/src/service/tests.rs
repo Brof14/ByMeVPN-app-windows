@@ -54,36 +54,37 @@ fn protected_retry_rejects_a_changed_account_session() {
 }
 
 #[test]
-fn tunnel_recovery_ignores_one_probe_miss_but_keeps_routing_leaks_fail_closed() {
+fn tunnel_probe_and_stop_phases_are_not_reported_as_disconnected() {
+    assert!(tunnel_lifecycle_is_pending(false, "probing"));
+    assert!(tunnel_lifecycle_is_pending(false, "stopping"));
+    assert!(!tunnel_lifecycle_is_pending(true, "probing"));
+    assert!(!tunnel_lifecycle_is_pending(false, "idle"));
+    assert!(!tunnel_lifecycle_is_pending(false, "failed"));
+}
+
+#[test]
+fn transient_health_probe_failures_never_stop_a_service_owned_tunnel() {
     let mut failures = 0;
     assert!(!should_restart_after_health_probe(
         TunnelProof::ProxyUnreachable,
         false,
         &mut failures,
     ));
-    assert_eq!(failures, 1);
+    assert_eq!(failures, 0);
     assert!(!should_restart_after_health_probe(
         TunnelProof::ProbeUnavailable,
         false,
         &mut failures,
     ));
     assert_eq!(failures, 0);
-
     assert!(!should_restart_after_health_probe(
-        TunnelProof::ProxyUnreachable,
-        false,
-        &mut failures,
-    ));
-    assert!(should_restart_after_health_probe(
         TunnelProof::TunUnreachable,
         false,
         &mut failures,
     ));
-    assert_eq!(failures, 2);
-
-    let ip = "198.51.100.8".parse().unwrap();
+    assert_eq!(failures, 0);
     assert!(!should_restart_after_health_probe(
-        TunnelProof::Verified(ip),
+        TunnelProof::Verified("198.51.100.8".parse().unwrap()),
         true,
         &mut failures,
     ));
@@ -358,11 +359,14 @@ fn missing_explicit_payment_capability_disables_checkout() {
 }
 
 #[test]
-fn refresh_only_invalidates_session_for_rejected_credentials() {
+fn refresh_only_invalidates_session_for_explicit_unauthorized_credentials() {
     assert!(refresh_status_invalidates_session(StatusCode::UNAUTHORIZED));
-    assert!(refresh_status_invalidates_session(StatusCode::FORBIDDEN));
+    assert!(!refresh_status_invalidates_session(StatusCode::FORBIDDEN));
     assert!(!refresh_status_invalidates_session(
         StatusCode::INTERNAL_SERVER_ERROR
+    ));
+    assert!(!refresh_status_invalidates_session(
+        StatusCode::SERVICE_UNAVAILABLE
     ));
     assert!(!refresh_status_invalidates_session(
         StatusCode::TOO_MANY_REQUESTS

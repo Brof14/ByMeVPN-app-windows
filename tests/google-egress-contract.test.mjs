@@ -49,10 +49,11 @@ test('VPN UI only claims protection when native egress verification passed', () 
   assert.match(ui, /state\.vpnVerified = status\.verified === true/);
   assert.match(ui, /status\?\.connected === true && status\?\.verified === true/);
   assert.match(ui, /uiText\('VPN подключён', 'VPN connected'\)/);
-  // Клиент никогда не видит внутренних проверок: заголовок и галочка просто
-  // называют состояние подключения. Единственное исключение — туннель, через
-  // который вообще не проходит трафик: там нужна подсказка сменить страну.
-  assert.match(ui, /'hidden', !isConn \|\| proof !== 'tun_no_traffic'/);
+  // Show a customer-facing warning when the TUN carries no traffic or the
+  // selected VPN server cannot answer; an unavailable IP-check provider alone
+  // is not a disconnect and does not create this warning.
+  assert.match(ui, /'hidden', !isConn \|\| !\['tun_no_traffic', 'server_unreachable'\]\.includes\(proof\)/);
+  assert.match(ui, /The VPN is connected, but the server is not responding\./);
   assert.match(ui, /verificationMark\.textContent = '✓'/);
   assert.match(ui, /home-verification-notice/);
   assert.doesNotMatch(ui, /Защита не подтверждена/);

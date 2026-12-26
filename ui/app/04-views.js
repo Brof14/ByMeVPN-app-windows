@@ -25,9 +25,20 @@ function updateVpnUi() {
   // one state a customer cannot resolve on their own. Every other probe result
   // is an internal detail, so it never reaches the screen.
   const proof = state.metrics?.proof || 'probe_unavailable';
-  document.getElementById('home-verification-notice')?.classList?.toggle(
-    'hidden', !isConn || proof !== 'tun_no_traffic'
+  const verificationNotice = document.getElementById('home-verification-notice');
+  verificationNotice?.classList?.toggle(
+    'hidden', !isConn || !['tun_no_traffic', 'server_unreachable'].includes(proof)
   );
+  const verificationMessage = verificationNotice?.querySelector('p');
+  if (verificationMessage) verificationMessage.textContent = proof === 'server_unreachable'
+    ? uiText(
+      'VPN подключён, но сервер не отвечает. Выберите другую страну или проверьте соединение.',
+      'The VPN is connected, but the server is not responding. Select another location or check your connection.'
+    )
+    : uiText(
+      'VPN подключён, но сайты не открываются. Проверьте соединение или выберите другую страну.',
+      'The VPN is connected, but websites are not loading. Check your connection or select another location.'
+    );
   const sharedDock = document.getElementById('home-shared-dock');
   sharedDock?.classList?.toggle('hidden', showNoPlan || accessUnknown);
   const showConnectionRetry = !isConn && hasPlan && !accessUnknown && !!state.connectionError;
@@ -56,7 +67,9 @@ function updateVpnUi() {
       ? uiText('Завершаем соединение…', 'Closing the connection…')
       : proof === 'tun_no_traffic'
         ? uiText('Сайты не открываются. Попробуйте другую страну.', 'Sites do not load. Try another country.')
-        : uiText('Соединение установлено', 'Connection established');
+        : proof === 'server_unreachable'
+          ? uiText('Сервер не отвечает. Попробуйте другую страну.', 'The server is not responding. Try another location.')
+          : uiText('Соединение установлено', 'Connection established');
   } else if (showNoPlan) {
     // Android keeps missing, unknown, and expired access in the same recovery
     // card; the primary action changes to a status check when access is unknown.

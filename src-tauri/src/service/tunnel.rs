@@ -443,15 +443,26 @@ pub(crate) async fn vpn_status(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<TunnelMetrics, String> {
-    // A health probe takes seconds, so a status poll never holds the lifecycle
-    // gate: a disconnect must not queue behind it. Every result below is
-    // applied only while the same tunnel (`started_at`) is still active, and
-    // route repair takes the gate without waiting.
+    // A failed pipe read is not proof that the tunnel stopped. Returning an
+    // error preserves the last known UI state and prevents the outer watchdog
+    // from starting a second VPN session while the service is merely busy.
     let _probe_guard = state.status_probe_gate.lock().await;
-    let mut revoke_session = false;
-    // This is evidence of an actual Xray server path AND the normal Windows
-    // TUN path to the SAME HTTPS endpoint. Do not equate a changing WAN IP
-    // with VPN connectivity. Keep the lock free during network requests.
+    let service_vpn = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status)
+        .await?
+        .ok_or_else(crate::vpn_engine::service_unavailable)?;
+    if tunnel_lifecycle_is_pending(service_vpn.vpn.connected, &service_vpn.vpn.state) {
+        return Err("Служба VPN выполняет операцию с туннелем.".into());
+    }
+    let mut service_running = service_vpn.vpn.connected
+        || matches!(
+            service_vpn.vpn.state.as_str(),
+            "connected" | "repairing" | "starting" | "verifying"
+        );
+    let path_ready = service_vpn.vpn.connected && service_vpn.vpn.routes_v4;
+    let ipv6_protected = service_vpn.vpn.ipv6_protected;
+
+    // Public egress verification is diagnostic, not a liveness signal. Keep
+    // the interval deliberately longer than the 2–5 s service/UI status loop.
     let probe = {
         let lock = state.tunnel.lock().map_err(|e| e.to_string())?;
         lock.as_ref().and_then(|active| {
@@ -467,43 +478,23 @@ pub(crate) async fn vpn_status(
             })
         })
     };
+
+    let mut revoke_session = false;
+    let mut service_stopped = false;
+    let mut terminal_proof: Option<String> = None;
     if let Some((started_at, baseline_ip, port, password)) = probe {
-        // Latency is measured once, when the tunnel becomes usable. Re-measuring
-        // it on every status poll kept a second HTTPS round trip alive for the
-        // whole session, and the number it produced moved for no user benefit.
         let result = verify_tunnel_path(baseline_ip, port, &password).await;
-        // A timeout, a failed DNS lookup or an unavailable PowerShell command
-        // cannot restart a tunnel that demonstrably carries traffic. Only a
-        // definite Windows routing problem counts here; the strict evidence is
-        // reserved for the user-facing diagnostics.
-        // The service measured the adapter, its default routes and the IPv6
-        // path; the app never computes that state a second time.
-        let service_vpn = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status)
-            .await
-            .ok()
-            .flatten()
-            .map(|status| status.vpn);
-        let path_ready = service_vpn
-            .as_ref()
-            .map(|vpn| vpn.connected && vpn.routes_v4)
-            .unwrap_or(false);
-        let ipv6_protected = service_vpn
-            .as_ref()
-            .map(|vpn| vpn.ipv6_protected)
-            .unwrap_or(true);
-        let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
-        if let Some(active) = lock.as_mut() {
-            if active.started_at == started_at {
+        let should_stop = {
+            let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
+            if let Some(active) = lock
+                .as_mut()
+                .filter(|active| active.started_at == started_at)
+            {
                 active.last_egress_probe = std::time::Instant::now();
                 active.force_egress_probe = false;
                 active.last_tunnel_proof = result;
                 active.egress_verified = path_ready && result.verified_ip().is_some();
                 active.ipv6_protected = ipv6_protected;
-                let restart = should_restart_after_health_probe(
-                    result,
-                    path_ready,
-                    &mut active.failed_health_probes,
-                );
                 active.server_ip = if active.egress_verified {
                     result
                         .verified_ip()
@@ -512,35 +503,69 @@ pub(crate) async fn vpn_status(
                 } else {
                     String::new()
                 };
-                if restart {
-                    // A single missed external probe is transient noise. A
-                    // confirmed bypass remains fail-closed; repeated transfer
-                    // failures stop the engine and let the auto-reconnect
-                    // watchdog start a fresh attempt.
-                    let _ = crate::vpn_engine::request_blocking(
+                should_restart_after_health_probe(
+                    result,
+                    path_ready,
+                    &mut active.failed_health_probes,
+                )
+            } else {
+                false
+            }
+        };
+
+        if should_stop {
+            // Do not race a user-requested stop, connect, or server switch.
+            // If another lifecycle operation owns the gate, mark this proof
+            // dirty and repeat it on the next status tick.
+            if let Ok(_lifecycle_guard) = state.connection_gate.try_lock() {
+                let still_same_tunnel = state
+                    .tunnel
+                    .lock()
+                    .map(|lock| {
+                        lock.as_ref()
+                            .is_some_and(|active| active.started_at == started_at)
+                    })
+                    .unwrap_or(false);
+                if still_same_tunnel
+                    && crate::vpn_engine::request_blocking(
                         bymevpn_service::protocol::Command::TunnelStop,
-                    );
-                    if lock.take().is_some() {
-                        revoke_session = true;
+                    )
+                    .is_ok()
+                {
+                    if let Ok(mut lock) = state.tunnel.lock() {
+                        if lock
+                            .as_ref()
+                            .is_some_and(|active| active.started_at == started_at)
+                        {
+                            lock.take();
+                            revoke_session = true;
+                            service_stopped = true;
+                        }
                     }
+                    if service_stopped {
+                        service_running = false;
+                        terminal_proof = Some("routing_bypass".to_string());
+                        if let Ok(mut reconnect) = state.reconnect.lock() {
+                            reconnect.manually_stopped();
+                        }
+                    }
+                }
+            } else if let Ok(mut lock) = state.tunnel.lock() {
+                if let Some(active) = lock
+                    .as_mut()
+                    .filter(|active| active.started_at == started_at)
+                {
+                    active.force_egress_probe = true;
                 }
             }
         }
     }
-    // Liveness is the service's answer, never a process handle in the app.
-    let engine_running = crate::vpn_engine::request(bymevpn_service::protocol::Command::Status)
-        .await
-        .ok()
-        .flatten()
-        .map(|status| status.vpn.connected)
-        .unwrap_or(false);
+
     let active_info = {
         let mut lock = state.tunnel.lock().map_err(|e| e.to_string())?;
-        let exited = lock.is_some() && !engine_running;
-        if exited {
-            if lock.take().is_some() {
-                revoke_session = true;
-            }
+        let exited = lock.is_some() && !service_running;
+        if exited && lock.take().is_some() {
+            revoke_session = true;
         }
         lock.as_ref().map(|active| {
             (
@@ -551,37 +576,47 @@ pub(crate) async fn vpn_status(
                 active.egress_verified,
                 active.ipv6_protected,
                 active.cached_ping_ms,
-                active.last_tunnel_proof.status().to_string(),
+                if service_vpn.vpn.state == "repairing" {
+                    "repairing".to_string()
+                } else {
+                    active.last_tunnel_proof.status().to_string()
+                },
             )
         })
     };
-    // A crashed tunnel or an observed routing leak must release its server
-    // session as well as its local process and config. Never await HTTP while
-    // holding the tunnel Mutex.
+
+    // A service-owned tunnel can outlive the GUI process. Reconstruct only
+    // display state from the service's authoritative report; no session secret
+    // or configuration is persisted in the desktop process.
+    if service_running && active_info.is_none() {
+        if let Ok(mut reconnect) = state.reconnect.lock() {
+            reconnect.connected("auto".to_string());
+        }
+    }
+
     let mut recovery_failed = state
         .network_recovery_required
         .lock()
         .map(|required| *required)
         .unwrap_or(true);
     if revoke_session {
-        // Never remove routes while a connect or disconnect owns the network,
-        // and never make this poll wait for one: repair only when the gate is
-        // free, otherwise the watchdog retries on its next tick.
         if let Ok(_gate) = state.connection_gate.try_lock() {
-            // Never leave the UI falsely connected if Windows refuses our
-            // route cleanup: report a disconnected process and a repair state.
-            recovery_failed =
+            // A fail-closed stop already completed under the lifecycle gate.
+            // For an externally exited process, still run scoped network cleanup.
+            recovery_failed = if service_stopped {
+                false
+            } else {
                 crate::vpn_engine::request(bymevpn_service::protocol::Command::TunnelStop)
                     .await
-                    .is_err();
+                    .is_err()
+            };
             if let Ok(mut required) = state.network_recovery_required.lock() {
                 *required = recovery_failed;
             }
         }
-        // The revoke runs without the lifecycle gate, so a slow HTTP round
-        // trip can never delay a disconnect the user just requested.
         let _ = request(&app, Method::DELETE, "/vpn/session", None, true, false).await;
     }
+
     if let Some((elapsed, server_name, country, ip, verified, ipv6_protected, ping, proof)) =
         active_info
     {
@@ -599,6 +634,27 @@ pub(crate) async fn vpn_status(
             ip,
         });
     }
+
+    if service_running {
+        return Ok(TunnelMetrics {
+            connected: true,
+            verified: false,
+            ipv6_protected,
+            proof: if service_vpn.vpn.state == "repairing" {
+                "repairing".into()
+            } else {
+                "service_connected".into()
+            },
+            connected_seconds: service_vpn.vpn.uptime_seconds,
+            download_mbps: 0.0,
+            upload_mbps: 0.0,
+            ping_ms: 0,
+            server_name: String::new(),
+            country: String::new(),
+            ip: String::new(),
+        });
+    }
+
     Ok(TunnelMetrics {
         connected: false,
         verified: false,
@@ -606,7 +662,7 @@ pub(crate) async fn vpn_status(
         proof: if recovery_failed {
             "network_recovery_required".into()
         } else {
-            "disconnected".into()
+            terminal_proof.unwrap_or_else(|| "disconnected".into())
         },
         connected_seconds: 0,
         download_mbps: 0.0,

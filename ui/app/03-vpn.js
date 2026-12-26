@@ -348,61 +348,70 @@ async function checkVpnStatus() {
 // Разрыв туннеля можно объяснить клиенту одной фразой: сервер перестал
 // работать. В автоматическом режиме приложение сразу уходит на другую страну,
 // в ручном — просто просит выбрать её. Промежуточных «восстанавливаем» нет.
-async function handleServerDrop(proof) {
-  if (state.recoveringFromDrop) return;
+function handleServerDrop(proof) {
   if (state.timerInterval) {
     clearInterval(state.timerInterval);
     state.timerInterval = null;
   }
   state.vpnConnected = false;
   state.vpnVerified = false;
-  state.reconnectPending = false;
+
   if (proof === 'network_recovery_required') {
-    // Сеть Windows осталась в состоянии туннеля: только перезагрузка вернёт
-    // обычный интернет, поэтому говорим прямо об этом.
-    if (state.pollInterval) {
-      clearInterval(state.pollInterval);
-      state.pollInterval = null;
-    }
-    state.vpnPhase = 'idle';
-    state.connectionError = uiText('Перезагрузите компьютер, чтобы интернет снова заработал.',
-      'Restart your computer to restore the internet.');
-    updateVpnUi();
-    return;
-  }
-  if (state.settings.autoReconnect !== true) {
+    state.reconnectPending = false;
     if (state.pollInterval) {
       clearInterval(state.pollInterval);
       state.pollInterval = null;
     }
     state.vpnPhase = 'idle';
     state.connectionError = uiText(
-      `Сервер «${serverDisplayName(state.selectedServer)}» перестал работать. Выберите другую страну.`,
-      `The “${serverDisplayName(state.selectedServer)}” server stopped responding. Pick another country.`);
+      'Windows не подтвердила восстановление маршрутов. Откройте диагностику сети.',
+      'Windows could not confirm route recovery. Open network diagnostics.'
+    );
     updateVpnUi();
     return;
   }
-  state.recoveringFromDrop = true;
-  state.vpnPhase = 'reconnecting';
-  // Упавший узел больше не выбирается автоматически, а нативную попытку
-  // вернуть тот же сервер снимаем до своего переключения.
-  state.recoverySkippedServer = state.autoSelectedServer?.code ||
-    (state.selectedServer.code !== 'auto' ? state.selectedServer.code : null);
-  updateVpnUi();
-  showToast(uiText('Сервер перестал работать. Подключаемся через другую страну.',
-    'The server stopped responding. Connecting through another country.'));
-  try {
-    await invoke('vpn_stop').catch(() => {});
-    if (!state.connectionBusy) await toggleVpn(true);
-  } finally {
-    state.recoveringFromDrop = false;
-    state.recoverySkippedServer = null;
-    if (!state.vpnConnected && !state.connectionBusy && state.vpnPhase === 'reconnecting') {
-      state.vpnPhase = 'idle';
-      updateVpnUi();
+
+  if (proof === 'routing_bypass') {
+    state.reconnectPending = false;
+    if (state.pollInterval) {
+      clearInterval(state.pollInterval);
+      state.pollInterval = null;
     }
+    state.vpnPhase = 'idle';
+    state.connectionError = uiText(
+      'Обнаружена маршрутизация вне VPN. VPN остановлен для защиты. Выберите другой сервер.',
+      'Traffic bypassed the VPN. It was stopped for protection. Choose another server.'
+    );
+    updateVpnUi();
+    return;
   }
+
+  if (state.settings.autoReconnect === true) {
+    // The privileged service owns Xray repair and the bounded retry schedule.
+    // The WebView must never race it by issuing another stop/start pair.
+    state.reconnectPending = true;
+    state.vpnPhase = 'reconnecting';
+    state.connectionError = null;
+    if (!state.pollInterval) startStatusPolling();
+    showToast(uiText(
+      'Служба Windows восстанавливает VPN-соединение.',
+      'The Windows service is restoring the VPN connection.'
+    ));
+  } else {
+    state.reconnectPending = false;
+    if (state.pollInterval) {
+      clearInterval(state.pollInterval);
+      state.pollInterval = null;
+    }
+    state.vpnPhase = 'idle';
+    state.connectionError = uiText(
+      `Сервер «${serverDisplayName(state.selectedServer)}» перестал отвечать. Подключитесь вручную.`,
+      `The “${serverDisplayName(state.selectedServer)}” server stopped responding. Reconnect manually.`
+    );
+  }
+  updateVpnUi();
 }
+
 
 function startStatusPolling() {
   if (state.pollInterval) clearInterval(state.pollInterval);

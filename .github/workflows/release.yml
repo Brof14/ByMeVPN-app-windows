@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag / draft preview version (e.g. v1.2.48)'
+        description: 'Tag / draft preview version (e.g. v1.2.49)'
         required: false
-        default: 'v1.2.48'
+        default: 'v1.2.49'
       create_release:
         description: 'Create a draft prerelease (never a public stable release)'
         type: boolean

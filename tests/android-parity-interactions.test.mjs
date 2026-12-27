@@ -2,15 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
-import { readServiceSource } from './helpers/service-source.mjs';
-import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
-const source = readFrontendSource();
+const source = read('ui/app.js');
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const parityCss = read('ui/mobile-parity.css');
-const native = readServiceSource();
+const desktopLayout = read('ui/desktop-layout.css');
+const native = read('src-tauri/src/service.rs');
 const nativeMain = read('src-tauri/src/main.rs');
 
 function harness(native = async () => null, overrides = {}) {
@@ -102,37 +101,27 @@ test('Support preserves the Android source tab and returns there on Back', () =>
 
 test('Support page follows current Android Telegram hero, email row, and information groups', () => {
   const support = html.slice(html.indexOf('id="tab-support"'), html.indexOf('id="tab-advanced"'));
-  assert.match(support, /id="btn-open-support-telegram"/);
+  assert.match(support, /id="btn-open-support-email"/);
   assert.match(support, /support_contact_desc/);
   assert.match(support, /id="card-support-email"/);
-  assert.match(support, /support_faq_title/);
+  assert.doesNotMatch(support, /id="card-support-faq"/);
   assert.match(support, /support_legal/);
   assert.match(support, /class="version-num"/);
   assert.doesNotMatch(support, /support_bonus_explained|support-news|card-support-channel/);
-  assert.match(source, /https:\/\/t\.me\/ByMeVPNSupportBot/);
   assert.match(source, /invoke\('open_support_email', \{ isRussian: effectiveLanguage\(\) === 'ru' \}\)/);
   assert.match(nativeMain, /service::open_support_email/);
   assert.match(native, /mailto:support@bymevpn\.com\?subject=ByMeVPN%20support/);
 });
 
-test('FAQ keeps six useful questions in one single-open accordion', () => {
-  const faq = html.slice(html.indexOf('id="modal-faq"'), html.indexOf('<!-- Legal Terms/Privacy Modal -->'));
-  assert.equal((faq.match(/class="faq-accordion-item"/g) || []).length, 6);
-  assert.doesNotMatch(faq, /faq_subtitle/);
-  assert.match(faq, /aria-expanded="false"/);
-  assert.match(faq, /id="faq-answer-6"/);
-  // Auth questions contradict an app the user is already signed in to.
-  assert.doesNotMatch(faq, /faq_q[0-9]"[^>]*>Не получается войти|data-i18n="faq_q[0-9]">Не получается войти/);
-  assert.match(source, /function nextFaqExpandedIndex\(expandedIndex, selectedIndex\)/);
-  assert.match(source, /aria-expanded/);
-  // Ответ раскрывается плавно: трек 0fr -> 1fr вместо мгновенного display.
-  assert.match(parityCss, /#modal-faq \.faq-item-body\s*\{[^}]*grid-template-rows:\s*0fr/);
-  assert.match(parityCss, /#modal-faq \.faq-accordion-item\.expanded \.faq-item-body\s*\{[^}]*grid-template-rows:\s*1fr/);
-  assert.doesNotMatch(faq, /class="faq-number"/);
-  const app = harness();
-  assert.equal(app.eval('nextFaqExpandedIndex(null,0)'), 0);
-  assert.equal(app.eval('nextFaqExpandedIndex(0,0)'), null);
-  assert.equal(app.eval('nextFaqExpandedIndex(0,1)'), 1);
+test('FAQ is removed from every entry point and has no hidden accordion', () => {
+  assert.doesNotMatch(html, /id="modal-faq"/);
+  assert.doesNotMatch(html, /id="btn-top-help"/);
+  assert.doesNotMatch(html, /id="tile-faq-modal"/);
+  assert.doesNotMatch(html, /id="card-support-faq"/);
+  assert.doesNotMatch(html, /data-i18n="faq_q[0-9]"/);
+  assert.doesNotMatch(source, /nextFaqExpandedIndex|setFaqExpandedIndex|modal-faq/);
+  assert.doesNotMatch(parityCss, /#modal-faq/);
+  assert.doesNotMatch(desktopLayout, /#modal-faq/);
 });
 
 test('Windows autostart registry state is rolled back if settings persistence fails', async () => {
@@ -147,11 +136,20 @@ test('Windows autostart registry state is rolled back if settings persistence fa
   assert.equal(app.eval('state.settings.autoStart'), false);
 });
 
-test('a dropped server only reports the drop and never reconnects or switches country', async () => {
+test('a dropped server switches to another country automatically without a recovery state', async () => {
   const callbacks = [];
-  const app = harness(async command => {
-    if (command === 'vpn_status') return { connected: false, proof: 'tun_no_traffic' };
-    if (command === 'vpn_start') return { connected: true, verified: true, connected_seconds: 0 };
+  // Two readings in a row are required before a single missed probe is taken
+  // as a lost tunnel; one is not enough to reconnect.
+  const replies = [
+    { connected: false, proof: 'tun_no_traffic' },
+    { connected: false, proof: 'tun_no_traffic' },
+    { connected: true, verified: true, connected_seconds: 1 }
+  ];
+  const app = harness(async (command, args) => {
+    if (command === 'vpn_status') return replies.length > 1 ? replies.shift() : replies[0];
+    if (command === 'vpn_start') {
+      return { connected: true, verified: true, connected_seconds: 0, node_code: args.nodeCode };
+    }
     return null;
   }, {
     setInterval: callback => { callbacks.push(callback); return callbacks.length; },
@@ -160,6 +158,7 @@ test('a dropped server only reports the drop and never reconnects or switches co
   app.eval(`
     state.user = { id: 'user' };
     state.subscription = { status: 'active' };
+    state.settings.autoReconnect = true;
     state.vpnConnected = true;
     state.servers = [
       { code: 'de-1', name: 'Германия', country: 'Германия', supported: true, ping: 40, ping_method: 'tcp_rtt' },
@@ -169,41 +168,45 @@ test('a dropped server only reports the drop and never reconnects or switches co
     state.autoSelectedServer = state.servers[0];
     startStatusPolling();
   `);
-  // One empty status is noise; two in a row are a real drop.
   await callbacks[0]();
-  assert.equal(app.eval('state.vpnConnected'), true);
   await callbacks[0]();
+  // Падение сервера снимает нативную попытку вернуть тот же узел и сразу
+  // подключается к другой стране — промежуточного «восстанавливаем» нет.
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(app.calls.filter(call => call.command === 'vpn_start').length, 0);
-  assert.equal(app.calls.filter(call => call.command === 'vpn_stop').length, 0);
-  assert.equal(app.eval('state.vpnConnected'), false);
-  assert.equal(app.eval('state.vpnPhase'), 'idle');
-  assert.match(app.eval('state.connectionError'), /отключился|disconnected/i);
+  const started = app.calls.filter(call => call.command === 'vpn_start');
+  assert.equal(started.length, 1);
+  assert.equal(started[0].args.nodeCode, 'nl-1', 'the failed node must not be retried');
+  assert.ok(app.calls.some(call => call.command === 'vpn_stop'));
+  assert.equal(app.eval('state.vpnConnected'), true);
+  assert.equal(app.eval('state.vpnPhase'), 'connected');
+  assert.equal(app.eval('state.connectionError'), null);
+  assert.equal(app.eval('state.recoverySkippedServer'), null);
   // Аварийная защита может честно сообщать «Восстанавливаем защиту…»: это
   // состояние ядра, а не выдуманное состояние VPN. Запрет касается только
   // ложного восстановления соединения.
   assert.doesNotMatch(source, /Восстанавливаем (соединение|подключение|VPN)/);
 });
 
-test('status polling stays idle before any connection', async () => {
+test('auto reconnect does not show a false recovery state before any connection', async () => {
   const callbacks = [];
   const app = harness(async () => ({ connected: false, proof: 'disconnected' }), {
     setInterval: callback => { callbacks.push(callback); return callbacks.length; },
     clearInterval() {}
   });
-  app.eval("state.user = { id: 'user' }; startStatusPolling()");
+  app.eval("state.user = { id: 'user' }; state.settings.autoReconnect = true; startStatusPolling()");
   await callbacks[0]();
   assert.equal(app.calls.filter(call => call.command === 'vpn_status').length, 0);
+  assert.equal(app.eval('state.reconnectPending'), false);
   assert.equal(app.eval('state.vpnPhase'), 'idle');
 });
 
-test('the power control manually disconnects a live tunnel', async () => {
+test('the power control cancels pending automatic retries on manual disconnect', async () => {
   const app = harness(async () => null);
-  app.eval("state.user = { id: 'user' }; state.subscription = { status: 'active' }; state.vpnConnected = true; state.vpnPhase = 'connected'");
+  app.eval("state.user = { id: 'user' }; state.subscription = { status: 'active' }; state.reconnectPending = true; state.vpnPhase = 'reconnecting'");
   await app.eval('toggleVpn()');
   assert.deepEqual(app.calls.map(call => call.command), ['vpn_stop']);
+  assert.equal(app.eval('state.reconnectPending'), false);
   assert.equal(app.eval('state.vpnConnected'), false);
-  assert.equal(app.eval('state.vpnPhase'), 'idle');
 });
 
 test('browser failure keeps the Telegram auth session actionable', async () => {
@@ -250,7 +253,7 @@ test('Android system locale resolves English variants and defaults to Russian ot
     assert.equal(app.eval('effectiveLanguage()'), expected, 'locale ' + locale);
     assert.equal(app.eval("uiText('Привет', 'Hello')"), expected === 'en' ? 'Hello' : 'Привет');
   }
-  assert.match(readServiceSource(), /"language": "system"/);
+  assert.match(read('src-tauri/src/service.rs'), /"language": "system"/);
   assert.match(read('ui/index.html'), /data-lang="system"/);
 });
 
@@ -292,6 +295,8 @@ test('Android primary settings contains the everyday connection toggles and lang
     assert.doesNotMatch(advanced, new RegExp('id="' + id + '"'));
   }
   assert.doesNotMatch(html, /id="set-autoreconnect"/);
+  assert.doesNotMatch(html, /id="set-background-updates"/);
+  assert.doesNotMatch(primary, /id="set-autoreconnect"/);
   for (const id of ['set-autostart', 'set-background']) {
     assert.match(advanced, new RegExp('id="' + id + '"'));
     assert.doesNotMatch(primary, new RegExp('id="' + id + '"'));
@@ -299,8 +304,8 @@ test('Android primary settings contains the everyday connection toggles and lang
   // The DNS provider choice did not change anything the user could see, and
   // support belongs on the main Settings screen instead of Advanced.
   assert.doesNotMatch(advanced, /id="set-dns-mode"/);
-  assert.doesNotMatch(advanced, /id="tile-support-telegram"/);
-  assert.match(primary, /id="tile-support-telegram"/);
+  assert.doesNotMatch(advanced, /id="tile-support-telegram"|id="btn-open-support-telegram"/);
+  assert.doesNotMatch(primary, /id="tile-support-telegram"|id="btn-open-support-telegram"/);
   // Аварийная защита теперь настоящая: её выполняет отдельная служба, поэтому
   // переключатель стоит рядом с остальными настройками Windows. Он обязан быть
   // связан с командами службы, а не только менять надпись.
@@ -328,7 +333,7 @@ test('Android account places devices, plans, and renewal in the management group
   assert.match(account, /id="btn-account-settings-open"/);
   assert.doesNotMatch(settings, /btn-account-open-pricing|btn-account-open-renewal|account-summary-/);
   assert.match(settings, /class="account-settings-profile-card"[\s\S]*?account-settings-profile-name[\s\S]*?account-settings-profile-email/);
-  assert.doesNotMatch(settings, /btn-account-password-reset|password-reset/);
+  assert.match(settings, /id="btn-account-password-reset"/);
   assert.match(settings, /id="btn-acc-open-support"/);
   assert.match(settings, /id="btn-account-refresh"[\s\S]*?id="btn-acc-logout"[\s\S]*?id="btn-acc-delete"/);
   assert.match(source, /btn-account-open-pricing.*openPricingScreen/);
@@ -336,7 +341,7 @@ test('Android account places devices, plans, and renewal in the management group
 });
 
 test('VPN captures original egress before starting the full tunnel and rolls back failed sessions', () => {
-  const rust = readServiceSource();
+  const rust = read('src-tauri/src/service.rs');
   const start = rust.indexOf('pub async fn vpn_start(');
   const startupHeader = rust.slice(start, rust.indexOf('let connection_result:', start));
   assert.ok(start > 0);
@@ -349,7 +354,7 @@ test('VPN captures original egress before starting the full tunnel and rolls bac
   // Windows, where a literal "\n" in a bundle of source text never appears.
   const baselineAwait = startup.search(/let baseline_ip =\s*match tokio::time::timeout\(/);
   const preflightEnd = startup.indexOf('if !probe.running || !probe.listener');
-  const fullTunnelStart = startup.indexOf('Command::TunnelStart { tunnel: spec }', baselineAwait);
+  const fullTunnelStart = startup.indexOf('crate::vpn_engine::start(spec)', baselineAwait);
   assert.ok(baselineStart >= 0 && baselineStart < session - start,
     'capture baseline while session and no-TUN preflight start');
   assert.ok(preflightEnd >= 0 && baselineAwait > preflightEnd,
@@ -360,7 +365,7 @@ test('VPN captures original egress before starting the full tunnel and rolls bac
   // The service builds the configuration from this session; the app sends the
   // session itself and never a document it assembled.
   assert.ok(startup.includes('session: session.clone(),'));
-  assert.ok(startup.includes('Command::TunnelProbe { tunnel: spec.clone() }'));
+  assert.ok(startup.includes('crate::vpn_engine::probe(spec.clone())'));
   const engineSpec = read('service/src/tunnel/spec.rs');
   assert.ok(engineSpec.includes('config::build_tun_config_split('));
   assert.ok(engineSpec.includes('config::add_attestation_http_inbound('));
@@ -379,8 +384,7 @@ test('Split tunneling mirrors Android: catalog screen, master toggle, and recone
   assert.match(split, /id="split-count-label"/);
   assert.match(split, /id="btn-split-reset"/);
   assert.match(split, /id="split-pending-card"/);
-  assert.doesNotMatch(split, /id="btn-split-reconnect"/);
-  assert.match(source, /не отключает|Never disconnect|next manual connection/);
+  assert.match(split, /id="btn-split-reconnect"/);
   assert.match(html, /id="row-open-split-tunnel"/);
   // The Advanced screen links to it, and Back returns there.
   assert.match(source, /'tab-split-tunnel': 'tab-advanced'/);

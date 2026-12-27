@@ -13,3 +13,5 @@
 !.env.example
 *.log
 *.tmp
+/setup/target/
+/setup/gen/

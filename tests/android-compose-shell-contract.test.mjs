@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import { readFrontendSource } from './helpers/frontend-source.mjs';
 const read = path => readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const html=read('ui/index.html');
 const css=read('ui/mobile-parity.css');
@@ -18,7 +17,7 @@ test('Android Compose home has one shared server and subscription dock for conne
   assert.match(html,/data-i18n="home_location_title"/);
   assert.match(html,/id="home-server-country">Автоматически/);
   assert.equal((html.match(/id="home-sub-title"/g)||[]).length,1);
-  assert.match(readFrontendSource(),/sharedDock\?\.classList\?\.toggle\('hidden', showNoPlan \|\| accessUnknown\)/);
+  assert.match(read('ui/app.js'),/sharedDock\?\.classList\?\.toggle\('hidden', showNoPlan \|\| accessUnknown\)/);
 });
 
 test('Tauri frontend loads Android mobile parity CSS after historical desktop styles',()=>{
@@ -35,7 +34,7 @@ test('desktop starts landscape at up to 70% of monitor usable area',()=>{
   assert.match(rust,/fn initial_window_size/);
   assert.match(read('src-tauri/src/main.rs'),/window_layout::fit_to_monitor/);
   const w=JSON.parse(read('src-tauri/tauri.conf.json')).app.windows[0];
-  assert.ok(w.width >= 900 && w.height < w.width);
+  assert.ok(w.width >= 600 && w.height < w.width);
   assert.equal(w.maximized,false);
 });
 

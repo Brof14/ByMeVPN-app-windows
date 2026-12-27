@@ -1,9 +1,9 @@
-# Builds the privileged ByMeVPN service and stages it for the NSIS bundle.
+# Builds the privileged ByMeVPN service and stages it for the installer.
 #
-# The service is a separate crate with no Tauri dependency, so it is built
-# first and copied next to the app; tauri.conf.json ships
-# "$INSTDIR\service\ByMeVPNService.exe" as a resource and the installer hooks
-# register it.
+# The service is a separate crate with no Tauri dependency, so it is built first
+# and copied next to the app. scripts/build-setup.ps1 packs
+# "service/ByMeVPNService.exe" into the installer payload, and the installer
+# registers and starts it.
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot

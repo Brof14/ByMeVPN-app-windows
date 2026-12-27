@@ -2,6 +2,6 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "ByMeVPN desktop window permissions",
-  "windows": ["main", "updater"],
+  "windows": ["main"],
   "permissions": ["core:default", "deep-link:default"]
 }

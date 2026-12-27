@@ -1,18 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readServiceSource } from './helpers/service-source.mjs';
-import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const native = readServiceSource();
+const native = read('src-tauri/src/service.rs');
 const main = read('src-tauri/src/main.rs');
 const job = read('service/src/tunnel/process.rs');
 const engine = read('service/src/tunnel/engine.rs');
 const cargo = read('src-tauri/Cargo.toml');
 const ci = read('.github/workflows/ci.yml');
 const transport = read('src-tauri/src/api_transport.rs');
-const frontend = readFrontendSource();
+const frontend = read('ui/app.js');
 
 test('the VPN core is owned by a kill-on-close Job Object in the service', () => {
   assert.match(job, /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/);
@@ -23,8 +21,7 @@ test('the VPN core is owned by a kill-on-close Job Object in the service', () =>
   assert.match(read('service/Cargo.toml'), /Win32_System_JobObjects/);
   // The desktop client has no process supervision of its own any more.
   assert.doesNotMatch(main, /mod windows_job;/);
-  assert.match(main, /mod network;/);
-  assert.match(main, /pub use network::\{[^}]*vpn_engine/);
+  assert.match(main, /mod vpn_engine;/);
 });
 
 test('VPN session is revoked on all post-creation start failures', () => {
@@ -43,37 +40,26 @@ test('the service keeps its configuration out of reach and cleans it on stop', (
   assert.match(read('service/src/tunnel/install.rs'), /remove_engine/);
 });
 
-test('no automatic reconnect or disconnect exists; the service owns repair', () => {
-  // No client watchdog, no reconnect scheduler, no network-change reconnect.
-  assert.doesNotMatch(native, /should_restart_after_health_probe/);
-  assert.doesNotMatch(native, /on_physical_network_change/);
-  assert.doesNotMatch(native, /auto_reconnect_if_due/);
-  assert.doesNotMatch(native, /ReconnectState/);
-  assert.doesNotMatch(main, /auto_reconnect_if_due/);
-  assert.doesNotMatch(main, /on_physical_network_change/);
-  assert.doesNotMatch(main, /from_secs\(2\)/);
-  // Status polling never stops the core; it drops a session only after the
-  // service has failed to repair a tunnel for the whole grace period.
+test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and can reconnect', () => {
   assert.match(native, /let mut revoke_session = false;/);
-  assert.match(native, /TUNNEL_REPAIR_GRACE/);
-  assert.match(native, /since\.elapsed\(\) >= TUNNEL_REPAIR_GRACE/);
+  assert.match(native, /should_restart_after_health_probe\(/);
+  assert.match(native, /proof == TunnelProof::RoutingBypass/);
+  // Three definite misses in a row, so a slow probe never reconnects a live
+  // tunnel by itself.
+  assert.match(native, /const HEALTH_FAILURES_BEFORE_RESTART: u8 = 3;/);
+  // A slow or inconclusive probe no longer restarts a live tunnel; only a
+  // proven routing bypass does, so the threshold is never reached here.
+  assert.match(native, /if restart \{/);
+  assert.match(native, /crate::vpn_engine::stop\(\).await/);
   assert.match(native, /revoke_session = true;/);
   assert.match(native, /if revoke_session \{/);
-  // The service repairs without a restart budget and tolerates transient
-  // adapter read misses.
-  assert.doesNotMatch(engine, /MAX_RESTARTS/);
-  assert.doesNotMatch(engine, /RESTART_WINDOW/);
-  assert.match(engine, /if alive && misses < 5 \{/);
-  assert.match(engine, /report\.phase = Phase::Repairing;/);
-  // The UI never disconnects or reconnects on its own.
-  assert.doesNotMatch(frontend, /autoReconnect/);
-  assert.doesNotMatch(frontend, /reconnectPending/);
-  const drop = frontend.split('function handleServerDrop(')[1].split('function startStatusPolling(')[0];
-  assert.doesNotMatch(drop, /vpn_stop|vpn_start|toggleVpn/);
+  assert.match(main, /vpn_status\(\s*watchdog\.clone\(\),\s*watchdog\.state/);
+  assert.match(main, /auto_reconnect_if_due\(watchdog\.clone\(\)\)/);
+  assert.match(main, /interval\(std::time::Duration::from_secs\(2\)\)/);
 });
 
 test('catalogue latency is a median of several handshakes, never the minimum', () => {
-  const latency = read('src-tauri/src/network/latency.rs');
+  const latency = read('src-tauri/src/latency.rs');
   // One discarded warm-up, several timed samples, median reported.
   assert.match(latency, /const SAMPLES: usize = 3;/);
   assert.match(latency, /pub fn summarize\(samples: &\[u32\]\) -> Option<\(u32, u32, u32\)>/);
@@ -106,7 +92,7 @@ test('catalogue latency is a median of several handshakes, never the minimum', (
   );
   assert.ok(
     native.indexOf('let latency_task') <
-      native.indexOf('Command::TunnelStart { tunnel: spec }'),
+      native.indexOf('crate::vpn_engine::start(spec)'),
   );
 });
 
@@ -114,9 +100,8 @@ test('preview builds stay drafts while a tagged release is published', () => {
   assert.match(ci, /preview-release:/);
   assert.match(ci, /draft: true/);
   const release = read('.github/workflows/release.yml');
-  assert.match(release, /draft: true/);
-  assert.match(release, /prerelease: true/);
-  assert.match(release, /make_latest: false/);
+  assert.match(release, /draft: false/);
+  assert.doesNotMatch(release, /prerelease: true/);
 });
 
 test('Telegram login ticket is never sent in a URL on server errors', () => {
@@ -153,4 +138,40 @@ test('catalogue latency is painted from the catalogue response itself', () => {
   assert.doesNotMatch(frontend, /server-latency-update/);
   assert.match(frontend, /const rtt = Number\(server\?\.rtt_ms\) \|\| 0;/);
   assert.match(frontend, /serverLatencyPresentation/);
+});
+
+test('a repeat connect skips the second core start instead of paying for it twice', () => {
+  // The TUN-free probe starts a whole copy of the core. A server that passed
+  // that check a moment ago is not measured again, which removes the largest
+  // single cost of a connection.
+  assert.match(engine, /fn spec_fingerprint\(spec: &TunnelSpec\) -> String/);
+  assert.match(engine, /const PROBE_TRUST: Duration = Duration::from_secs\(600\);/);
+  assert.match(engine, /if let Some\(report\) = self\.trusted_probe\(&fingerprint\)/);
+  assert.match(engine, /self\.remember_probe\(&fingerprint\)/);
+  // A start that failed must be measured again, never trusted.
+  assert.match(engine, /self\.forget_probe\(\);/);
+  // Readiness is polled far more often than the old 80 ms tick, so the tunnel
+  // is reported as soon as Windows actually selects it.
+  assert.match(engine, /const ADAPTER_POLL: Duration = Duration::from_millis\(20\);/);
+  assert.match(engine, /const ROUTE_POLL: Duration = Duration::from_millis\(25\);/);
+  // The subscription check and the session request no longer run one after
+  // the other.
+  assert.match(native, /let subscription_task = \{/);
+  assert.match(native, /subscription_task\s*\.await/);
+});
+
+test('a repairing service or a busy pipe never reads as a lost tunnel', () => {
+  // Windows readiness is polled far more often than the old 80 ms tick.
+  assert.match(native, /const TUNNEL_REPAIR_GRACE: Duration = Duration::from_secs\(20\);/);
+  assert.match(native, /"repairing" \| "starting" \| "verifying" \| "probing"/);
+  assert.match(native, /unconnected_since/);
+  // One status read, and a failed read keeps the tunnel instead of revoking
+  // the server session.
+  assert.match(native, /let engine = crate::vpn_engine::status\(\)\s*\.await\s*\.ok\(\)/);
+  assert.doesNotMatch(native, /let engine_running = crate::vpn_engine::status\(\)/);
+  // A busy pipe is waited for, not treated as a stopped service.
+  const pipe = read('service/src/ipc/pipe.rs');
+  assert.match(pipe, /const ERROR_PIPE_BUSY: u32 = 231;/);
+  assert.match(pipe, /error == ERROR_PIPE_BUSY && Instant::now\(\) < deadline/);
+  assert.match(pipe, /pub const CONNECT_WAIT: Duration = Duration::from_millis\(1500\);/);
 });

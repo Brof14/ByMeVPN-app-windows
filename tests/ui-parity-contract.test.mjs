@@ -2,10 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
-import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const js = readFrontendSource();
+const js = read('ui/app.js');
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 
@@ -37,7 +36,7 @@ test('unknown or unavailable entitlement never renders active VPN controls', () 
 test('all clickable non-button cards are keyboard-operable', () => {
   const ids = [
     'btn-acc-open-devices', 'btn-open-server-picker', 'btn-active-location-pill',
-    'row-server-info', 'btn-open-manage-pricing', 'tile-faq-modal', 'tile-support-telegram',
+    'row-server-info', 'btn-open-manage-pricing',
     'tile-privacy-policy', 'tile-terms-of-use'
   ];
   for (const id of ids) {
@@ -46,9 +45,8 @@ test('all clickable non-button cards are keyboard-operable', () => {
     assert.match(tag[0], /role="button"/);
     assert.match(tag[0], /tabindex="0"/);
   }
-  for (const id of ['card-support-faq', 'card-support-email']) {
-    assert.match(html, new RegExp('<button[^>]*id="' + id + '"[^>]*>'));
-  }
+  assert.match(html, /<button[^>]*id="card-support-email"[^>]*>/);
+  assert.doesNotMatch(html, /id="card-support-faq"/);
   assert.doesNotMatch(html, /id="card-support-channel"/);
   assert.match(js, /element\.click\(\)/);
 });

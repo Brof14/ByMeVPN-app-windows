@@ -1,0 +1,286 @@
+/* ByMeVPN winter layer: snowfall, New Year countdown,
+ * whitelist screen, paid introductory offer. */
+
+/* ---------- App-wide snowfall ---------- */
+.winter-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+}
+.winter-snowflake {
+  position: absolute;
+  top: -16px;
+  color: rgba(240, 246, 255, 0.92);
+  line-height: 1;
+  text-shadow: 0 0 5px rgba(200, 230, 255, 0.35);
+  will-change: transform;
+  animation: winter-fall linear infinite, winter-spin linear infinite;
+}
+.winter-snowflake.crystal { color: rgba(225, 242, 255, 0.96); text-shadow: 0 0 7px rgba(155, 216, 255, 0.5); }
+
+/* ---------- Hanging string lights ---------- */
+.winter-garland {
+  position: fixed;
+  top: 38px;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  height: clamp(42px, 5.2vw, 64px);
+  pointer-events: none;
+  overflow: hidden;
+}
+.winter-garland .garland-wire {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.5));
+}
+.winter-garland .garland-bulb {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: clamp(6px, 0.72vw, 10px);
+  height: clamp(9px, 1.02vw, 14px);
+  margin: -4px 0 0 -4px;
+  border-radius: 48% 48% 52% 52%;
+  background: radial-gradient(circle at 34% 26%, #fff 0 12%, var(--c) 48%, rgba(20, 18, 24, 0.55) 100%);
+  box-shadow: 0 0 7px var(--c), 0 0 16px var(--c), 0 0 28px color-mix(in srgb, var(--c) 55%, transparent);
+  opacity: 0.92;
+  animation: garland-blink var(--t, 3s) ease-in-out var(--d, 0s) infinite;
+  will-change: opacity, filter;
+}
+.winter-garland .garland-bulb::before {
+  content: '';
+  position: absolute;
+  top: -4px;
+  left: 50%;
+  width: 5px;
+  height: 5px;
+  transform: translateX(-50%);
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(90deg, #10203c, #223a5e, #10203c);
+}
+@keyframes garland-blink {
+  0%, 100% { opacity: 1; filter: brightness(1.18); }
+  18% { opacity: 0.38; filter: brightness(0.62); }
+  26% { opacity: 0.95; filter: brightness(1.12); }
+  47% { opacity: 0.5; filter: brightness(0.7); }
+  55% { opacity: 1; filter: brightness(1.22); }
+  77% { opacity: 0.4; filter: brightness(0.64); }
+  86% { opacity: 0.96; filter: brightness(1.1); }
+}
+@keyframes winter-fall {
+  0% { transform: translate3d(0, -10vh, 0); }
+  100% { transform: translate3d(var(--drift, 18px), 110vh, 0); }
+}
+@keyframes winter-spin {
+  from { rotate: 0deg; }
+  to { rotate: 360deg; }
+}
+html.winter-paused .winter-snowflake,
+html.winter-paused .garland-bulb,
+html.winter-paused .winter-celebration {
+  animation-play-state: paused !important;
+}
+
+/* ---------- New Year atmosphere on Jan 1 ---------- */
+.winter-atmosphere {
+  position: fixed;
+  inset: 0;
+  z-index: 41;
+  overflow: hidden;
+  pointer-events: none;
+  display: none;
+}
+.winter-atmosphere.active { display: block; }
+.winter-atmosphere i {
+  position: absolute;
+  width: 12vmin;
+  height: 12vmin;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 209, 102, 0.55) 0%, rgba(255, 209, 102, 0) 62%);
+  animation: winter-firework 4.6s linear infinite;
+}
+.winter-atmosphere i:nth-child(1) { left: 2%; top: 10%; }
+.winter-atmosphere i:nth-child(2) { right: 2%; top: 14%; animation-delay: -1.1s; background: radial-gradient(circle, rgba(255, 113, 128, 0.55) 0%, rgba(255, 113, 128, 0) 62%); }
+.winter-atmosphere i:nth-child(3) { left: 1%; bottom: 12%; animation-delay: -2.3s; background: radial-gradient(circle, rgba(120, 224, 167, 0.5) 0%, rgba(120, 224, 167, 0) 62%); }
+.winter-atmosphere i:nth-child(4) { right: 1%; bottom: 10%; animation-delay: -3.4s; background: radial-gradient(circle, rgba(155, 216, 255, 0.5) 0%, rgba(155, 216, 255, 0) 62%); }
+@keyframes winter-firework {
+  0% { transform: scale(0.25); opacity: 0.85; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+
+
+/* ---------- Countdown / New Year celebration card ---------- */
+.winter-countdown,
+.winter-celebration {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid #6a583a;
+  border-radius: 14px;
+  background: rgba(10, 22, 50, 0.96);
+}
+.winter-countdown.hidden,
+.winter-celebration.hidden { display: none; }
+.winter-countdown-label { flex: 1 1 auto; min-width: 0; color: #ffd98a; font-size: 12.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.winter-countdown-cells { display: flex; gap: 4px; }
+.winter-countdown-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 38px;
+  padding: 3px 6px;
+  border: 1px solid #3b4b54;
+  border-radius: 8px;
+  background: #1b2934;
+}
+.winter-countdown-cell strong { color: #ffe0a1; font-size: 14px; line-height: 1.1; }
+.winter-countdown-cell span { color: #6d86ab; font-size: 7px; font-weight: 650; letter-spacing: 0.35px; }
+.winter-celebration {
+  position: relative;
+  overflow: hidden;
+  justify-content: flex-start;
+  min-height: 54px;
+  padding: 8px 12px;
+  border-color: rgba(228, 189, 115, 0.84);
+  background: linear-gradient(100deg, #163b32, #172e3c, #39243a, #3b2a22);
+}
+.winter-celebration::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 12% 35%, rgba(255, 209, 102, 0.45) 0 2px, transparent 3px),
+    radial-gradient(circle at 42% 75%, rgba(255, 107, 117, 0.45) 0 2px, transparent 3px),
+    radial-gradient(circle at 74% 30%, rgba(117, 227, 170, 0.45) 0 2px, transparent 3px),
+    radial-gradient(circle at 92% 66%, rgba(155, 216, 255, 0.45) 0 2px, transparent 3px);
+  animation: winter-sparkle 3.8s linear infinite;
+}
+@keyframes winter-sparkle { 50% { opacity: 0.35; } }
+.winter-celebration-copy { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 1px; }
+.winter-celebration-copy strong { color: #ffe7b0; font-size: 14px; font-weight: 700; }
+.winter-celebration-copy span { color: #d9c7a3; font-size: 11px; }
+
+/* ---------- Wordmark snow shelf ---------- */
+.mobile-header-brand,
+.auth-brand-name { position: relative; }
+.mobile-header-brand::before,
+.auth-brand-name::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: -3px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(247, 251, 255, 0.12), rgba(247, 251, 255, 0.85) 14%, rgba(191, 215, 230, 0.8) 86%, rgba(247, 251, 255, 0.12));
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .winter-snowflake, .winter-atmosphere i, .garland-bulb { animation: none !important; }
+}
+
+/* ---------- Paid introductory offer screen ---------- */
+#tab-trial .mobile-trial-content { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+#tab-trial .mobile-trial-content > h2 { text-align: center; }
+#trial-page-description { max-width: 520px; text-align: center; }
+.mobile-trial-features {
+  width: 100%;
+  max-width: 480px;
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 16px;
+  border: 1px solid var(--border-accent);
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(18, 42, 86, 0.88), rgba(10, 22, 50, 0.92));
+}
+.trial-feature-row { display: flex; align-items: flex-start; gap: 10px; color: var(--text-primary); font-size: 12.5px; line-height: 1.4; }
+.trial-feature-check {
+  display: grid;
+  flex: 0 0 22px;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  background: rgba(46, 233, 184, 0.14);
+  color: var(--neon-green);
+  font-size: 13px;
+  font-weight: 700;
+}
+.trial-checkout-box { width: 100%; max-width: 480px; display: grid; gap: 6px; }
+.trial-checkout-label { color: var(--text-secondary); font-size: 12px; }
+.trial-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.trial-consent input { width: 18px; height: 18px; margin-top: 1px; accent-color: var(--neon-green); flex: 0 0 auto; }
+.trial-error, .whitelist-error { color: var(--danger-color); font-size: 12px; text-align: center; }
+.trial-payment-status, .whitelist-status { color: var(--text-secondary); font-size: 12px; text-align: center; max-width: 460px; }
+.trial-payment-status.fulfilled, .whitelist-status.fulfilled { color: var(--neon-green); }
+
+/* ---------- Allowlist traffic screen ---------- */
+/* Never let an inactive secondary screen leak under Home (0.0.9 displayed
+   the allowlist panel on the home screen because this rule set display:flex). */
+.tab-content:not(.active) { display: none !important; }
+#tab-whitelist.active { display: flex; flex-direction: column; gap: 10px; }
+.mobile-whitelist-head { display: flex; align-items: center; gap: 12px; }
+.mobile-whitelist-head h2 { font-size: 23px; font-weight: 650; letter-spacing: -0.6px; }
+.whitelist-desc { color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
+.whitelist-pay-note { color: var(--text-muted); font-size: 11.5px; }
+.whitelist-packages { display: grid; gap: 10px; margin-top: 2px; }
+.whitelist-package {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.whitelist-package.selected { border: 1.5px solid var(--neon-cyan); background: var(--bg-elevated); }
+.whitelist-package:focus-visible { outline: 2px solid var(--neon-green); outline-offset: 2px; }
+.whitelist-package-copy { display: flex; flex-direction: column; gap: 2px; }
+.whitelist-package-copy strong { font-size: 20px; font-weight: 700; }
+.whitelist-package-copy span { color: var(--text-secondary); font-size: 11.5px; }
+.whitelist-package-price { font-size: 20px; font-weight: 700; white-space: nowrap; }
+.whitelist-note { color: var(--text-muted); font-size: 11.5px; text-align: center; }
+.whitelist-link {
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: var(--neon-cyan);
+  font-size: 12.5px;
+  font-weight: 650;
+  padding: 8px 4px;
+  cursor: pointer;
+}
+.whitelist-link:focus-visible { outline: 2px solid var(--neon-green); outline-offset: 2px; }
+#btn-whitelist-pay,
+#btn-whitelist-check,
+#btn-whitelist-open-payment { width: 100%; }
+#btn-whitelist-check,
+#btn-whitelist-open-payment { min-height: 46px; border-radius: 14px; }

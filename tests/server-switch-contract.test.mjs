@@ -2,11 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
-import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 // Contract tests execute the actual shipping frontend with a stub native
 // boundary. They test state transitions, not real Wintun or network routing.
-const source = readFrontendSource();
+const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
 
 function makeClient(native) {
@@ -62,7 +61,7 @@ function connected(client) {
     state.vpnVerified = true;`);
 }
 
-test('switching a server during a live connection only saves the preference', async () => {
+test('switching a live Windows connection stops first, persists the new node, then reconnects', async () => {
   const client = makeClient({
     vpn_stop: async () => null,
     save_setting: async () => null,
@@ -70,26 +69,27 @@ test('switching a server during a live connection only saves the preference', as
   });
   connected(client);
   await client.eval('selectServer(state.servers[1])');
-  assert.deepEqual(client.calls.map(c => c.name), ['save_setting']);
-  assert.deepEqual(JSON.parse(JSON.stringify(client.calls[0].args)), {key: 'selectedServerCode', value: 'nl'});
-  // The live tunnel keeps its endpoint and stays connected.
+  assert.deepEqual(client.calls.map(c => c.name), ['vpn_stop', 'save_setting', 'vpn_start']);
+  assert.deepEqual(JSON.parse(JSON.stringify(client.calls[1].args)), {key: 'selectedServerCode', value: 'nl'});
+  assert.deepEqual(JSON.parse(JSON.stringify(client.calls[2].args)), {nodeCode: 'nl'});
   assert.equal(client.eval('state.vpnConnected'), true);
   assert.equal(client.eval('state.vpnVerified'), true);
-  assert.equal(client.eval('state.selectedServer.code'), 'de');
-  assert.equal(client.eval('state.preferredServerCode'), 'nl');
+  assert.equal(client.eval('state.selectedServer.code'), 'nl');
   assert.equal(client.eval('state.serverSwitchBusy'), false);
   assert.equal(client.connectButton.disabled, false);
 });
 
-test('a failed preference save leaves the live tunnel and selection untouched', async () => {
+test('failed native stop preserves the existing tunnel and blocks misleading server changes', async () => {
   const client = makeClient({
-    save_setting: async () => { throw new Error('Disk full'); }
+    vpn_stop: async () => { throw new Error('Stop failed'); },
+    // A failed stop is reconciled with native state before deciding whether
+    // a server switch is safe. Keep the old tunnel active in this scenario.
+    vpn_status: async () => ({ connected: true, verified: true, connected_seconds: 5 })
   });
   connected(client);
   await client.eval('selectServer(state.servers[1])');
-  assert.deepEqual(client.calls.map(c => c.name), ['save_setting']);
+  assert.deepEqual(client.calls.map(c => c.name), ['vpn_stop', 'vpn_status']);
   assert.equal(client.eval('state.selectedServer.code'), 'de');
-  assert.equal(client.eval('state.preferredServerCode'), 'de');
   assert.equal(client.eval('state.vpnConnected'), true);
   assert.equal(client.eval('state.serverSwitchBusy'), false);
 });
@@ -101,6 +101,21 @@ test('disconnected selection saves without launching VPN', async () => {
   await client.eval('selectServer(state.servers[1])');
   assert.deepEqual(client.calls.map(c => c.name), ['save_setting']);
   assert.equal(client.eval('state.selectedServer.code'), 'nl');
+});
+
+test('changing servers during recovery cancels the old retry and reconnects to the new node', async () => {
+  const client = makeClient({
+    vpn_stop: async () => null,
+    save_setting: async () => null,
+    vpn_start: async () => ({connected: true, verified: true, connected_seconds: 0})
+  });
+  connected(client);
+  client.eval('state.vpnConnected = false; state.reconnectPending = true; state.vpnPhase = "reconnecting"');
+  await client.eval('selectServer(state.servers[1])');
+  assert.deepEqual(client.calls.map(c => c.name), ['vpn_stop', 'save_setting', 'vpn_start']);
+  assert.deepEqual(JSON.parse(JSON.stringify(client.calls[2].args)), {nodeCode: 'nl'});
+  assert.equal(client.eval('state.reconnectPending'), false);
+  assert.equal(client.eval('state.vpnConnected'), true);
 });
 
 test('server list refresh cannot relabel an existing tunnel', async () => {
@@ -135,7 +150,7 @@ test('parity controls are reachable and error state remains visible', () => {
   assert.match(html, /id="home-connection-error"[^>]*role="alert"/);
   assert.match(html, /id="btn-refresh-servers"/);
   assert.equal(client.eval('I18N.en.refresh_servers'), 'Refresh servers');
-  assert.equal(client.eval('I18N.ru.no_plan_trial_badge'), '3 ДНЯ БЕСПЛАТНО');
+  assert.equal(client.eval('I18N.ru.no_plan_trial_badge'), '7 ДНЕЙ ЗА 10 ₽');
   assert.match(source, /state\.connectionError = errMsg/);
   assert.match(source, /state\.serverSwitchBusy/);
 });

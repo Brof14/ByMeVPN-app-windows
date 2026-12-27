@@ -107,6 +107,7 @@ pub fn remove_adapter_routes() -> Result<u32, String> {
         return Err("Не удалось прочитать таблицу маршрутов.".to_string());
     }
     let mut removed = 0u32;
+    let mut first_error = None;
     {
         let entries = unsafe { (*table).NumEntries as usize };
         let rows = unsafe { std::slice::from_raw_parts((*table).Table.as_ptr(), entries) };
@@ -117,13 +118,22 @@ pub fn remove_adapter_routes() -> Result<u32, String> {
             }
             let status = unsafe { ip::DeleteIpForwardEntry2(row) };
             if status == ERROR_SUCCESS || status == 1168 {
-                // 1168 = ERROR_NOT_FOUND, already gone.
+                // 1168 = ERROR_NOT_FOUND, already gone. A concurrent route
+                // cleanup must not turn into a false failure.
                 removed += 1;
+            } else if first_error.is_none() {
+                first_error = Some(status);
             }
         }
     }
     unsafe { ip::FreeMibTable(table as *mut core::ffi::c_void) };
-    Ok(removed)
+    match first_error {
+        None => Ok(removed),
+        Some(code) => {
+            crate::audit::line(&format!("route cleanup failed: status={code}"));
+            Err("Windows не разрешила удалить оставшиеся маршруты ByMeVPN.".to_string())
+        }
+    }
 }
 
 /// True when the adapter already carries a default route for `family`.

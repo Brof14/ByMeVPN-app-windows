@@ -1,17 +1,28 @@
-//! Preparation of the validated tunnel description into an Xray config.
+//! Validation of the only tunnel description the client may send.
 //!
-//! Wire validation lives with the protocol types. This module owns only the
-//! transformation from a valid request to the config and preflight artifacts.
+//! The client does not send an Xray configuration. It sends the session the
+//! backend returned plus the user's own options, and the service builds the
+//! configuration itself from the pinned builder. That removes the whole class
+//! of "a compromised client hands the service a config" problems: the service
+//! never parses a document it did not generate.
+//!
+//! What is still attacker-controlled is the *content* of the session, so every
+//! field is validated here before the builder runs, and the built document is
+//! then checked against fixed invariants by [`super::config::enforce_invariants`].
 
 use serde_json::Value;
 
 use crate::protocol::{Endpoint, TunnelSpec};
 use crate::tunnel::config;
 
-pub use crate::protocol::{
-    check_tunnel_spec as check_wire, MAX_PROBE_PASSWORD, MAX_SESSION_BYTES, MAX_SPLIT_APPS,
-    MIN_PROBE_PASSWORD,
-};
+/// Largest session document the client may send. A real session is under 2 KiB.
+pub const MAX_SESSION_BYTES: usize = 8 * 1024;
+/// Upper bound on split-tunnel entries, matching the builder's own limit.
+pub const MAX_SPLIT_APPS: usize = 256;
+/// Shortest accepted attestation password.
+pub const MIN_PROBE_PASSWORD: usize = 16;
+/// Longest accepted attestation password.
+pub const MAX_PROBE_PASSWORD: usize = 64;
 
 /// The user options that shape the tunnel.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +31,7 @@ pub struct Settings {
     pub ad_block: String,
     pub dns_mode: String,
     pub split_apps: Vec<String>,
+    pub quic_block: bool,
 }
 
 /// A tunnel description that passed every check and has a built configuration.
@@ -30,15 +42,61 @@ pub struct Prepared {
     pub preflight: Value,
 }
 
+fn fail() -> String {
+    "Приложение передало недопустимые настройки VPN.".to_string()
+}
+
+/// Cheap shape checks, safe to run before any privileged work.
+pub fn check_wire(spec: &TunnelSpec) -> Result<(), String> {
+    Endpoint::parse(&spec.endpoint_host, spec.endpoint_port).map_err(|_| fail())?;
+    if !matches!(spec.dns_mode.as_str(), "cloudflare" | "adguard" | "google") {
+        return Err(fail());
+    }
+    if !matches!(spec.ad_block.as_str(), "none" | "basic" | "recommended") {
+        return Err(fail());
+    }
+    if spec.split_apps.len() > MAX_SPLIT_APPS {
+        return Err(fail());
+    }
+    for app in &spec.split_apps {
+        if app.len() > 260 || app.chars().any(char::is_control) {
+            return Err(fail());
+        }
+    }
+    if !spec.session.is_object() {
+        return Err(fail());
+    }
+    let bytes = serde_json::to_vec(&spec.session).map_err(|_| fail())?;
+    if bytes.is_empty() || bytes.len() > MAX_SESSION_BYTES {
+        return Err(fail());
+    }
+    if spec.session.to_string().contains('\u{0}') {
+        return Err(fail());
+    }
+    if spec.probe_port == 0 {
+        return Err(fail());
+    }
+    let password = &spec.probe_password;
+    if password.len() < MIN_PROBE_PASSWORD
+        || password.len() > MAX_PROBE_PASSWORD
+        || !password
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
+        return Err(fail());
+    }
+    Ok(())
+}
+
 /// Builds the tunnel configuration and its TUN-free preflight twin.
 pub fn prepare(spec: &TunnelSpec) -> Result<Prepared, String> {
     check_wire(spec)?;
-    let endpoint = Endpoint::parse(&spec.endpoint_host, spec.endpoint_port)
-        .map_err(|_| "Приложение передало недопустимые настройки VPN.".to_string())?;
+    let endpoint = Endpoint::parse(&spec.endpoint_host, spec.endpoint_port).map_err(|_| fail())?;
     let settings = Settings {
         bypass_ru: spec.bypass_ru,
         ad_block: spec.ad_block.clone(),
         dns_mode: spec.dns_mode.clone(),
+        quic_block: spec.quic_block,
         split_apps: spec
             .split_apps
             .iter()
@@ -54,6 +112,7 @@ pub fn prepare(spec: &TunnelSpec) -> Result<Prepared, String> {
         &settings.ad_block,
         &settings.dns_mode,
         &settings.split_apps,
+        settings.quic_block,
     )?;
     config::enforce_tun_invariants(&built)?;
     config::add_attestation_http_inbound(
@@ -84,6 +143,7 @@ mod tests {
             bypass_ru: true,
             ad_block: "none".to_string(),
             dns_mode: "cloudflare".to_string(),
+            quic_block: true,
             split_apps: Vec::new(),
             session: json!({
                 "protocol": "vless",
@@ -115,6 +175,7 @@ mod tests {
             .expect("attestation inbound");
         assert_eq!(probe["listen"], "127.0.0.1");
         assert_eq!(probe["port"], 40_000);
+        // The preflight must not contain the TUN inbound at all.
         let preflight_inbounds = prepared.preflight["inbounds"].as_array().unwrap();
         assert_eq!(preflight_inbounds.len(), 1);
         assert_eq!(preflight_inbounds[0]["protocol"], "http");

@@ -15,7 +15,10 @@ static LOG: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Directory the service owns for logs and its policy file.
 pub fn data_dir() -> PathBuf {
-    crate::paths::data_dir()
+    let base = std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    base.join("ByMeVPN")
 }
 
 /// Points the log at the service data directory.
@@ -29,7 +32,7 @@ pub fn init() {
     if let Ok(mut slot) = LOG.lock() {
         *slot = Some(dir.join("service.log"));
     }
-    crate::logging::init(crate::paths::log_dir());
+    crate::logging::init(crate::logging::log_dir());
     crate::logging::record("service", crate::logging::Level::Info, "log-opened", "");
 }
 

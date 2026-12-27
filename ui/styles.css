@@ -476,6 +476,36 @@ html, body {
   color: var(--text-muted);
 }
 
+.btn-password-toggle {
+  background: transparent;
+  border: 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 15px;
+  padding: 4px;
+}
+.btn-password-toggle svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.btn-password-toggle .auth-eye-slash { display: none; }
+.btn-password-toggle[aria-pressed="true"] { color: var(--neon-cyan); }
+.btn-password-toggle[aria-pressed="true"] .auth-eye-slash { display: inline; }
+.btn-password-toggle:hover {
+  color: var(--text-secondary);
+}
+.btn-password-toggle:focus-visible {
+  outline: 2px solid var(--neon-cyan);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 /* Inline authentication feedback matches the fields it belongs to. */
 .auth-field-error,
 .auth-form-error {
@@ -1440,11 +1470,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 14px;
-  width: 100%;
   padding: 13px 18px;
-  color: inherit;
-  text-align: left;
-  font: inherit;
   cursor: pointer;
 }
 
@@ -1656,9 +1682,6 @@ html, body {
 .devices-upgrade-card {
   margin-top: 18px;
   padding: 20px;
-  background: #0e1f45;
-  border-color: #19315c;
-  box-shadow: none;
 }
 
 .devices-upgrade-card p {
@@ -1756,6 +1779,12 @@ html, body {
 
 .devices-cards-stack .device-info-col > .device-last-seen {
   display: block;
+}
+
+.devices-upgrade-card {
+  background: #0e1f45;
+  border-color: #19315c;
+  box-shadow: none;
 }
 
 .devices-upgrade-card > strong,
@@ -2307,49 +2336,8 @@ html, body {
   margin-top: 18px;
 }
 
-.modal-faq-window {
+.modal-legal-window {
   max-width: 620px;
-}
-
-.faq-accordion-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.faq-accordion-item {
-  border: 1px solid rgba(28, 53, 102, 0.4);
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.faq-item-toggle {
-  width: 100%;
-  padding: 13px 16px;
-  background: rgba(6, 16, 40, 0.6);
-  border: 0;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-}
-
-.faq-arrow {
-  font-size: 11px;
-  color: var(--neon-green);
-  transition: transform 0.2s;
-}
-
-.faq-item-body {
-  padding: 12px 16px 14px;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  line-height: 1.55;
-  background: rgba(10, 22, 50, 0.7);
 }
 
 .legal-text-scroll {
@@ -3291,6 +3279,13 @@ button:disabled, input:disabled {
   cursor: not-allowed;
   opacity: 0.6;
 }
+.server-stack-item {
+  width: 100%;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
 .server-empty-message {
   padding: 20px;
   color: var(--text-secondary);
@@ -3375,6 +3370,69 @@ button:disabled, input:disabled {
 #vpn-power-ring, #vpn-power-ring-off {
   touch-action: manipulation;
   outline-offset: 5px;
+}
+/* The main action is the reason the window is open: on a desktop it gets a
+   little more presence than the same control on a phone. */
+@media (min-width: 900px) {
+  #vpn-power-ring.pulse-power-ring,
+  #vpn-power-ring-off.pulse-power-ring {
+    min-width: 232px;
+    min-height: 232px;
+  }
+}
+.server-favorite-star {
+  margin-inline-start: auto;
+  padding: 6px 8px;
+  color: #7f93b3;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 8px;
+}
+.server-favorite-star:hover,
+.server-favorite-star:focus-visible {
+  color: #42f59b;
+  outline: none;
+}
+.server-favorite-star.is-favorite {
+  color: #f5c451;
+}
+.support-report-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 18px;
+}
+.support-report-panel.hidden { display: none; }
+.support-report-hint {
+  margin: 0;
+  color: #9db0cc;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.support-report-panel textarea {
+  width: 100%;
+  min-height: 190px;
+  resize: vertical;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 160, 220, .28);
+  background: rgba(7, 15, 30, .72);
+  color: #dbe8ff;
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+}
+.support-report-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.support-report-actions .btn-secondary {
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(120, 160, 220, .35);
+  background: transparent;
+  color: #dbe8ff;
+  cursor: pointer;
 }
 #vpn-power-ring:focus-visible, #vpn-power-ring-off:focus-visible {
   outline: 3px solid #2ee9b8;
@@ -3894,100 +3952,37 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   color: var(--warning-color);
 }
 
-
-/* Windows email ownership verification */
-.auth-email-code-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  width: 100%;
-  margin-top: 4px;
-  animation: auth-code-enter 180ms ease-out;
-}
-
-.auth-email-code-panel h3 {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 19px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
-}
-
-.auth-email-code-panel > p:not(.auth-form-error) {
-  margin: 0;
+/* One compact line under the location card that explains the chosen mode.
+   The five choices are fixed, so the hint replaces a second list of labels. */
+.mobile-mode-hint {
+  margin: 6px 2px 10px;
   color: var(--text-secondary);
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1.4;
 }
 
-.email-code-label {
-  display: block;
-  margin: 2px 0 -5px;
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
+.mobile-mode-hint:empty {
+  display: none;
 }
 
-#email-verification-code {
-  text-align: center;
-  font-size: 20px;
-  font-weight: 650;
-  letter-spacing: 0.34em;
-  font-variant-numeric: tabular-nums;
+/* Light green VPN wordmark and a real Santa hat on it. */
+.titlebar-brand .neon-green,
+.sidebar-brand-text .neon-green,
+.auth-brand-name .neon-green,
+.mobile-header-brand strong.neon-green {
+  color: #42f59b;
+  text-shadow: 0 0 10px rgba(66, 245, 155, 0.42);
 }
-
-#email-verification-code::placeholder {
-  font-size: 13px;
-  font-weight: 450;
-  letter-spacing: 0.02em;
-}
-
-.auth-email-code-action {
-  align-self: center;
-  min-height: 36px;
-  padding: 5px 12px;
-}
-
-@keyframes auth-code-enter {
-  from { opacity: 0; transform: translateY(5px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.boot-screen {
-  position: absolute;
-  inset: 0;
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  background: #070b14;
-}
-
-.boot-mark {
-  font-size: 34px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  color: #ffffff;
-}
-
-.boot-loading {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.68);
-}
-
-.boot-login {
-  margin-top: 6px;
-  padding: 8px 18px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-  color: #ffffff;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.boot-login:hover {
-  background: rgba(255, 255, 255, 0.12);
+.neon-green .new-year-hat {
+  display: inline-block;
+  position: relative;
+  width: 0.78em;
+  height: 0.64em;
+  margin-left: 0.06em;
+  vertical-align: top;
+  transform: translateY(-0.42em) rotate(7deg);
+  transform-origin: 50% 100%;
+  background: url('./assets/santa-hat.svg') center / contain no-repeat;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.38));
+  pointer-events: none;
 }

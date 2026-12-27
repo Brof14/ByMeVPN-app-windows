@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bymeLogoGrad" x1="2" y1="80" x2="94" y2="17" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0077ff"/>
+      <stop offset="0.55" stop-color="#00d8ff"/>
+      <stop offset="1" stop-color="#42f59b"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(256 256) scale(4.25) translate(-46 -52)">
+    <path d="M15 11Q46 -1 77 11Q90 44 72 72Q60 88 46 100Q32 88 20 72Q2 44 15 11Z" fill="url(#bymeLogoGrad)"/>
+    <path d="M15 11Q46 -1 77 11Q90 44 72 72Q60 88 46 100Q32 88 20 72Q2 44 15 11Z" fill="#061229" transform="translate(46 52) scale(.86) translate(-46 -52)"/>
+    <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#bymeLogoGrad)"/>
+  </g>
+</svg>

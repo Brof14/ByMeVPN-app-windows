@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readServiceSource } from './helpers/service-source.mjs';
-import { readFrontendSource } from './helpers/frontend-source.mjs';
 
 // Checkout on Windows rewrites line endings, so compare against LF text.
 const read = path =>
@@ -23,11 +21,12 @@ const netcheck = read('service/src/tunnel/netcheck.rs');
 const config = read('service/src/tunnel/config.rs');
 const protector = read('service/src/protector.rs');
 const manifest = read('src-tauri/tauri.conf.json');
-const hooks = read('src-tauri/windows/installer-hooks.nsh');
+const setupInstaller = read('setup/src/install.rs');
+const buildSetup = read('scripts/build-setup.ps1');
 const build = read('src-tauri/build.rs');
-const clientService = readServiceSource();
-
-const app = readFrontendSource();
+const clientService = read('src-tauri/src/service.rs');
+const desktop = read('src-tauri/src/vpn_engine.rs');
+const app = read('ui/app.js');
 
 test('the watchdog never re-locks the engine it already holds', () => {
   const engine = read('service/src/tunnel/engine.rs');
@@ -38,7 +37,10 @@ test('the watchdog never re-locks the engine it already holds', () => {
   assert.match(engine, /pub fn stop\(&self\) -> Result<\(\), Failure> \{[\s\S]{0,400}self\.stop_owned\(\)/);
   const restart = engine.split('fn restart(')[1].split('fn shutdown(')[0];
   assert.doesNotMatch(restart, /self\.stop\(\)/);
-  assert.match(restart, /self\.release_core\(\)/);
+  // The repair does not stop the tunnel either: a VPN the user turned on keeps
+  // retrying and never switches itself off.
+  assert.doesNotMatch(restart, /self\.stop_owned\(\)/);
+  assert.match(restart, /report\.phase = Phase::Repairing/);
 });
 
 test('the service command set is closed: no path, program or shell argument', () => {
@@ -139,7 +141,7 @@ test('the core is a supervised child of the service, not of the app', () => {
   assert.doesNotMatch(clientService, /xray\.exe/);
   assert.doesNotMatch(clientService, /\.child\.kill\(\)/);
   assert.doesNotMatch(clientService, /wintun/);
-  assert.match(clientService, /Command::TunnelStart/);
+  assert.match(desktop, /Command::TunnelStart/);
 });
 
 test('only the pinned engine binaries are ever executed', () => {
@@ -192,14 +194,16 @@ test('the pipe is local-only, access-controlled and identity-checked', () => {
 });
 
 test('the installer registers the service and publishes the engine', () => {
-  assert.match(manifest, /"installerHooks": "windows\/installer-hooks\.nsh"/);
-  assert.match(manifest, /"\.\.\/service-bin\/": "service\/"/);
-  assert.match(hooks, /NSIS_HOOK_PREINSTALL/);
-  assert.match(hooks, /NSIS_HOOK_POSTINSTALL/);
-  assert.match(hooks, /--install --client/);
-  assert.match(hooks, /--engine/);
-  assert.match(hooks, /NSIS_HOOK_PREUNINSTALL/);
-  assert.match(hooks, /--uninstall/);
+  // The service travels inside the installer payload and is registered with
+  // the same command the app's own repair uses.
+  assert.match(buildSetup, /service\/ByMeVPNService\.exe/);
+  assert.match(buildSetup, /vendor\/runtime\/windows-x64/);
+  assert.match(setupInstaller, /const SERVICE_NAME: &str = "ByMeVPNService";/);
+  assert.match(setupInstaller, /"--install",/);
+  assert.match(setupInstaller, /"--client",/);
+  assert.match(setupInstaller, /"--engine",/);
+  assert.match(setupInstaller, /"--uninstall"/);
+  assert.match(setupInstaller, /const ENGINE_DIR: &str = "vendor\/runtime\/windows-x64";/);
   assert.match(host, /SERVICE_CONFIG_FAILURE_ACTIONS/);
   assert.match(host, /SC_ACTION_RESTART/);
 });

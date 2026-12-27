@@ -101,6 +101,9 @@ pub enum Command {
     /// Start the VPN core once without a TUN and report whether it opened its
     /// local test listener. Nothing on the machine is reconfigured.
     TunnelProbe { tunnel: TunnelSpec },
+    /// Check the pinned engine and read it once so Windows caches the file.
+    /// No process is started, no adapter is created and no route is touched.
+    Prewarm,
     /// Build, start and verify the tunnel. Everything privileged happens here.
     TunnelStart { tunnel: TunnelSpec },
     /// Stop the core and restore routes and DNS.
@@ -122,8 +125,16 @@ pub struct TunnelSpec {
     /// Port the endpoint listens on, used for the kill switch allowlist.
     pub endpoint_port: u16,
     pub bypass_ru: bool,
+    /// Ads and trackers are blocked unless the client explicitly asks for
+    /// them: a missing field means the safe, default-on behaviour.
+    #[serde(default = "default_ad_block")]
     pub ad_block: String,
     pub dns_mode: String,
+    /// Block QUIC (UDP 443) for traffic that would otherwise be proxied, so a
+    /// browser falls back to TCP at once instead of waiting out HTTP/3 inside
+    /// the tunnel. Absent in older clients, which means the safe default.
+    #[serde(default = "default_true")]
+    pub quic_block: bool,
     #[serde(default)]
     pub split_apps: Vec<String>,
     /// Session document exactly as the backend returned it.
@@ -134,6 +145,14 @@ pub struct TunnelSpec {
     pub probe_password: String,
     /// Arm the kernel kill switch before the first packet.
     pub kill_switch: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_ad_block() -> String {
+    "recommended".to_string()
 }
 
 /// A validated, normalised endpoint.
@@ -152,7 +171,7 @@ impl Command {
         match self {
             Command::EndpointSet { host, port } => Ok(Some(Endpoint::parse(host, *port)?)),
             Command::TunnelProbe { tunnel } | Command::TunnelStart { tunnel } => {
-                check_tunnel_spec(tunnel).map_err(|_| ProtocolError::BadTunnel)?;
+                crate::tunnel::spec::check_wire(tunnel).map_err(|_| ProtocolError::BadTunnel)?;
                 Ok(None)
             }
             _ => Ok(None),
@@ -171,6 +190,7 @@ impl Command {
             Command::NetworkRecover => "network-recover",
             Command::Diagnostics => "diagnostics",
             Command::Logs { .. } => "logs",
+            Command::Prewarm => "prewarm",
             Command::TunnelProbe { .. } => "tunnel-probe",
             Command::TunnelStart { .. } => "tunnel-start",
             Command::TunnelStop => "tunnel-stop",
@@ -182,63 +202,13 @@ impl Command {
     pub fn read_only(&self) -> bool {
         matches!(
             self,
-            Command::Ping | Command::Status | Command::Diagnostics | Command::Logs { .. }
+            Command::Ping
+                | Command::Status
+                | Command::Diagnostics
+                | Command::Logs { .. }
+                | Command::Prewarm
         )
     }
-}
-
-/// Largest session document the client may send. A real session is under 2 KiB.
-pub const MAX_SESSION_BYTES: usize = 8 * 1024;
-/// Upper bound on split-tunnel entries, matching the builder's own limit.
-pub const MAX_SPLIT_APPS: usize = 256;
-/// Shortest accepted attestation password.
-pub const MIN_PROBE_PASSWORD: usize = 16;
-/// Longest accepted attestation password.
-pub const MAX_PROBE_PASSWORD: usize = 64;
-
-/// Validates the complete tunnel payload at the wire boundary, before any
-/// privileged command can be dispatched. Kept beside the wire types so the
-/// transport layer does not depend on the tunnel implementation.
-pub fn check_tunnel_spec(spec: &TunnelSpec) -> Result<(), String> {
-    let fail = || "Приложение передало недопустимые настройки VPN.".to_string();
-    Endpoint::parse(&spec.endpoint_host, spec.endpoint_port).map_err(|_| fail())?;
-    if !matches!(spec.dns_mode.as_str(), "cloudflare" | "adguard" | "google") {
-        return Err(fail());
-    }
-    if !matches!(spec.ad_block.as_str(), "none" | "basic" | "recommended") {
-        return Err(fail());
-    }
-    if spec.split_apps.len() > MAX_SPLIT_APPS {
-        return Err(fail());
-    }
-    for app in &spec.split_apps {
-        if app.len() > 260 || app.chars().any(char::is_control) {
-            return Err(fail());
-        }
-    }
-    if !spec.session.is_object() {
-        return Err(fail());
-    }
-    let bytes = serde_json::to_vec(&spec.session).map_err(|_| fail())?;
-    if bytes.is_empty() || bytes.len() > MAX_SESSION_BYTES {
-        return Err(fail());
-    }
-    if spec.session.to_string().contains('\u{0}') {
-        return Err(fail());
-    }
-    if spec.probe_port == 0 {
-        return Err(fail());
-    }
-    let password = &spec.probe_password;
-    if password.len() < MIN_PROBE_PASSWORD
-        || password.len() > MAX_PROBE_PASSWORD
-        || !password
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-    {
-        return Err(fail());
-    }
-    Ok(())
 }
 
 impl Endpoint {

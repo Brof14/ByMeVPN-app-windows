@@ -683,6 +683,7 @@ fn selftest_spec() -> crate::protocol::TunnelSpec {
         bypass_ru: true,
         ad_block: "none".to_string(),
         dns_mode: "cloudflare".to_string(),
+        quic_block: true,
         split_apps: Vec::new(),
         session: serde_json::json!({
             "protocol": "vless",

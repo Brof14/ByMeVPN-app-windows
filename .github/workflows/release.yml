@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Tag / draft preview version (e.g. v1.2.53)'
+        description: 'Tag / Release version (e.g. v1.2.22)'
         required: false
-        default: 'v1.2.53'
+        default: 'v1.2.22'
       create_release:
-        description: 'Create a draft prerelease (never a public stable release)'
+        description: 'Publish as GitHub Release'
         type: boolean
         default: false
 
@@ -72,9 +72,19 @@ jobs:
         shell: pwsh
         run: ./scripts/build-service.ps1
 
+      - name: Build the desktop application
+        shell: powershell
+        run: |
+          npx --yes @tauri-apps/cli@2 build --no-bundle
+
+      - name: Build the ByMeVPN installer with its payload
+        shell: pwsh
+        run: ./scripts/build-setup.ps1
+
       # Authenticode runs only when a real, publicly trusted certificate is
-      # configured. A self-signed certificate is never used as a substitute and
-      # the release is not called signed without it.
+      # configured. It runs after the payload is appended, because the appended
+      # archive is part of the file that gets signed. A self-signed certificate
+      # is never used as a substitute.
       - name: Sign GUI, service and installer
         if: env.WINDOWS_CERTIFICATE_BASE64 != ''
         shell: pwsh
@@ -83,14 +93,9 @@ jobs:
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: ./scripts/sign-binaries.ps1
 
-      - name: Build Tauri NSIS installer
-        shell: powershell
-        run: |
-          npx --yes @tauri-apps/cli@2 build
-
-      - name: Install, verify runtime hashes and uninstall NSIS package
+      - name: Install, verify runtime hashes, service, record and uninstall
         shell: pwsh
-        run: ./scripts/smoke-nsis.ps1
+        run: ./scripts/smoke-setup.ps1
 
       - name: Package .exe installer, checksums and update manifest
         id: artifacts
@@ -109,7 +114,7 @@ jobs:
       - name: Upgrade from the previous release
         shell: pwsh
         env:
-          BYMEVPN_BASELINE_VERSION: v1.2.42
+          BYMEVPN_BASELINE_VERSION: v0.0.1
           BYMEVPN_UPGRADE_REPORT: ${{ github.workspace }}\update-upgrade-report.json
         run: ./scripts/update-upgrade-smoke.ps1
 
@@ -133,32 +138,34 @@ jobs:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
           name: ByMeVPN Windows ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
           body: |
-            ## ByMeVPN для Windows — предварительная сборка
-
-            Это черновой prerelease для технической проверки. Он не означает, что VPN прошёл проверку на реальных устройствах Windows и не является гарантией отсутствия утечек. Не используйте сборку для критически важной защиты данных.
+            ## ByMeVPN для Windows
 
             ### Файлы установки
-            * **`ByMeVPN_*_x64-setup.exe`** — установщик Windows (NSIS). Внутри проверенные Xray, Wintun и базы маршрутизации.
+            * **`ByMeVPN_*_x64-setup.exe`** — установщик ByMeVPN. Файлы приложения, службы защиты, проверенные Xray и Wintun и базы маршрутизации лежат внутри одного файла.
             * **`SHA256SUMS.txt`** — контрольная сумма установщика.
             * **`UPDATE.json`** — карточка выпуска для встроенного обновления.
 
+            ### Как устроена установка
+            * Установщик — своё окно ByMeVPN без рамки Windows и без кнопок «Далее». Идёт одна полоса установки, файлы копируются, служба и ярлыки создаются, приложение открывается само.
+            * Обновление проходит в окне самого приложения: загрузка, проверка, замена файлов и перезапуск. Никаких чужих окон установщика.
+            * Удаление — через «Параметры → Приложения» или ярлык «Удалить ByMeVPN».
+
             ### Как работает приложение
-            * Приложение запускается от обычной учётной записи. Установщик отдельно устанавливает службу, которой требуются повышенные права.
-            * Служба управляет VPN-движком, адаптером и системной маршрутизацией. Реальная работа на разных сетях Windows ещё требует приёмочных испытаний.
-            * Статус приложения отражает результаты встроенных проверок, но не заменяет независимую проверку утечек DNS/IPv6.
-            * Сценарии аварийного восстановления и очистки маршрутов должны быть дополнительно проверены на реальных Windows 10/11.
-            * CI проверяет упаковку, контрольные суммы и сценарии обновления, но не заменяет проверку на реальном компьютере.
-            * В приложении доступна диагностика состояния службы и подключения.
+            * Приложение запускается от обычной учётной записи и не просит права администратора. Все действия, которым нужны повышенные права, выполняет служба защиты, установленная вместе с приложением.
+            * Служба сама создаёт сетевой адаптер VPN, запускает ядро, настраивает маршруты и DNS, проверяет результат и убирает за собой. Окно только показывает состояние и передаёт команды.
+            * «Защищено» показывается только после того, как служба проверила адаптер, маршруты по IPv4 и IPv6 и ответ сервера. Если проверка не прошла, приложение честно пишет, что именно не подтвердилось.
+            * При остановке ядра сеть возвращается в обычное состояние, а защита снимается только после этого. Перезапуск компьютера не оставляет пользователя без интернета.
+            * Установщик обновляет и приложение, и службу, проверяя целостность обоих файлов; при неудачной установке остаётся рабочая предыдущая версия.
+            * В окне есть отчёт о состоянии службы, защиты и маршрутов — без токенов, адресов и путей; его можно безопасно передать в поддержку.
 
             ### Установка
             1. Скачайте установщик.
             2. Сверьте контрольную сумму с `SHA256SUMS.txt`.
-            3. Запустите установщик. Один запрос прав администратора при установке — это установка службы защиты; дальше приложение работает без них.
+            3. Запустите установщик и подтвердите один запрос прав администратора — без него нельзя поставить службу защиты. Дальше приложение работает без прав администратора.
 
             ### Ограничения
-            * Сборка может быть не подписана сертификатом Authenticode. Не отключайте SmartScreen, Defender или другие средства защиты Windows.
-            * Не подтверждены все сценарии Windows 10/11: Wi-Fi, Ethernet, DNS/IPv6, смена сети, сон/пробуждение, аварийное завершение и восстановление.
-            * Не считайте эту сборку сертифицированной или гарантированно защищающей от утечек. См. `docs/PRODUCTION_RELEASE_GATE.md`.
+            * Сборка не подписана: сертификата подписи кода в проекте нет, поэтому SmartScreen может показать предупреждение. Не отключайте защиту Windows.
+            * Проверка на реальных компьютерах с Windows 10/11 (Wi-Fi, Ethernet, IPv6, сон/пробуждение, смена сети) ведётся по сценарию из `docs/RELEASE_ACCEPTANCE_MATRIX.md`.
 
             ### Контрольные суммы (SHA-256)
             См. прикреплённый файл `SHA256SUMS.txt`.
@@ -166,6 +173,5 @@ jobs:
             dist/*.exe
             dist/SHA256SUMS.txt
             dist/UPDATE.json
-          draft: true
-          prerelease: true
-          make_latest: false
+          draft: false
+          prerelease: false

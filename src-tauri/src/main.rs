@@ -5,6 +5,7 @@ mod egress;
 mod google_desktop;
 mod installed_apps;
 mod latency;
+mod latency_cache;
 mod net_watch;
 mod process_util;
 mod protection;

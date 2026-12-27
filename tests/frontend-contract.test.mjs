@@ -521,11 +521,15 @@ test('server catalog does not retry authorization errors and explains recovery',
   assert.match(app.eval("serverCatalogErrorMessage('API temporarily unavailable (HTTP 503)')"), /temporarily unavailable/i);
 });
 
-test('cached server catalogs do not present stale latency as current', () => {
+test('cached server catalogs keep fresh latency and clear stale values', () => {
   const app = harness();
   const result = app.eval("sanitizeCachedServerCatalog([{code:'node-a',supported:true,ping:42,ping_method:'tcp_rtt'}])");
   assert.equal(result[0].ping, 0);
   assert.equal(result[0].ping_method, 'tcp_rtt');
+  const fresh = app.eval("sanitizeCachedServerCatalog([{code:'node-a',supported:true,ping:42,rtt_ms:42,ping_method:'tcp_rtt',config:{password:'secret'}}], true)");
+  assert.equal(fresh[0].ping, 42);
+  assert.equal(fresh[0].rtt_ms, 42);
+  assert.equal(fresh[0].config, undefined);
 });
 
 test('automatic server choice uses the quickest measured proxy latency across supported protocols', () => {

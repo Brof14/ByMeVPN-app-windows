@@ -3,6 +3,7 @@ pub mod egress;
 pub mod google_desktop;
 pub mod installed_apps;
 pub mod latency;
+pub mod latency_cache;
 pub mod net_watch;
 pub mod process_util;
 pub mod protection;

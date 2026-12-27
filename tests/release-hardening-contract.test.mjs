@@ -65,6 +65,7 @@ test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and 
 
 test('catalogue latency is a median of several handshakes, never the minimum', () => {
   const latency = read('src-tauri/src/latency.rs');
+  const latencyCache = read('src-tauri/src/latency_cache.rs');
   // One discarded warm-up, several timed samples, median reported.
   assert.match(latency, /const SAMPLES: usize = 3;/);
   assert.match(latency, /pub fn summarize\(samples: &\[u32\]\) -> Option<\(u32, u32, u32\)>/);
@@ -74,9 +75,9 @@ test('catalogue latency is a median of several handshakes, never the minimum', (
   // The service uses it for every row and labels what the number is.
   assert.match(native, /crate::latency::probe\(/);
   assert.match(native, /"ping_method": "tcp_rtt"/);
-  assert.match(native, /rtt_min_ms/);
-  assert.match(native, /rtt_max_ms/);
-  assert.match(native, /rtt_loss_percent/);
+  assert.match(latencyCache, /rtt_min_ms/);
+  assert.match(latencyCache, /rtt_max_ms/);
+  assert.match(latencyCache, /rtt_loss_percent/);
   // The old "take the smaller of two handshakes" shortcut is gone: a lucky
   // number must not be presented as the server distance.
   assert.doesNotMatch(native, /RTT_RECHECK_ABOVE_MS/);
@@ -85,7 +86,7 @@ test('catalogue latency is a median of several handshakes, never the minimum', (
   // One slot per row, and the catalogue never waits longer than the probes.
   assert.match(native, /Semaphore::new\(rtt_targets\.len\(\)\.min\(32\)\)/);
   assert.match(native, /JoinSet::new\(\)/);
-  assert.match(native, /server\["rtt_ms"\] = json!\(latency\.median\)/);
+  assert.match(latencyCache, /server\["rtt_ms"\] = json!\(latency\.median\)/);
   assert.match(native, /timeout\(rtt_budget \+ Duration::from_millis\(250\), collect\)/);
   // A live tunnel skips the direct probe: connect() there is answered locally,
   // which would read as a one-millisecond server.
@@ -159,8 +160,8 @@ test('a repeat connect skips the second core start instead of paying for it twic
   assert.match(engine, /self\.forget_probe\(\);/);
   // Readiness is polled far more often than the old 80 ms tick, so the tunnel
   // is reported as soon as Windows actually selects it.
-  assert.match(engine, /const ADAPTER_POLL: Duration = Duration::from_millis\(20\);/);
-  assert.match(engine, /const ROUTE_POLL: Duration = Duration::from_millis\(25\);/);
+  assert.match(engine, /const ADAPTER_POLL: Duration = Duration::from_millis\(10\);/);
+  assert.match(engine, /const ROUTE_POLL: Duration = Duration::from_millis\(12\);/);
   // The subscription check and the session request no longer run one after
   // the other.
   assert.match(native, /let subscription_task = \{/);

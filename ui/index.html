@@ -295,7 +295,7 @@
               <span class="tab-label" data-i18n="nav_account">Аккаунт</span>
             </button>
           </nav>
-          <span class="sidebar-version">v0.0.15</span>
+          <span class="sidebar-version">v0.0.16</span>
         </aside>
 
         <!-- Right Content Frame -->
@@ -626,49 +626,47 @@
                 <div class="mobile-sheet-drag" aria-hidden="true"></div>
                 <div class="mobile-server-sheet-title">
                   <h2 data-i18n="server_sheet_title">Серверы</h2>
-                  <button type="button" id="btn-back-from-servers" class="mobile-sheet-close"
-                    data-i18n-title="window_close" aria-label="Закрыть">×</button>
+                  <div class="server-sheet-actions">
+                    <button type="button" id="btn-refresh-servers" class="mobile-sheet-action"
+                      aria-label="Обновить серверы" data-i18n-title="refresh_servers" title="Обновить серверы">
+                      <svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/></svg>
+                    </button>
+                    <button type="button" id="btn-back-from-servers" class="mobile-sheet-close"
+                      data-i18n-title="window_close" aria-label="Закрыть">×</button>
+                  </div>
                 </div>
-                <p class="mobile-server-sheet-desc" data-i18n="server_sheet_desc">Выберите страну или доверьтесь автоматике.</p>
                 <div class="servers-top-bar">
                   <div class="search-input-box">
                     <span class="search-icon" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.2 4.2"/></svg></span>
                     <input type="text" id="server-search-input" data-i18n-placeholder="server_search_placeholder" placeholder="Поиск сервера или страны..." />
                   </div>
-                  <button type="button" id="btn-refresh-servers" class="btn-refresh-servers" aria-label="Обновить серверы" data-i18n-title="refresh_servers" title="Обновить серверы">
-                    <span aria-hidden="true">↻</span>
-                    <span data-i18n="refresh_servers">Обновить</span>
-                  </button>
-                  <button type="button" id="btn-measure-server-latency" class="btn-refresh-servers btn-measure-server-latency" aria-label="Проверить задержку серверов" data-i18n-title="server_measure_latency" title="Проверить задержку серверов">
-                    <span aria-hidden="true">↻</span>
-                    <span data-latency-label data-i18n="server_measure_latency">Проверить задержку</span>
-                  </button>
                 </div>
+                <button type="button" id="btn-measure-server-latency" class="server-latency-action"
+                  aria-label="Проверить задержку серверов" data-i18n-title="server_measure_latency" title="Проверить задержку серверов">
+                  <svg class="byme-icon server-latency-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66"/><path d="M20 4v7h-7"/></svg>
+                  <span data-latency-label data-i18n="server_measure_latency">Проверить задержку</span>
+                </button>
                 <p class="server-latency-help" data-i18n="server_latency_help">Задержка — это время ответа самого сервера. VPN включать не нужно.</p>
+                <p id="server-latency-progress" class="server-latency-progress hidden" aria-live="polite"></p>
 
-                <!-- Two automatic modes: the fastest measured server, and the
-                     XHTTP mode for tethering. Both are automatic; the mobile
-                     nodes themselves never appear as separate rows. -->
+                <!-- Two automatic modes, matching ServerSelectionSheet.kt:
+                     radio first, title and current choice next. -->
                 <div class="recommended-server-grid">
                   <button type="button" id="recommended-server-auto" class="glass-card recommended-server-card selected" data-server-code="auto" aria-pressed="true">
-                    <div class="rec-icon-badge" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="currentColor"><path d="m12 2.4 2.35 7.25L21.6 12l-7.25 2.35L12 21.6l-2.35-7.25L2.4 12l7.25-2.35L12 2.4Z"/></svg></div>
+                    <div class="radio-selection-dot" aria-hidden="true"></div>
                     <div class="rec-server-info">
                       <strong data-i18n="profile_fastest">Авто · Самый быстрый</strong>
                       <span data-i18n="server_auto_desc">Подберём сервер с наименьшей задержкой</span>
                     </div>
-                    <div class="radio-selection-dot"></div>
                   </button>
                   <button type="button" id="recommended-server-mobile" class="glass-card recommended-server-card" data-server-code="mobile" aria-pressed="false">
-                    <div class="rec-icon-badge" aria-hidden="true"><svg class="byme-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 18v-3M9 18v-6M14 18V9M19 18V5"/></svg></div>
+                    <div class="radio-selection-dot" aria-hidden="true"></div>
                     <div class="rec-server-info">
                       <strong data-i18n="profile_mobile">Авто · Мобильный интернет</strong>
                       <span data-i18n="profile_mobile_desc">Устойчивее при раздаче с телефона</span>
                     </div>
-                    <div class="radio-selection-dot"></div>
                   </button>
                 </div>
-
-                <div class="section-micro-label" data-i18n="available_servers">СТРАНЫ</div>
 
                 <!-- Server List -->
                 <div id="servers-dynamic-list" class="servers-cards-stack">
@@ -1000,7 +998,7 @@
                 <div class="android-support-card-group">
                   <button type="button" class="android-support-row" id="card-support-about">
                     <span class="android-support-row-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg></span>
-                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="0.0.15">Версия 0.0.15</span></span>
+                    <span class="android-support-row-copy"><strong data-i18n="support_about">О приложении</strong><span class="version-num" data-app-version="0.0.16">Версия 0.0.16</span></span>
                     <span class="android-support-row-arrow" aria-hidden="true">›</span>
                   </button>
                   <button type="button" class="android-support-row" id="card-support-legal">
@@ -1116,7 +1114,7 @@
                         <path d="M12 51C21 26 35 34 46 44C57 34 72 26 80 51C71 75 58 67 46 55C34 67 21 75 12 51ZM17 51C24 61 31 59 41 51C31 42 23 40 17 51ZM51 51C62 59 70 61 75 51C69 40 61 42 51 51Z" fill="url(#vShieldGrad)"/>
                       </svg>
                     </div>
-                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="0.0.15">Версия 0.0.15</span></span>
+                <span class="version-text">ByMeVPN <span class="version-num" data-app-version="0.0.16">Версия 0.0.16</span></span>
                   </div>
                 </div>
               </section>

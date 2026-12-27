@@ -46,9 +46,9 @@ const ADAPTER_DEADLINE: Duration = Duration::from_millis(4000);
 /// back. Six seconds covers several of the core's own retries.
 const ROUTE_DEADLINE: Duration = Duration::from_millis(6000);
 /// Poll interval while waiting for the tunnel to own public traffic.
-const ROUTE_POLL: Duration = Duration::from_millis(25);
+const ROUTE_POLL: Duration = Duration::from_millis(12);
 /// Poll interval while waiting for the adapter to appear.
-const ADAPTER_POLL: Duration = Duration::from_millis(20);
+const ADAPTER_POLL: Duration = Duration::from_millis(10);
 /// How long a successful TUN-free probe is trusted for the same server and
 /// the same options.
 ///
@@ -422,7 +422,7 @@ impl Tunnel {
                 listener = true;
                 break;
             }
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(10));
         }
         let running = child.running();
         let exit_code = if running { None } else { child.exit_code() };

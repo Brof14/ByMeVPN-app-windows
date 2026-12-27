@@ -2884,3 +2884,165 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   #tab-home .no-plan-trial-dock h3 { font-size: 18px; }
   #tab-home .trial-feature-list { display: none; }
 }
+
+/* ServerSelectionSheet.kt parity: one header with icon actions, a full-width
+   latency action, stacked automatic modes and 72px country rows. */
+#tab-servers.active { background: rgba(0, 0, 0, .62); }
+#tab-servers .servers-view-container {
+  max-height: min(94dvh, 780px);
+  padding: 12px 20px 24px;
+  border-radius: 24px 24px 0 0;
+  background: linear-gradient(180deg, #0a1836 0%, #08142e 100%);
+  scrollbar-width: thin;
+  scrollbar-color: #244579 transparent;
+}
+#tab-servers .mobile-sheet-drag { margin-bottom: 14px; background: #2b4d82; }
+#tab-servers .mobile-server-sheet-title { gap: 12px; }
+#tab-servers .mobile-server-sheet-title h2 { font-size: 26px; letter-spacing: -.9px; }
+#tab-servers .server-sheet-actions { display: flex; align-items: center; gap: 8px; }
+#tab-servers .mobile-sheet-action,
+#tab-servers .mobile-sheet-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid #1c3566;
+  border-radius: 12px;
+  background: #0d1e3f;
+  color: #9eb4d4;
+  font: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+#tab-servers .mobile-sheet-action { color: #5cc8ff; }
+#tab-servers .mobile-sheet-action svg { width: 18px; height: 18px; }
+#tab-servers .mobile-sheet-action:hover,
+#tab-servers .mobile-sheet-close:hover { border-color: #2b4d82; background: #12284f; color: #f0f6ff; }
+#tab-servers .mobile-sheet-action:disabled { opacity: .55; cursor: default; }
+#tab-servers .mobile-sheet-action:disabled svg { animation: server-latency-spin 850ms linear infinite; }
+#tab-servers .servers-top-bar { margin: 14px 0 10px; }
+#tab-servers .search-input-box {
+  flex: 1 1 100%;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid #1b3664;
+  border-radius: 14px;
+  background: #07122b;
+}
+#tab-servers .search-input-box input { font-size: 13.5px; }
+#tab-servers .search-icon { display: grid; place-items: center; color: #6d86ab; }
+#tab-servers .search-icon svg { width: 17px; height: 17px; }
+#tab-servers .server-latency-action {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid #1b3664;
+  border-radius: 14px;
+  background: #0d1e3f;
+  color: #2ee9b8;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color .16s ease, background .16s ease;
+}
+#tab-servers .server-latency-action:hover { border-color: rgba(46, 233, 184, .45); background: #10264c; }
+#tab-servers .server-latency-action:disabled { opacity: .62; cursor: default; }
+#tab-servers .server-latency-icon { flex: 0 0 17px; width: 17px; height: 17px; }
+#tab-servers .server-latency-action[aria-busy="true"] .server-latency-icon {
+  animation: server-latency-spin 850ms linear infinite;
+}
+#tab-servers .server-latency-help { margin: 8px 2px 0; color: #6d86ab; font-size: 11.5px; line-height: 1.45; }
+#tab-servers .server-latency-progress { margin: 6px 2px 0; color: #9eb4d4; font-size: 12px; }
+#tab-servers .server-latency-progress.hidden { display: none; }
+#tab-servers .recommended-server-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 16px 0 18px;
+}
+#tab-servers .recommended-server-grid .recommended-server-card { margin: 0; }
+#tab-servers .recommended-server-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 68px;
+  padding: 10px 14px;
+  border: 1px solid #1b3664;
+  border-radius: 16px;
+  background: #0c1d40;
+  box-shadow: none;
+  text-align: left;
+  transition: border-color .16s ease, background .16s ease;
+}
+#tab-servers .recommended-server-card:hover { border-color: #2b4d82; background: #10244a; }
+#tab-servers .recommended-server-card.selected { border: 1.5px solid #2ee9b8; background: rgba(46, 233, 184, .08); }
+#tab-servers .recommended-server-card .rec-server-info { gap: 3px; }
+#tab-servers .recommended-server-card .rec-server-info strong { font-size: 13.5px; font-weight: 700; }
+#tab-servers .recommended-server-card .rec-server-info span {
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#tab-servers .radio-selection-dot {
+  flex: 0 0 21px;
+  width: 21px;
+  height: 21px;
+  border: 1.4px solid #5b7196;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+}
+#tab-servers .recommended-server-card.selected .radio-selection-dot,
+#tab-servers .server-stack-item.selected .radio-selection-dot {
+  display: grid;
+  place-items: center;
+  border-color: #2ee9b8;
+  background: #2ee9b8;
+  box-shadow: none;
+}
+#tab-servers .recommended-server-card.selected .radio-selection-dot::after,
+#tab-servers .server-stack-item.selected .radio-selection-dot::after {
+  content: '✓';
+  color: #07152f;
+  font-size: 12px;
+  font-weight: 900;
+}
+#tab-servers .server-stack-item:not(.selected) .radio-selection-dot::after { content: none; }
+#tab-servers .servers-cards-stack {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  max-height: none;
+  overflow: visible;
+}
+#tab-servers .server-stack-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 72px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid #1b3664;
+  border-radius: 16px;
+  background: #0c1d40;
+  box-shadow: none;
+  text-align: left;
+  transition: border-color .16s ease, background .16s ease;
+}
+#tab-servers .server-stack-item:hover { border-color: #2b4d82; background: #10244a; }
+#tab-servers .server-stack-item.selected { border: 1.5px solid #2ee9b8; background: rgba(46, 233, 184, .08); }
+#tab-servers .server-item-flag { display: grid; place-items: center; flex: 0 0 28px; font-size: 24px; line-height: 1.1; }
+#tab-servers .server-item-text { gap: 5px; }
+#tab-servers .server-item-text strong { font-size: 13.5px; font-weight: 700; }
+#tab-servers .server-item-text > span { color: #8da3c2; font-size: 11px; }
+#tab-servers .server-item-meta { gap: 7px; }
+#tab-servers .mobile-server-sheet-footnote { margin-top: 18px; color: #6d86ab; font-size: 11px; }

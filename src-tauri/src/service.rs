@@ -1158,7 +1158,7 @@ pub async fn get_servers(
     } else {
         Duration::from_millis(900)
     };
-    let mut rtt_targets = Vec::new();
+    let mut rtt_targets: Vec<(String, String, u16, String)> = Vec::new();
     let mut normalized = Vec::with_capacity(servers.len());
     for server in servers {
         let config = server.get("config").unwrap_or(server);
@@ -1265,7 +1265,8 @@ pub async fn get_servers(
         // the list stayed in "queued" for minutes and the value it produced
         // included Xray and TLS work instead of the network latency.
         if supported && valid_endpoint && active_tunnel.is_none() {
-            rtt_targets.push((code.to_string(), host.clone(), port as u16));
+            let ping_key = server_ping_cache_key(&code, config);
+            rtt_targets.push((code.to_string(), host.clone(), port as u16, ping_key));
         }
         normalized.push(json!({"code":code, "name":name, "name_en":name_en,
             "country":country, "country_en":country_en, "country_code":code_upper,
@@ -1275,31 +1276,45 @@ pub async fn get_servers(
             "flag":flag, "supported":supported,
             "ping":0, "rtt_ms":0}));
     }
-    // One TCP handshake per endpoint answers the question the list asks —
-    // which server is near — without a process or a payload. The values are
-    // joined back into the catalogue itself: background latency events used to
-    // arrive after the rows were painted, so every server read "not tested".
+    // One TCP handshake per endpoint, joined into the catalogue itself.
     let mut latencies: HashMap<String, crate::latency::Latency> = HashMap::new();
+    let mut failed_codes: Vec<String> = Vec::new();
+    // Fresh successes (10 min) and failures (30 s) are reused; a manual check
+    // always probes again. The cache lives in its own module.
+    let rtt_targets = crate::latency_cache::prepare_targets(
+        rtt_targets,
+        force_probe.unwrap_or(false),
+        &mut latencies,
+        &mut failed_codes,
+    );
+    let probe_keys = crate::latency_cache::probe_keys(&rtt_targets);
     if should_probe && !rtt_targets.is_empty() {
         // One slot per row: a fixed cap of 12 left every server past the
         // twelfth queued behind the timeout, so its row showed no value at all.
         let slots = std::sync::Arc::new(tokio::sync::Semaphore::new(rtt_targets.len().min(32)));
         let mut tasks = tokio::task::JoinSet::new();
-        for (code, host, port) in rtt_targets {
+        for (code, host, port, key) in rtt_targets {
             let slots = slots.clone();
             tasks.spawn(async move {
                 let Ok(_permit) = slots.acquire_owned().await else {
                     return None;
                 };
-                crate::latency::probe(&host, port, rtt_budget)
-                    .await
-                    .map(|latency| (code, latency))
+                let latency = crate::latency::probe(&host, port, rtt_budget).await;
+                Some((code, key, latency))
             });
         }
+        let mut seen_keys: Vec<String> = Vec::new();
         let collect = async {
             while let Some(joined) = tasks.join_next().await {
-                if let Ok(Some((code, rtt))) = joined {
-                    latencies.insert(code, rtt);
+                if let Ok(Some((code, key, latency))) = joined {
+                    seen_keys.push(key.clone());
+                    crate::latency_cache::record(
+                        latency,
+                        &key,
+                        code,
+                        &mut latencies,
+                        &mut failed_codes,
+                    );
                 }
             }
         };
@@ -1307,24 +1322,9 @@ pub async fn get_servers(
         // open; unanswered rows simply stay unmeasured. The wait covers the
         // probing budget, because a median needs more than one handshake.
         let _ = tokio::time::timeout(rtt_budget + Duration::from_millis(250), collect).await;
+        crate::latency_cache::remember_timeouts(probe_keys, seen_keys, &mut failed_codes);
     }
-    for server in normalized.iter_mut() {
-        let code = server
-            .get("code")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        if let Some(latency) = latencies.get(&code).copied() {
-            // The median is the answer; the range and the failed share travel
-            // with it so a jumpy connection is visible in the UI.
-            server["ping"] = json!(latency.median);
-            server["rtt_ms"] = json!(latency.median);
-            server["rtt_min_ms"] = json!(latency.min);
-            server["rtt_max_ms"] = json!(latency.max);
-            server["rtt_samples"] = json!(latency.samples);
-            server["rtt_loss_percent"] = json!(latency.loss_percent());
-        }
-    }
+    crate::latency_cache::apply(&mut normalized, &latencies, &failed_codes);
     // The server in use keeps the value measured while Windows still routed
     // normally, instead of a tunnel-local millisecond.
     if let Some((node_code, cached_ping, port, password)) = active_tunnel {

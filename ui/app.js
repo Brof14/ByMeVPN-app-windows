@@ -1344,7 +1344,7 @@ const SERVER_CATALOG_FIELDS = [
   'protocol', 'security'
 ];
 
-function sanitizeCachedServerCatalog(value) {
+function sanitizeCachedServerCatalog(value, fresh = false) {
   if (!Array.isArray(value)) return [];
   return value.slice(0, 200).flatMap(server => {
     if (!server || typeof server !== 'object' ||
@@ -1357,17 +1357,27 @@ function sanitizeCachedServerCatalog(value) {
     if (['tcp_rtt', 'vpn_https', 'tcp_connect'].includes(server.ping_method)) {
       safe.ping_method = server.ping_method;
     }
-    // Cached catalog entries can outlive the network and server settings.
-    // Never show an old measurement as current latency.
+    // A fresh measurement (Android: 10 minute cache window) stays visible;
+    // an old catalog never presents stale latency as current.
     safe.ping = 0;
     safe.rtt_ms = 0;
+    if (fresh) {
+      for (const field of ['ping', 'rtt_ms', 'rtt_min_ms', 'rtt_max_ms', 'rtt_loss_percent']) {
+        const number = Number(server[field]);
+        if (Number.isFinite(number) && Math.abs(number) <= 100000) safe[field] = number;
+      }
+    }
     return [safe];
   });
 }
 
 function readServerCatalogCache() {
   try {
-    return sanitizeCachedServerCatalog(JSON.parse(localStorage.getItem(SERVER_CATALOG_CACHE_KEY) || 'null'));
+    const cached = JSON.parse(localStorage.getItem(SERVER_CATALOG_CACHE_KEY) || 'null');
+    const savedAt = Number(cached?.savedAt || 0);
+    const age = Date.now() - savedAt;
+    const fresh = !Array.isArray(cached) && savedAt > 0 && age >= 0 && age < 10 * 60 * 1000;
+    return sanitizeCachedServerCatalog(Array.isArray(cached) ? cached : cached?.servers, fresh);
   } catch (_) {
     return [];
   }
@@ -1375,8 +1385,8 @@ function readServerCatalogCache() {
 
 function saveServerCatalogCache(servers) {
   try {
-    const safe = sanitizeCachedServerCatalog(servers);
-    if (safe.length) localStorage.setItem(SERVER_CATALOG_CACHE_KEY, JSON.stringify(safe));
+    const safe = sanitizeCachedServerCatalog(servers, true);
+    if (safe.length) localStorage.setItem(SERVER_CATALOG_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), servers: safe }));
   } catch (_) {
     // Storage is only a convenience; the live API remains authoritative.
   }
@@ -1573,6 +1583,11 @@ function showAppShell(options = {}) {
     setTimeout(() => { if (state.user) void refreshAccountSnapshot(); }, 500);
   } else {
     void refreshAccountSnapshot();
+  }
+  if (!state.servers.length) state.servers = readServerCatalogCache();
+  if (state.servers.length) {
+    state.measurementsAt = Date.now();
+    renderServersList();
   }
   void loadAvailableServers();
   void loadPricingCatalog();
@@ -4399,10 +4414,15 @@ function renderServersList(filter = state.serverSearchQuery) {
   syncProfileButtons();
   const container = document.getElementById('servers-dynamic-list');
   if (!container) return;
+  const progress = document.getElementById('server-latency-progress');
+  if (progress) {
+    const checking = state.servers.filter(s => Number(s?.ping) === -3).length;
+    const queued = state.servers.filter(s => Number(s?.ping) === -4).length;
+    progress.classList.toggle('hidden', !checking && !queued);
+    progress.textContent = checking || queued ? uiText(`Проверяем: ${checking} · в очереди: ${queued}`, `Checking: ${checking} · queued: ${queued}`) : '';
+  }
   container.replaceChildren();
   const q = String(filter ?? '').toLocaleLowerCase().trim();
-  const favorites = new Set(Array.isArray(state.settings.favoriteServers)
-    ? state.settings.favoriteServers : []);
   // Known popular countries come first; every other country returned by the
   // catalog is appended so no paid location is hidden from the list.
   const knownCodes = new Set(COUNTRY_PROFILES.map(profile => profile.code));
@@ -4422,9 +4442,7 @@ function renderServersList(filter = state.serverSearchQuery) {
     .map(countryProfileServer)
     .filter(Boolean)
     .filter(s => !q || [s.name, s.name_en, s.country, s.country_en, s.city, s.city_en]
-      .some(value => String(value || '').toLocaleLowerCase().includes(q)))
-    // Starred servers stay at the top; the rest keep the catalog order.
-    .sort((a, b) => Number(favorites.has(b.code)) - Number(favorites.has(a.code)));
+      .some(value => String(value || '').toLocaleLowerCase().includes(q)));
   if (!list.length) {
     const empty = document.createElement('p');
     empty.className = 'server-empty-message';
@@ -4481,27 +4499,8 @@ function renderServersList(filter = state.serverSearchQuery) {
     meta.append(latencyDot, ping);
     const dot = document.createElement('span');
     dot.className = 'radio-selection-dot';
-    const star = document.createElement('span');
-    const isFavorite = favorites.has(srv.code);
-    star.className = `server-favorite-star${isFavorite ? ' is-favorite' : ''}`;
-    star.setAttribute('role', 'button');
-    star.setAttribute('tabindex', '0');
-    star.setAttribute('aria-pressed', String(isFavorite));
-    star.setAttribute('aria-label', isFavorite
-      ? uiText('Убрать из избранного', 'Remove from favorites')
-      : uiText('В избранное', 'Add to favorites'));
-    star.textContent = isFavorite ? '★' : '☆';
-    const toggleFavorite = async (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      await setServerFavorite(srv.code, !isFavorite);
-    };
-    star.addEventListener('click', (event) => void toggleFavorite(event));
-    star.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter' || event.key === ' ') void toggleFavorite(event);
-    });
     details.append(meta);
-    card.append(flag, details, star, dot);
+    card.append(flag, details, dot);
     card.setAttribute('aria-label', `${serverDisplayName(srv)}, ${protocol.textContent}, ${transport || ''}, ${latencyInfo.label}`);
     card.addEventListener('click', () => void selectServer(srv));
     container.appendChild(card);

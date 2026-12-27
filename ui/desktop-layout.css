@@ -1397,3 +1397,83 @@ body:has(#view-auth:not(.hidden)) #winter-garland { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .auth-pine-garland { filter: none; }
 }
+
+/* Server sheet on desktop: one centered column like the Android sheet, not a
+   stretched two-column grid. */
+@media (min-width: 900px) {
+  .app-shell-layout .app-tab-pages:has(#tab-servers.active) { overflow-y: auto; }
+  .app-shell-layout .app-tab-pages > #tab-servers.active {
+    position: static !important;
+    inset: auto;
+    z-index: auto;
+    display: block !important;
+    width: min(100%, 780px) !important;
+    max-width: 780px !important;
+    height: auto;
+    min-height: 0;
+    margin: 0 auto;
+    padding: 100px 24px 34px !important;
+    overflow: visible;
+    background: transparent;
+  }
+  #tab-servers .servers-view-container {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #tab-servers .mobile-sheet-drag { display: none; }
+  #tab-servers .mobile-server-sheet-title h2 { font-size: 30px; letter-spacing: -1px; }
+  #tab-servers .server-sheet-actions { gap: 10px; }
+  #tab-servers .mobile-sheet-action,
+  #tab-servers .mobile-sheet-close { width: 40px; height: 40px; flex-basis: 40px; border-radius: 13px; }
+  #tab-servers .servers-top-bar { margin-bottom: 10px; }
+  #tab-servers .search-input-box { height: 46px; border-radius: 14px; }
+  #tab-servers .search-input-box input { font-size: 14px; }
+  #tab-servers .server-latency-action { min-height: 48px; font-size: 13.5px; }
+  #tab-servers .server-latency-help { margin: 8px 2px 0; font-size: 12px; }
+  #tab-servers .recommended-server-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin: 16px 0 20px;
+  }
+  #tab-servers .recommended-server-card {
+    min-height: 70px;
+    margin: 0;
+    padding: 10px 16px;
+    border: 1px solid #1b3664;
+    border-radius: 16px;
+    background: #0c1d40;
+  }
+  #tab-servers .recommended-server-card:hover { border-color: #2b4d82; background: #10244a; }
+  #tab-servers .recommended-server-card.selected { border: 1.5px solid #2ee9b8; background: rgba(46, 233, 184, .08); }
+  #tab-servers .recommended-server-card .rec-server-info strong { font-size: 14.5px; }
+  #tab-servers .recommended-server-card .rec-server-info span { font-size: 12px; }
+  #tab-servers .servers-cards-stack {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    max-height: none;
+    overflow: visible;
+  }
+  #tab-servers .server-stack-item {
+    min-height: 74px;
+    padding: 12px 16px;
+    border: 1px solid #1b3664;
+    border-radius: 16px;
+    background: #0c1d40;
+  }
+  #tab-servers .server-stack-item:hover { border-color: #2b4d82; background: #10244a; }
+  #tab-servers .server-stack-item.selected { border: 1.5px solid #2ee9b8; background: rgba(46, 233, 184, .08); }
+  #tab-servers .server-stack-item { cursor: pointer; }
+  #tab-servers .server-item-text strong { font-size: 14.5px; }
+  #tab-servers .server-item-text > span { font-size: 12px; }
+  #tab-servers .mobile-server-sheet-footnote { margin-top: 20px; }
+}

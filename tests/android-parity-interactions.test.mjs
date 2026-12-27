@@ -136,20 +136,17 @@ test('Windows autostart registry state is rolled back if settings persistence fa
   assert.equal(app.eval('state.settings.autoStart'), false);
 });
 
-test('a dropped server switches to another country automatically without a recovery state', async () => {
+test('a dropped server is reported once and waits for the user without reconnecting', async () => {
   const callbacks = [];
   // Two readings in a row are required before a single missed probe is taken
-  // as a lost tunnel; one is not enough to reconnect.
+  // as a lost tunnel; one is not enough to report a drop.
   const replies = [
     { connected: false, proof: 'tun_no_traffic' },
     { connected: false, proof: 'tun_no_traffic' },
     { connected: true, verified: true, connected_seconds: 1 }
   ];
-  const app = harness(async (command, args) => {
+  const app = harness(async command => {
     if (command === 'vpn_status') return replies.length > 1 ? replies.shift() : replies[0];
-    if (command === 'vpn_start') {
-      return { connected: true, verified: true, connected_seconds: 0, node_code: args.nodeCode };
-    }
     return null;
   }, {
     setInterval: callback => { callbacks.push(callback); return callbacks.length; },
@@ -158,7 +155,6 @@ test('a dropped server switches to another country automatically without a recov
   app.eval(`
     state.user = { id: 'user' };
     state.subscription = { status: 'active' };
-    state.settings.autoReconnect = true;
     state.vpnConnected = true;
     state.servers = [
       { code: 'de-1', name: 'Германия', country: 'Германия', supported: true, ping: 40, ping_method: 'tcp_rtt' },
@@ -170,42 +166,41 @@ test('a dropped server switches to another country automatically without a recov
   `);
   await callbacks[0]();
   await callbacks[0]();
-  // Падение сервера снимает нативную попытку вернуть тот же узел и сразу
-  // подключается к другой стране — промежуточного «восстанавливаем» нет.
   await new Promise(resolve => setTimeout(resolve, 0));
-  const started = app.calls.filter(call => call.command === 'vpn_start');
-  assert.equal(started.length, 1);
-  assert.equal(started[0].args.nodeCode, 'nl-1', 'the failed node must not be retried');
-  assert.ok(app.calls.some(call => call.command === 'vpn_stop'));
-  assert.equal(app.eval('state.vpnConnected'), true);
-  assert.equal(app.eval('state.vpnPhase'), 'connected');
-  assert.equal(app.eval('state.connectionError'), null);
-  assert.equal(app.eval('state.recoverySkippedServer'), null);
+  // Падение сервера только показывает ошибку: окно не переподключается и не
+  // меняет сервер без нажатия пользователя.
+  assert.equal(app.calls.filter(call => call.command === 'vpn_start').length, 0);
+  assert.equal(app.calls.filter(call => call.command === 'vpn_stop').length, 0);
+  assert.equal(app.eval('state.vpnConnected'), false);
+  assert.equal(app.eval('state.vpnPhase'), 'idle');
+  assert.match(app.eval('state.connectionError'), /прервано|lost/i);
+  assert.equal(app.eval('state.recoverySkippedServer'), undefined);
+  assert.doesNotMatch(source, /scheduleAutomaticConnectRetry|autoRetryTimer|reconnectPending/);
   // Аварийная защита может честно сообщать «Восстанавливаем защиту…»: это
   // состояние ядра, а не выдуманное состояние VPN. Запрет касается только
   // ложного восстановления соединения.
   assert.doesNotMatch(source, /Восстанавливаем (соединение|подключение|VPN)/);
 });
 
-test('auto reconnect does not show a false recovery state before any connection', async () => {
+test('status polling never invents a recovery state before any connection', async () => {
   const callbacks = [];
   const app = harness(async () => ({ connected: false, proof: 'disconnected' }), {
     setInterval: callback => { callbacks.push(callback); return callbacks.length; },
     clearInterval() {}
   });
-  app.eval("state.user = { id: 'user' }; state.settings.autoReconnect = true; startStatusPolling()");
+  app.eval("state.user = { id: 'user' }; startStatusPolling()");
   await callbacks[0]();
   assert.equal(app.calls.filter(call => call.command === 'vpn_status').length, 0);
-  assert.equal(app.eval('state.reconnectPending'), false);
+  assert.equal(app.eval('typeof state.reconnectPending'), 'undefined');
   assert.equal(app.eval('state.vpnPhase'), 'idle');
 });
 
-test('the power control cancels pending automatic retries on manual disconnect', async () => {
+test('the power control disconnects manually and never schedules automatic retries', async () => {
   const app = harness(async () => null);
-  app.eval("state.user = { id: 'user' }; state.subscription = { status: 'active' }; state.reconnectPending = true; state.vpnPhase = 'reconnecting'");
+  app.eval("state.user = { id: 'user' }; state.subscription = { status: 'active' }; state.vpnConnected = true; state.vpnPhase = 'connected'");
   await app.eval('toggleVpn()');
   assert.deepEqual(app.calls.map(call => call.command), ['vpn_stop']);
-  assert.equal(app.eval('state.reconnectPending'), false);
+  assert.equal(app.eval('typeof state.reconnectPending'), 'undefined');
   assert.equal(app.eval('state.vpnConnected'), false);
 });
 

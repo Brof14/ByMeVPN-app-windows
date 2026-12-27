@@ -40,7 +40,7 @@ test('the service keeps its configuration out of reach and cleans it on stop', (
   assert.match(read('service/src/tunnel/install.rs'), /remove_engine/);
 });
 
-test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and can reconnect', () => {
+test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and never reconnects by itself', () => {
   assert.match(native, /let mut revoke_session = false;/);
   assert.match(native, /should_restart_after_health_probe\(/);
   assert.match(native, /proof == TunnelProof::RoutingBypass/);
@@ -54,8 +54,13 @@ test('VPN watchdog tolerates one missed probe, fails closed on proven leak, and 
   assert.match(native, /revoke_session = true;/);
   assert.match(native, /if revoke_session \{/);
   assert.match(main, /vpn_status\(\s*watchdog\.clone\(\),\s*watchdog\.state/);
-  assert.match(main, /auto_reconnect_if_due\(watchdog\.clone\(\)\)/);
-  assert.match(main, /interval\(std::time::Duration::from_secs\(2\)\)/);
+  // The desktop watchdog only updates the tray and the network hint; the VPN
+  // starts and stops only when the user clicks.
+  const watchdogLoop = (main.split('let watchdog = app.handle().clone();')[1] || '').split('Ok(())')[0];
+  assert.doesNotMatch(watchdogLoop, /vpn_start|vpn_stop|auto_reconnect/);
+  assert.doesNotMatch(main, /auto_reconnect_if_due/);
+  assert.doesNotMatch(native, /ReconnectState/);
+  assert.match(watchdogLoop, /interval\(std::time::Duration::from_secs\(5\)\)/);
 });
 
 test('catalogue latency is a median of several handshakes, never the minimum', () => {
@@ -145,7 +150,9 @@ test('a repeat connect skips the second core start instead of paying for it twic
   // that check a moment ago is not measured again, which removes the largest
   // single cost of a connection.
   assert.match(engine, /fn spec_fingerprint\(spec: &TunnelSpec\) -> String/);
-  assert.match(engine, /const PROBE_TRUST: Duration = Duration::from_secs\(600\);/);
+  assert.match(engine, /const PROBE_TRUST: Duration = Duration::from_secs\(3600\);/);
+  assert.match(engine, /const ENGINE_VERIFY_TTL: Duration = Duration::from_secs\(600\);/);
+  assert.match(engine, /fn ensure_engine\(&self\) -> Result<\(\), Failure>/);
   assert.match(engine, /if let Some\(report\) = self\.trusted_probe\(&fingerprint\)/);
   assert.match(engine, /self\.remember_probe\(&fingerprint\)/);
   // A start that failed must be measured again, never trusted.

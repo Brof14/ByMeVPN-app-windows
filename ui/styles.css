@@ -3513,11 +3513,12 @@ button:disabled { cursor: not-allowed; opacity: .48; }
    One canonical shield across titlebar, sidebar, login, home and paywall. */
 .titlebar-logo, .sidebar-logo {
   flex: 0 0 auto;
-  background: url('./assets/byme-connect-shield.png') center / contain no-repeat;
+  background: url('./assets/byme-logo.png') center / contain no-repeat;
 }
-.titlebar-logo { width: 24px; height: 26px; }
-.sidebar-logo { width: 29px; height: 31px; }
+.titlebar-logo { width: 26px; height: 26px; border-radius: 50%; }
+.sidebar-logo { width: 30px; height: 30px; border-radius: 50%; }
 .titlebar-logo svg, .sidebar-logo svg { display: none; }
+.home-santa-hat, .hero-santa-hat { display: none; }
 .hero-shield-emblem { min-height: 116px; width: 132px; margin-inline: auto; }
 .hero-shield-emblem .auth-shield-svg { display: none; }
 .hero-shield-emblem::after {
@@ -3526,7 +3527,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   display: block;
   width: 124px;
   height: 124px;
-  background: url('./assets/byme-connect-shield.png') center / contain no-repeat;
+  background: url('./assets/byme-logo.png') center / contain no-repeat;
 }
 #vpn-power-ring .inner-shield-circle svg,
 #vpn-power-ring-off .inner-shield-circle svg,
@@ -3538,7 +3539,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   width: 95px;
   height: 95px;
   margin-inline: auto;
-  background: url('./assets/byme-connect-shield.png') center / contain no-repeat;
+  background: url('./assets/byme-logo.png') center / contain no-repeat;
 }
 .paywall-shield-box::after { width: 78px; height: 78px; }
 /* The desktop UI must not expose an unverified VPN power action when account

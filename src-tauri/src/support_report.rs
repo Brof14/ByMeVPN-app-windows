@@ -43,7 +43,7 @@ pub async fn vpn_support_report(app: AppHandle, ui: Option<Value>) -> Result<Str
     lines.push("Настройки:".to_string());
     let settings = crate::service::load_settings(&app);
     for key in [
-        "autoReconnect",
+        "autoConnect",
         "bypassRu",
         "splitTunneling",
         "killSwitch",

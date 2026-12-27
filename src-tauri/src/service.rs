@@ -20,6 +20,8 @@ use tauri::{AppHandle, Manager, State};
 use url::Url;
 use uuid::Uuid;
 
+mod profile_cache;
+
 const KEYRING_SERVICE: &str = "ByMeVPN";
 const ACCESS_KEY: &str = "access_token";
 const REFRESH_KEY: &str = "refresh_token";
@@ -168,81 +170,10 @@ pub struct AppState {
     pub google_gate: tokio::sync::Mutex<()>,
     // One Telegram session is allowed to authorize this desktop process at a time.
     pub telegram_ticket: Mutex<Option<(String, u64)>>,
-    /// Keeps the last successfully selected node so transient tunnel failures
-    /// can be retried without treating a failed first connection as recovery.
-    pub reconnect: Mutex<ReconnectState>,
     /// A failed startup/exit cleanup must remain visible to status polling
     /// until a later scoped recovery succeeds. Shared so the background
     /// cleanup can clear it once it has actually finished.
     pub network_recovery_required: Arc<Mutex<bool>>,
-}
-
-#[derive(Default)]
-pub struct ReconnectState {
-    armed: bool,
-    node_code: Option<String>,
-    attempt: usize,
-    next_attempt: Option<std::time::Instant>,
-}
-
-impl ReconnectState {
-    pub fn permits_retry(&self, enabled: bool, node_code: &Option<String>) -> bool {
-        enabled && self.armed && &self.node_code == node_code
-    }
-
-    pub fn connected(&mut self, node_code: String) {
-        self.armed = true;
-        self.node_code = Some(node_code);
-        self.attempt = 0;
-        self.next_attempt = None;
-    }
-
-    pub fn manually_stopped(&mut self) {
-        self.armed = false;
-        self.node_code = None;
-        self.attempt = 0;
-        self.next_attempt = None;
-    }
-
-    pub fn due_node(&mut self, enabled: bool, now: std::time::Instant) -> Option<String> {
-        const RETRY_DELAYS: [std::time::Duration; 5] = [
-            Duration::from_secs(2),
-            Duration::from_secs(4),
-            Duration::from_secs(8),
-            Duration::from_secs(16),
-            Duration::from_secs(30),
-        ];
-        if !enabled || !self.armed {
-            self.next_attempt = None;
-            return None;
-        }
-        let node_code = self.node_code.clone()?;
-        let due = match self.next_attempt {
-            Some(next) => now >= next,
-            None => {
-                self.next_attempt = Some(now + RETRY_DELAYS[0]);
-                false
-            }
-        };
-        if !due {
-            return None;
-        }
-        self.attempt = self.attempt.saturating_add(1);
-        let delay = RETRY_DELAYS[self.attempt.min(RETRY_DELAYS.len() - 1)];
-        self.next_attempt = Some(now + delay);
-        Some(node_code)
-    }
-
-    /// A network switch or a restored link invalidates the backoff built up
-    /// while the old path was down: retry on the next tick instead of waiting
-    /// out a delay that was earned by a network that no longer exists.
-    pub fn retry_now(&mut self) {
-        if !self.armed {
-            return;
-        }
-        self.attempt = 0;
-        self.next_attempt = Some(std::time::Instant::now());
-    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -457,7 +388,9 @@ enum RefreshError {
 }
 
 fn refresh_status_invalidates_session(status: StatusCode) -> bool {
-    matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN)
+    // Only an expired session invalidates the account. A temporary 403 from
+    // the API must not sign the user out or erase the cached profile.
+    matches!(status, StatusCode::UNAUTHORIZED)
 }
 
 async fn refresh(client: &Client) -> Result<(), RefreshError> {
@@ -589,6 +522,7 @@ async fn request_in_session(
                     Ok(()) => {}
                     Err(RefreshError::InvalidSession) => {
                         clear_secrets();
+                        profile_cache::clear(app);
                         return Err("Сеанс истёк. Войдите в аккаунт снова.".into());
                     }
                     Err(RefreshError::Unavailable(message)) => return Err(message),
@@ -665,7 +599,7 @@ fn parse_auth(value: &Value) -> Result<AuthResult, String> {
     })
 }
 
-async fn store_auth(value: Value, generation: u64) -> Result<AuthResult, String> {
+async fn store_auth(app: &AppHandle, value: Value, generation: u64) -> Result<AuthResult, String> {
     let parsed = parse_auth(&value)?;
     let _guard = REFRESH_LOCK.lock().await;
     require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))?;
@@ -686,9 +620,11 @@ async fn store_auth(value: Value, generation: u64) -> Result<AuthResult, String>
         save_secret(REFRESH_KEY, refresh).and_then(|_| save_secret(ACCESS_KEY, access))
     {
         clear_secrets();
+        profile_cache::clear(app);
         return Err(error);
     }
     clear_telegram_session();
+    profile_cache::save(app, &parsed);
     Ok(parsed)
 }
 
@@ -834,13 +770,16 @@ pub async fn telegram_check_session(
             .and_then(|_| save_secret(ACCESS_KEY, access_token))
         {
             clear_secrets();
+            profile_cache::clear(&app);
             return Err(err);
         }
         *ticket = None;
         clear_telegram_session();
+        let auth = AuthResult { user, subscription };
+        profile_cache::save(&app, &auth);
         return Ok(TelegramCheckResult {
             status: "approved".into(),
-            auth: Some(AuthResult { user, subscription }),
+            auth: Some(auth),
         });
     }
     Ok(TelegramCheckResult {
@@ -866,7 +805,7 @@ pub async fn auth_login(
         false,
     )
     .await?;
-    store_auth(value, generation).await
+    store_auth(&app, value, generation).await
 }
 
 #[tauri::command]
@@ -911,18 +850,12 @@ pub async fn auth_register(
         false,
     )
     .await?;
-    store_auth(value, generation).await
+    store_auth(&app, value, generation).await
 }
 
 /// One local shutdown path for manual disconnect, logout and cleanup retries.
 /// It only removes routes and DNS settings owned by the ByMeVPN adapter.
 async fn stop_tunnel_and_restore_network(state: &AppState) -> Result<(), String> {
-    state
-        .reconnect
-        .lock()
-        .map_err(|e| e.to_string())?
-        .manually_stopped();
-
     let tracked = state
         .tunnel
         .lock()
@@ -984,6 +917,7 @@ pub async fn auth_logout(app: AppHandle, state: State<'_, AppState>) -> Result<(
     let _guard = REFRESH_LOCK.lock().await;
     require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))?;
     clear_secrets();
+    profile_cache::clear(&app);
     *state.telegram_ticket.lock().map_err(|e| e.to_string())? = None;
     Ok(())
 }
@@ -1035,9 +969,7 @@ pub async fn auth_delete_account(
     require_same_session(generation, AUTH_GENERATION.load(Ordering::SeqCst))?;
     clear_telegram_session();
     clear_secrets();
-    if let Ok(mut reconnect) = state.reconnect.lock() {
-        reconnect.manually_stopped();
-    }
+    profile_cache::clear(&app);
     Ok(())
 }
 
@@ -1109,6 +1041,18 @@ async fn snapshot(app: &AppHandle) -> Result<Value, String> {
             object.insert("is_current".into(), json!(current));
         }
     }
+    if let (Ok(profile), Ok(sub)) = (
+        serde_json::from_value::<UserProfile>(user.clone()),
+        serde_json::from_value::<Subscription>(subscription.clone()),
+    ) {
+        profile_cache::save(
+            app,
+            &AuthResult {
+                user: profile,
+                subscription: Some(sub),
+            },
+        );
+    }
     Ok(
         json!({"user":user,"subscription":subscription,"devices":device_list,
         "devices_supported": devices.is_some()}),
@@ -1130,11 +1074,22 @@ pub async fn restore_session(app: AppHandle) -> Result<Option<AuthResult>, Strin
                 Ok(()) => {}
                 Err(RefreshError::InvalidSession) => {
                     clear_secrets();
+                    profile_cache::clear(&app);
                     return Ok(None);
                 }
                 Err(RefreshError::Unavailable(message)) => return Err(message),
             }
         }
+    }
+    // Paint the last confirmed account immediately. The session is still
+    // verified in the background, so a slow sign-in server never holds the
+    // window on the boot screen or flashes the login form.
+    if let Some(cached) = profile_cache::read(&app) {
+        let verify = app.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = snapshot(&verify).await;
+        });
+        return Ok(Some(cached));
     }
     let data = snapshot(&app).await?;
     let user: UserProfile = serde_json::from_value(data["user"].clone())
@@ -1561,7 +1516,7 @@ pub async fn auth_google(
         false,
     )
     .await?;
-    store_auth(result, generation).await
+    store_auth(&app, result, generation).await
 }
 
 /// Windows Desktop OAuth: server nonce + native system browser with PKCE.
@@ -1621,7 +1576,7 @@ pub async fn auth_google_desktop(
             false,
         )
         .await?;
-        store_auth(result, generation).await
+        store_auth(&app, result, generation).await
     } else {
         // Existing deployments that have not configured server exchange
         // retain the original PKCE flow and clear provider error codes.
@@ -1635,7 +1590,7 @@ pub async fn auth_google_desktop(
             false,
         )
         .await?;
-        store_auth(result, generation).await
+        store_auth(&app, result, generation).await
     }
 }
 
@@ -2143,7 +2098,6 @@ fn default_settings() -> Value {
     json!({
         "autoStart": false,
         "autoConnect": false,
-        "autoReconnect": true,
         "stayConnectedInBackground": true,
         "bypassRu": true,
         "splitTunneling": false,
@@ -2163,8 +2117,7 @@ fn default_settings() -> Value {
 
 fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
     match key {
-        "autoStart" | "autoConnect" | "autoReconnect" | "backgroundUpdates" | "bypassRu"
-        | "splitTunneling" => {
+        "autoStart" | "autoConnect" | "backgroundUpdates" | "bypassRu" | "splitTunneling" => {
             if !value.is_boolean() {
                 return Err("Эта настройка должна иметь значение вкл./выкл.".into());
             }
@@ -2310,26 +2263,7 @@ pub async fn vpn_start(
     state: State<'_, AppState>,
     node_code: Option<String>,
 ) -> Result<TunnelMetrics, String> {
-    match vpn_start_inner(app.clone(), &state, node_code.clone(), false).await {
-        Ok(metrics) => Ok(metrics),
-        // A first attempt that could not confirm traffic is usually a handshake
-        // that landed while Windows was still settling, not a dead country:
-        // customers made it work by pressing "Повторить". Do that once here.
-        Err(error) if is_transient_start_failure(&error) => {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            vpn_start_inner(app, &state, node_code, false).await
-        }
-        Err(error) => Err(error),
-    }
-}
-
-/// Failures worth one automatic second attempt: the tunnel was started and
-/// rolled back cleanly, so nothing is left to repair.
-fn is_transient_start_failure(error: &str) -> bool {
-    error.starts_with("Сервер отвечает, но интернет через него не идёт")
-        || error.starts_with("VPN остановился сразу после запуска")
-        || error.starts_with("Xray не открыл локальный порт проверки")
-        || error.starts_with("Windows не применила маршруты VPN")
+    vpn_start_inner(app, &state, node_code).await
 }
 
 /// Selects the server with the smallest positive outbound latency. Used by
@@ -2347,7 +2281,6 @@ async fn vpn_start_inner(
     app: AppHandle,
     state: &AppState,
     node_code: Option<String>,
-    automatic: bool,
 ) -> Result<TunnelMetrics, String> {
     let _connection_guard = state.connection_gate.lock().await;
     // This attempt owns the cancel flag only after it owns the gate, so a tap
@@ -2362,16 +2295,6 @@ async fn vpn_start_inner(
     // both the failure right after a reboot and the one right after an update,
     // where the service is still coming back while the user presses connect.
     crate::protection::ensure_service_ready().await?;
-    if automatic {
-        let enabled = load_settings(&app)
-            .get("autoReconnect")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        let reconnect = state.reconnect.lock().map_err(|e| e.to_string())?;
-        if !reconnect.permits_retry(enabled, &node_code) {
-            return Err("Автоматическое восстановление отменено.".into());
-        }
-    }
     let generation = AUTH_GENERATION.load(Ordering::SeqCst);
     {
         let lock = state.tunnel.lock().map_err(|e| e.to_string())?;
@@ -2452,7 +2375,6 @@ async fn vpn_start_inner(
     };
 
     let chosen_node = node_code.unwrap_or_else(|| "auto".to_string());
-    let reconnect_node = chosen_node.clone();
     let id = install_id(&app)?;
 
     // Start the baseline check before session/config validation, then await it
@@ -2732,8 +2654,6 @@ async fn vpn_start_inner(
             Some(generation),
         )
         .await;
-    } else if let Ok(mut reconnect) = state.reconnect.lock() {
-        reconnect.connected(reconnect_node);
     }
     connection_result
 }
@@ -2858,9 +2778,8 @@ pub async fn vpn_status(
                 };
                 if restart {
                     // A single missed external probe is transient noise. A
-                    // confirmed bypass remains fail-closed; repeated transfer
-                    // failures stop the engine and let the auto-reconnect
-                    // watchdog start a fresh attempt.
+                    // confirmed bypass remains fail-closed: the tunnel is
+                    // stopped and the user is asked to connect again.
                     crate::vpn_engine::stop_blocking();
                     if lock.take().is_some() {
                         revoke_session = true;
@@ -3004,31 +2923,7 @@ pub fn on_physical_network_change(app: &AppHandle, link_available: bool) {
             active.failed_health_probes = 0;
         }
     }
-    if link_available {
-        if let Ok(mut reconnect) = state.reconnect.lock() {
-            reconnect.retry_now();
-        }
-    }
-}
-
-/// Called only by the native watchdog after it has confirmed the tunnel is
-/// down. A successful user-initiated connection arms recovery; a manual stop
-/// disarms it. Failed initial connects therefore never trigger background
-/// retries.
-pub async fn auto_reconnect_if_due(app: AppHandle) {
-    let state = app.state::<AppState>();
-    let enabled = load_settings(&app)
-        .get("autoReconnect")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let node_code = state
-        .reconnect
-        .lock()
-        .ok()
-        .and_then(|mut reconnect| reconnect.due_node(enabled, std::time::Instant::now()));
-    if let Some(node_code) = node_code {
-        let _ = vpn_start_inner(app.clone(), &app.state::<AppState>(), Some(node_code), true).await;
-    }
+    let _ = link_available;
 }
 
 /// Read-only checks for the diagnostics dialog. Never returns a subscription
@@ -3397,95 +3292,6 @@ mod tests {
     }
 
     #[test]
-    fn reconnect_uses_bounded_backoff_only_after_a_successful_connection() {
-        let now = std::time::Instant::now();
-        let mut reconnect = ReconnectState::default();
-        assert_eq!(reconnect.due_node(true, now), None);
-
-        reconnect.connected("node-de".into());
-        assert_eq!(reconnect.due_node(true, now), None);
-        assert_eq!(reconnect.due_node(true, now + Duration::from_secs(1)), None);
-        assert_eq!(
-            reconnect.due_node(true, now + Duration::from_secs(2)),
-            Some("node-de".into())
-        );
-        assert_eq!(reconnect.due_node(true, now + Duration::from_secs(5)), None);
-        assert_eq!(
-            reconnect.due_node(true, now + Duration::from_secs(6)),
-            Some("node-de".into())
-        );
-        for (before, due) in [(13, 14), (29, 30), (59, 60), (89, 90)] {
-            assert_eq!(
-                reconnect.due_node(true, now + Duration::from_secs(before)),
-                None
-            );
-            assert_eq!(
-                reconnect.due_node(true, now + Duration::from_secs(due)),
-                Some("node-de".into())
-            );
-        }
-    }
-
-    #[test]
-    fn a_network_switch_drops_a_backoff_earned_on_the_old_link() {
-        let mut reconnect = ReconnectState::default();
-        let now = std::time::Instant::now();
-        reconnect.connected("de-fra".into());
-        assert_eq!(reconnect.due_node(true, now), None);
-        assert_eq!(
-            reconnect.due_node(true, now + Duration::from_secs(2)),
-            Some("de-fra".to_string())
-        );
-        // The next retry is 4 s away; a new physical path must not wait it out.
-        assert_eq!(reconnect.due_node(true, now + Duration::from_secs(3)), None);
-        reconnect.retry_now();
-        assert_eq!(
-            reconnect.due_node(true, std::time::Instant::now()),
-            Some("de-fra".to_string())
-        );
-    }
-
-    #[test]
-    fn a_manual_stop_is_not_overridden_by_a_network_signal() {
-        let mut reconnect = ReconnectState::default();
-        reconnect.connected("de-fra".into());
-        reconnect.manually_stopped();
-        reconnect.retry_now();
-        assert_eq!(reconnect.due_node(true, std::time::Instant::now()), None);
-    }
-
-    #[test]
-    fn reconnect_stops_when_disabled_or_manually_disconnected() {
-        let now = std::time::Instant::now();
-        let mut reconnect = ReconnectState::default();
-        reconnect.connected("auto".into());
-        assert_eq!(reconnect.due_node(false, now), None);
-        assert_eq!(reconnect.due_node(true, now), None);
-        assert_eq!(
-            reconnect.due_node(true, now + Duration::from_secs(2)),
-            Some("auto".into())
-        );
-        reconnect.manually_stopped();
-        assert_eq!(
-            reconnect.due_node(true, now + Duration::from_secs(60)),
-            None
-        );
-    }
-
-    #[test]
-    fn queued_reconnect_is_cancelled_by_manual_stop_or_server_change() {
-        let mut reconnect = ReconnectState::default();
-        reconnect.connected("node-a".into());
-        let queued = Some("node-a".to_string());
-        assert!(reconnect.permits_retry(true, &queued));
-        assert!(!reconnect.permits_retry(false, &queued));
-        reconnect.manually_stopped();
-        assert!(!reconnect.permits_retry(true, &queued));
-        reconnect.connected("node-b".into());
-        assert!(!reconnect.permits_retry(true, &queued));
-    }
-
-    #[test]
     fn server_catalog_accepts_android_and_backend_response_envelopes() {
         assert_eq!(
             server_array(&json!({"servers":[{"node_code":"nl"}]}))
@@ -3545,8 +3351,6 @@ mod tests {
     fn settings_are_type_safe_and_unsupported_features_stay_disabled() {
         assert!(validate_setting("bypassRu", &json!(true)).is_ok());
         assert!(validate_setting("bypassRu", &json!("true")).is_err());
-        assert!(validate_setting("autoReconnect", &json!(true)).is_ok());
-        assert!(validate_setting("autoReconnect", &json!("yes")).is_err());
         assert!(validate_setting("stayConnectedInBackground", &json!(true)).is_ok());
         assert!(validate_setting("stayConnectedInBackground", &json!("yes")).is_err());
         assert!(validate_setting("selectedServerCode", &json!("node_de-1")).is_ok());
@@ -3559,7 +3363,6 @@ mod tests {
         assert!(validate_setting("dnsMode", &json!("adguard")).is_ok());
         assert!(validate_setting("dnsMode", &json!("fake")).is_err());
         assert_eq!(default_settings()["bypassRu"], true);
-        assert_eq!(default_settings()["autoReconnect"], true);
         assert_eq!(default_settings()["stayConnectedInBackground"], true);
         assert_eq!(default_settings()["adBlock"], "recommended");
     }

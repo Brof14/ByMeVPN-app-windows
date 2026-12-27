@@ -1,9 +1,8 @@
 """Build the app icon and NSIS installer art from the ByMeVPN shield emblem.
 
-The real brand mark is the 3D shield in ui/assets/byme-connect-shield.png, not
-the flat vector copy. This script removes its white background, places it on a
-dark rounded tile and writes every file the Windows bundle needs:
-src-tauri/icons/* and src-tauri/icons/installer/*.bmp.
+The real brand mark is the winter mascot badge in ui/assets/byme-logo.png.
+This script puts it on a dark rounded tile and writes every file the Windows
+bundle needs: src-tauri/icons/* and src-tauri/icons/installer/*.bmp.
 
 Run from the repository root: python scripts/build-brand-assets.py
 The build only needs Pillow.
@@ -14,7 +13,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-SOURCE = ROOT / "ui/assets/byme-connect-shield.png"
+SOURCE = ROOT / "ui/assets/byme-logo.png"
 ICONS = ROOT / "src-tauri/icons"
 INSTALLER = ICONS / "installer"
 FONT = ROOT / "ui/assets/fonts/Roboto-Variable.ttf"

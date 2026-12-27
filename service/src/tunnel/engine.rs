@@ -58,7 +58,10 @@ const ADAPTER_POLL: Duration = Duration::from_millis(20);
 /// skips the probe. Nothing is trusted on the strength of this cache: the
 /// tunnel is still proved by the adapter, its routes and one real HTTPS round
 /// trip after it starts.
-const PROBE_TRUST: Duration = Duration::from_secs(600);
+const PROBE_TRUST: Duration = Duration::from_secs(3600);
+/// A verified engine directory is immutable under the service's protected
+/// folder, so its hashes do not need to be recomputed on every connect.
+const ENGINE_VERIFY_TTL: Duration = Duration::from_secs(600);
 /// How long a stopped adapter may take to disappear.
 const ADAPTER_RELEASE: Duration = Duration::from_millis(1500);
 /// How long the local test listener may take to open.
@@ -177,6 +180,8 @@ pub struct Tunnel {
     /// Server and options of the last successful TUN-free probe, with its
     /// time. See [`PROBE_TRUST`].
     probe_cache: Mutex<Option<(String, Instant)>>,
+    /// When the pinned engine hashes were last verified.
+    verified_at: Mutex<Option<Instant>>,
 }
 
 impl Tunnel {
@@ -188,7 +193,26 @@ impl Tunnel {
             op: Mutex::new(()),
             report: Mutex::new(Report::default()),
             probe_cache: Mutex::new(None),
+            verified_at: Mutex::new(None),
         }
+    }
+
+    /// Verifies the pinned engine once, then trusts that result briefly.
+    fn ensure_engine(&self) -> Result<(), Failure> {
+        let fresh = self
+            .verified_at
+            .lock()
+            .ok()
+            .and_then(|at| *at)
+            .is_some_and(|at| at.elapsed() < ENGINE_VERIFY_TTL);
+        if fresh {
+            return Ok(());
+        }
+        verify_engine(&self.engine_dir)?;
+        if let Ok(mut at) = self.verified_at.lock() {
+            *at = Some(Instant::now());
+        }
+        Ok(())
     }
 
     /// Identity of one server with one set of user options. The loopback port
@@ -314,7 +338,7 @@ impl Tunnel {
     /// user is still looking at the window moves that cost out of the press of
     /// the connect button. Nothing is started and nothing is reconfigured.
     pub fn prewarm(&self) -> Result<(), Failure> {
-        verify_engine(&self.engine_dir)?;
+        self.ensure_engine()?;
         let path = self.engine_dir.join(crate::tunnel::pins::XRAY_FILE);
         std::fs::read(&path).map_err(|_| Problem::new(Code::EngineMissing))?;
         Ok(())
@@ -344,7 +368,7 @@ impl Tunnel {
             );
             return Ok(report);
         }
-        verify_engine(&self.engine_dir)?;
+        self.ensure_engine()?;
         let prepared = spec::prepare(spec).map_err(config_failure)?;
         self.update(|report| {
             report.phase = Phase::Probing;
@@ -471,7 +495,7 @@ impl Tunnel {
             // so the switch is never released between the two connections.
             self.stop_owned()?;
         }
-        verify_engine(&self.engine_dir)?;
+        self.ensure_engine()?;
         let prepared = Arc::new(spec::prepare(spec).map_err(config_failure)?);
 
         self.update(|report| {
@@ -505,7 +529,13 @@ impl Tunnel {
         }
 
         match self.launch(&prepared) {
-            Ok(()) => Ok(self.report()),
+            Ok(()) => {
+                // The tunnel just proved this server end to end; a reconnect
+                // to the same server and options does not need the extra
+                // TUN-free probe copy of the core.
+                self.remember_probe(&fingerprint);
+                Ok(self.report())
+            }
             Err(error) => {
                 self.abort_start(&error);
                 Err(error)

@@ -191,7 +191,7 @@ fn run_service() -> windows_service::Result<()> {
     let watchdog_host = Arc::clone(&host);
     let watchdog = thread::spawn(move || {
         while !watchdog_stop.load(Ordering::SeqCst) {
-            thread::sleep(Duration::from_secs(3));
+            thread::sleep(Duration::from_secs(5));
             if watchdog_stop.load(Ordering::SeqCst) {
                 break;
             }

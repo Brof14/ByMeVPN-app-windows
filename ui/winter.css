@@ -14,8 +14,7 @@
   top: -16px;
   color: rgba(240, 246, 255, 0.92);
   line-height: 1;
-  text-shadow: 0 0 5px rgba(200, 230, 255, 0.35);
-  will-change: transform;
+  text-shadow: 0 0 3px rgba(200, 230, 255, 0.25);
   animation: winter-fall linear infinite, winter-spin linear infinite;
 }
 .winter-snowflake.crystal { color: rgba(225, 242, 255, 0.96); text-shadow: 0 0 7px rgba(155, 216, 255, 0.5); }
@@ -48,10 +47,9 @@
   margin: -4px 0 0 -4px;
   border-radius: 48% 48% 52% 52%;
   background: radial-gradient(circle at 34% 26%, #fff 0 12%, var(--c) 48%, rgba(20, 18, 24, 0.55) 100%);
-  box-shadow: 0 0 7px var(--c), 0 0 16px var(--c), 0 0 28px color-mix(in srgb, var(--c) 55%, transparent);
+  box-shadow: 0 0 9px var(--c);
   opacity: 0.92;
   animation: garland-blink var(--t, 3s) ease-in-out var(--d, 0s) infinite;
-  will-change: opacity, filter;
 }
 .winter-garland .garland-bulb::before {
   content: '';
@@ -65,13 +63,13 @@
   background: linear-gradient(90deg, #10203c, #223a5e, #10203c);
 }
 @keyframes garland-blink {
-  0%, 100% { opacity: 1; filter: brightness(1.18); }
-  18% { opacity: 0.38; filter: brightness(0.62); }
-  26% { opacity: 0.95; filter: brightness(1.12); }
-  47% { opacity: 0.5; filter: brightness(0.7); }
-  55% { opacity: 1; filter: brightness(1.22); }
-  77% { opacity: 0.4; filter: brightness(0.64); }
-  86% { opacity: 0.96; filter: brightness(1.1); }
+  0%, 100% { opacity: 1; }
+  18% { opacity: 0.38; }
+  26% { opacity: 0.95; }
+  47% { opacity: 0.5; }
+  55% { opacity: 1; }
+  77% { opacity: 0.4; }
+  86% { opacity: 0.96; }
 }
 @keyframes winter-fall {
   0% { transform: translate3d(0, -10vh, 0); }

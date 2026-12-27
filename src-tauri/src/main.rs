@@ -72,29 +72,23 @@ fn main() {
             tray::setup(app.handle())?;
             #[cfg(all(debug_assertions, windows))]
             app.deep_link().register_all()?;
-            // Native tunnel surveillance must continue even if the WebView is
-            // minimized/hidden; frontend visibilitychange stops UI polling.
-            // The service supervises the core and repairs the adapter; this
-            // loop only reacts to a physical link change and to a tunnel that
-            // went down, and it never spawns a privileged command itself.
             // Finish what an update started: confirm the running version, the
             // service and the pipe, then report the outcome once.
             let recovery = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let _ = crate::updater::startup_recovery(&recovery).await;
             });
+            // Keep the tray icon and the network-change hint current without
+            // waking the process constantly. The service repairs a running
+            // tunnel on its own; the desktop never reconnects or disconnects
+            // the VPN by itself.
             let watchdog = app.handle().clone();
             tauri::async_runtime::spawn(async move {
-                let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
+                let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
                 interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 let mut physical_link = crate::net_watch::current_interface_index();
-                let mut was_connected = false;
                 loop {
                     interval.tick().await;
-                    // Wi-Fi → Ethernet, a new Wi-Fi network or a lost link are
-                    // Android's ConnectivityManager events. Sample the physical
-                    // path before polling status so the tunnel re-probes now
-                    // instead of serving the old adapter's proof for 20 s.
                     let link = crate::net_watch::current_interface_index();
                     let event = crate::net_watch::classify(physical_link, link);
                     physical_link = link;
@@ -110,33 +104,7 @@ fn main() {
                         .as_ref()
                         .map(|metrics| metrics.connected)
                         .unwrap_or(false);
-                    let dropped = was_connected && !connected;
-                    if dropped || connected {
-                        // The tray shows the same state the window shows, so a
-                        // hidden window still tells the user what is on.
-                        tray::set_connected(&watchdog, connected);
-                    }
-                    was_connected = connected;
-                    if connected {
-                        continue;
-                    }
-                    if let Ok(metrics) = &status {
-                        if metrics.proof == "network_recovery_required" {
-                            // Repair already failed; the UI keeps that visible and
-                            // retrying every 2 s would only thrash the network stack.
-                            continue;
-                        }
-                    }
-                    if dropped {
-                        // A tunnel that was up and is now down already had its
-                        // routes and DNS restored by the service.
-                    }
-                    // Retrying while offline only burns attempts on a network
-                    // that does not exist yet; the restored link resets the
-                    // backoff and reconnects on the following tick.
-                    if link.is_some() {
-                        service::auto_reconnect_if_due(watchdog.clone()).await;
-                    }
+                    tray::set_connected(&watchdog, connected);
                 }
             });
             Ok(())

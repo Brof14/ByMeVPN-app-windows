@@ -11,11 +11,13 @@ const desktop = read('ui/desktop-layout.css');
 const app = read('ui/app.js');
 const native = read('src-tauri/src/service.rs');
 
-test('both power controls contain the Android image and a working SVG fallback', () => {
+test('both power controls contain the new logo image and a working SVG fallback', () => {
   for (const id of ['vpn-power-ring', 'vpn-power-ring-off']) {
-    assert.match(html, new RegExp('id="' + id + '"[^>]*>[\\s\\S]*?<svg class="vpn-shield-mark"'));
+    const ring = new RegExp('id="' + id + '"[^>]*>[\\s\\S]*?<svg class="vpn-shield-mark"');
+    assert.match(html, ring);
+    assert.match(html, new RegExp('id="' + id + '"[^>]*>[\\s\\S]*?src="\\./assets/byme-logo\\.png"'));
   }
-  assert.equal(html.split('src="./assets/byme-connect-shield.png"').length - 1, 2);
+  assert.match(html, /class="boot-logo" src="\.\/assets\/byme-logo\.png"/);
   assert.match(mobile, /\.vpn-shield-image/);
   assert.match(app, /showVectorFallback/);
   assert.match(mobile, /\.vpn-shield-mark/);

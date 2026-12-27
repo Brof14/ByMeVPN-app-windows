@@ -52,11 +52,6 @@ const state = {
   sessionEpoch: 0,
   vpnVerified: false,
   vpnPhase: "idle",
-  reconnectPending: false,
-  recoveringFromDrop: false,
-  recoverySkippedServer: null,
-  autoRetryTimer: null,
-  autoRetryAttempt: 0,
   pollBusy: false,
   pollFailures: 0,
   statusMisses: 0,
@@ -110,7 +105,6 @@ const state = {
   settings: {
     autoStart: false,
     autoConnect: false,
-    autoReconnect: true,
     stayConnectedInBackground: true,
     bypassRu: true,
     splitTunneling: false,
@@ -1199,6 +1193,9 @@ async function loadInitialData() {
   // The first real screen is on display: the boot screen has done its job.
   hideBootSplash();
   bindTrayNavigation();
+  // Warm the catalog while the user reads the screen. A click on Connect
+  // then does not wait for a separate /servers round trip.
+  if (state.user) void loadAvailableServers().catch(() => {});
   await checkVpnStatus();
   if (state.user && state.settings.autoConnect && !state.vpnConnected) {
     await loadAvailableServers();
@@ -2494,7 +2491,6 @@ async function handleLogout() {
       state.vpnConnected = false;
       state.vpnVerified = false;
       state.vpnPhase = 'idle';
-      state.reconnectPending = false;
       state.connectionError = null;
       state.vpnSequence += 1;
       state.metrics = { download_mbps: 0, upload_mbps: 0, ping_ms: 0 };
@@ -2554,7 +2550,6 @@ async function handleDeleteAccount() {
         state.vpnConnected = false;
         state.vpnVerified = false;
         state.vpnPhase = 'idle';
-        state.reconnectPending = false;
         state.connectionError = null;
         state.vpnSequence += 1;
         state.metrics = { download_mbps: 0, upload_mbps: 0, ping_ms: 0 };
@@ -2756,8 +2751,6 @@ async function refreshVpnHealth() {
 // Android's power control stops a tunnel in progress: one more tap while the
 // engine is still connecting must abort it instead of being ignored.
 function canCancelConnect() {
-  // Пока идёт любая попытка подключения — включая автопереключение после
-  // падения сервера — кнопка остаётся нажимаемой и отменяет её.
   return state.connectionBusy && !state.cancelRequested && state.vpnPhase !== 'disconnecting';
 }
 
@@ -2771,50 +2764,15 @@ async function cancelVpnConnect() {
   await invoke('vpn_cancel_connect').catch(() => {});
 }
 
-// Единственные ответы, которые повтор не исправит: проблема с доступом к
-// аккаунту. Любая другая причина — служба, адаптер, маршруты, сервер, таймаут —
-// повод тихо попробовать снова, а не показать человеку ошибку.
-const PERMANENT_CONNECT_FAILURES = [
-  'подписк', 'тариф', 'аккаунт', 'войдите в', 'оплат'
-];
-const AUTO_RETRY_DELAYS = [1200, 2500, 5000, 9000, 15000, 25000];
-
-function isTransientConnectFailure(message) {
-  const text = String(message || '').toLowerCase();
-  return !PERMANENT_CONNECT_FAILURES.some(fragment => text.includes(fragment));
-}
-
-// Пока клиент открыт, VPN не сдаётся: повтор идёт сам, с растущей паузой и без
-// предела попыток. Пользователь видит только «Подключаемся…».
-function scheduleAutomaticConnectRetry() {
-  if (state.autoRetryTimer) clearTimeout(state.autoRetryTimer);
-  const delay = AUTO_RETRY_DELAYS[Math.min(state.autoRetryAttempt, AUTO_RETRY_DELAYS.length - 1)];
-  state.autoRetryAttempt += 1;
-  state.autoRetryTimer = setTimeout(() => {
-    state.autoRetryTimer = null;
-    if (state.connectionBusy || state.vpnConnected || !state.user?.id) return;
-    // The retry keeps its place in the delay list: a reset here would make every
-    // attempt start from the shortest pause again.
-    void toggleVpn(true, true);
-  }, delay);
-}
-
-function cancelAutomaticConnectRetry() {
-  if (state.autoRetryTimer) clearTimeout(state.autoRetryTimer);
-  state.autoRetryTimer = null;
-  state.autoRetryAttempt = 0;
-}
-
-async function toggleVpn(allowServerSwitch = false, automaticRetry = false) {
-  // Нажатие пользователя отменяет запланированный автоповтор. Автоматическая
-  // попытка не сбрасывает счётчик паузы, иначе ожидание не растёт.
-  if (!automaticRetry) cancelAutomaticConnectRetry();
+// VPN starts and stops only from a user action. A failed attempt is shown as
+// an error; it is never retried in the background.
+async function toggleVpn(allowServerSwitch = false) {
   if (state.connectionBusy) {
     if (canCancelConnect()) await cancelVpnConnect();
     return;
   }
   if (state.serverSwitchBusy && allowServerSwitch !== true) return;
-  const disconnectRequested = state.vpnConnected || state.reconnectPending;
+  const disconnectRequested = state.vpnConnected;
   if (!disconnectRequested && (!state.subscription || state.subscription.status === 'unknown' || subscriptionExpired(state.subscription))) {
     openTrialScreen();
     return;
@@ -2832,7 +2790,6 @@ async function toggleVpn(allowServerSwitch = false, automaticRetry = false) {
       await invoke('vpn_stop');
       state.vpnConnected = false;
       state.vpnVerified = false;
-      state.reconnectPending = false;
       if (state.timerInterval) {
         clearInterval(state.timerInterval);
         state.timerInterval = null;
@@ -2903,9 +2860,7 @@ async function toggleVpn(allowServerSwitch = false, automaticRetry = false) {
       const metrics = await startVpnWithAutomaticFallback(code);
       state.vpnConnected = metrics?.connected === true;
       if (!state.vpnConnected) throw new Error('Движок не подтвердил соединение');
-      state.autoRetryAttempt = 0;
       state.lastConnectMs = Date.now() - state.connectStartedAt;
-      if (state.recoveringFromDrop) state.recoveries += 1;
       state.vpnVerified = metrics?.verified === true;
       state.connectedSeconds = 0;
       if (metrics) {
@@ -2925,19 +2880,11 @@ async function toggleVpn(allowServerSwitch = false, automaticRetry = false) {
         showToast(uiText('Подключение отменено.', 'Connection canceled.'));
       } else {
         const errMsg = typeof err === 'string' ? err : (err?.message || 'Не удалось подключиться');
-        if (isTransientConnectFailure(errMsg)) {
-          // Служба ещё поднимается, адаптер не готов или сервер только
-          // запускается — это не ответ пользователю. Клиент пробует сам.
-          state.connectionError = null;
-          state.vpnPhase = 'reconnecting';
-          scheduleAutomaticConnectRetry();
-        } else {
-          state.connectionError = errMsg;
-          showToast(errMsg, true);
-          // HTTP 403 may be caused by HWID or unavailable 3x-ui; never erase
-          // entitlement or advertise a new purchase solely because VPN failed.
-          if (errMsg.includes('подписки')) void refreshAccountSnapshot();
-        }
+        state.connectionError = errMsg;
+        showToast(errMsg, true);
+        // HTTP 403 may be caused by HWID or unavailable 3x-ui; never erase
+        // entitlement or advertise a new purchase solely because VPN failed.
+        if (errMsg.includes('подписки')) void refreshAccountSnapshot();
       }
       updateVpnUi();
     }
@@ -2945,8 +2892,7 @@ async function toggleVpn(allowServerSwitch = false, automaticRetry = false) {
   } finally {
     state.connectionBusy = false;
     state.cancelRequested = false;
-    state.vpnPhase = state.vpnConnected ? 'connected'
-      : state.autoRetryTimer ? 'reconnecting' : 'idle';
+    state.vpnPhase = state.vpnConnected ? 'connected' : 'idle';
     updateVpnUi();
   }
 }
@@ -2963,7 +2909,6 @@ async function checkVpnStatus() {
       state.vpnVerified = status.verified === true;
       state.vpnConnected = true;
       state.vpnPhase = 'connected';
-      state.reconnectPending = false;
       state.connectedSeconds = status.connected_seconds || 0;
       state.metrics = status;
       startLiveTimer();
@@ -2999,62 +2944,28 @@ async function checkVpnStatus() {
   }
 }
 
-// Разрыв туннеля можно объяснить клиенту одной фразой: сервер перестал
-// работать. В автоматическом режиме приложение сразу уходит на другую страну,
-// в ручном — просто просит выбрать её. Промежуточных «восстанавливаем» нет.
-async function handleServerDrop(proof) {
-  if (state.recoveringFromDrop) return;
+// A dropped tunnel is reported once and waits for the user. The service still
+// repairs a running tunnel on its own; the window never reconnects or switches
+// servers without a click.
+function handleServerDrop(proof) {
   state.drops += 1;
   if (state.timerInterval) {
     clearInterval(state.timerInterval);
     state.timerInterval = null;
   }
+  if (state.pollInterval) {
+    clearInterval(state.pollInterval);
+    state.pollInterval = null;
+  }
   state.vpnConnected = false;
   state.vpnVerified = false;
-  state.reconnectPending = false;
-  if (proof === 'network_recovery_required') {
-    // Сеть Windows осталась в состоянии туннеля. Это не повод просить
-    // перезагрузку: служба снимает оставшиеся маршруты и DNS сама, а клиент
-    // сразу подключается заново. Пользователь не видит ни ошибки, ни отказа.
-    if (state.pollInterval) {
-      clearInterval(state.pollInterval);
-      state.pollInterval = null;
-    }
-    state.connectionError = null;
-    state.vpnPhase = 'reconnecting';
-    updateVpnUi();
-    void (async () => {
-      await invoke('vpn_stop').catch(() => {});
-      if (!state.connectionBusy && !state.vpnConnected) await toggleVpn(true);
-    })().finally(() => {
-      if (!state.vpnConnected && !state.connectionBusy) {
-        state.vpnPhase = 'idle';
-        updateVpnUi();
-      }
-    });
-    return;
-  }
-  // VPN не выключается сам, пока клиент открыт: любое падение — это повод
-  // подключиться снова, а не оставить пользователя без защиты.
-  state.recoveringFromDrop = true;
-  state.vpnPhase = 'reconnecting';
-  // Упавший узел больше не выбирается автоматически, а нативную попытку
-  // вернуть тот же сервер снимаем до своего переключения.
-  state.recoverySkippedServer = state.autoSelectedServer?.code ||
-    (state.selectedServer.code !== 'auto' ? state.selectedServer.code : null);
-  // Без сообщения: строка состояния говорит спокойно, без слова
-  // «переподключаемся» и без красной плашки.
-  try {
-    await invoke('vpn_stop').catch(() => {});
-    if (!state.connectionBusy) await toggleVpn(true);
-  } finally {
-    state.recoveringFromDrop = false;
-    state.recoverySkippedServer = null;
-    if (!state.vpnConnected && !state.connectionBusy && state.vpnPhase === 'reconnecting') {
-      state.vpnPhase = 'idle';
-      updateVpnUi();
-    }
-  }
+  state.vpnPhase = 'idle';
+  state.connectionError = proof === 'network_recovery_required'
+    ? uiText('Сеть восстановлена. Нажмите, чтобы подключиться снова.',
+      'The network is back. Click to connect again.')
+    : uiText('Соединение с сервером прервано. Нажмите, чтобы подключиться снова.',
+      'The connection to the server was lost. Click to connect again.');
+  updateVpnUi();
 }
 
 function startStatusPolling() {
@@ -3066,7 +2977,7 @@ function startStatusPolling() {
       if (state.pollInterval === interval) state.pollInterval = null;
       return;
     }
-    if ((state.vpnConnected || state.reconnectPending) && !state.connectionBusy &&
+    if (state.vpnConnected && !state.connectionBusy &&
         !document.hidden && !state.pollBusy) {
       const sequence = state.vpnSequence;
       state.pollBusy = true;
@@ -3097,7 +3008,6 @@ function startStatusPolling() {
           state.metrics = status;
           state.connectedSeconds = status.connected_seconds || 0;
           if (state.vpnConnected) {
-            state.reconnectPending = false;
             state.vpnPhase = 'connected';
             state.connectionError = null;
             startLiveTimer();
@@ -3131,8 +3041,13 @@ document.addEventListener('visibilitychange', () => {
       clearInterval(state.pollInterval);
       state.pollInterval = null;
     }
+    if (state.timerInterval) {
+      clearInterval(state.timerInterval);
+      state.timerInterval = null;
+    }
   } else {
-    if ((state.vpnConnected || state.reconnectPending) && !state.pollInterval) startStatusPolling();
+    if (state.vpnConnected && !state.pollInterval) startStatusPolling();
+    if (state.vpnConnected && !state.timerInterval) startLiveTimer();
     if (state.user) void refreshAccountSnapshot();
   }
 });
@@ -3485,11 +3400,7 @@ function updateVpnUi() {
   } else {
     // Has active plan, disconnected
     const heading = document.querySelector('#home-state-disconnected .status-title-text');
-    if (heading) heading.textContent = state.vpnPhase === 'reconnecting'
-      // A short automatic recovery is not a problem to announce. The ring
-      // shows the work, the text stays calm and never says "reconnecting".
-      ? uiText('Восстанавливаем связь', 'Restoring the connection')
-      : state.vpnPhase === 'disconnecting'
+    if (heading) heading.textContent = state.vpnPhase === 'disconnecting'
         ? uiText('Отключаем VPN', 'Disconnecting VPN')
       : state.vpnPhase === 'connecting'
         ? (state.cancelRequested
@@ -3510,19 +3421,15 @@ function updateVpnUi() {
 
     if (desc) desc.textContent = state.cancelRequested
       ? uiText('Отменяем подключение…', 'Canceling the connection…')
-      : state.vpnPhase === 'reconnecting' ?
-      uiText('Обычно это занимает несколько секунд', 'This usually takes a few seconds') :
-      state.vpnPhase === 'disconnecting' ?
+      : state.vpnPhase === 'disconnecting' ?
         uiText('Останавливаем соединение…', 'Stopping the connection…') :
       state.vpnPhase === 'connecting' ?
         uiText('Нажмите ещё раз, чтобы отменить', 'Tap again to cancel') :
         uiText('Нажмите, чтобы подключиться', 'Click to connect');
-    if (btn) btn.textContent = state.vpnPhase === 'reconnecting' ?
-      uiText('Подключаемся...', 'Connecting...') : state.vpnPhase === 'connecting' ?
+    if (btn) btn.textContent = state.vpnPhase === 'connecting' ?
         uiText('Подключаемся...', 'Connecting...') : state.vpnPhase === 'disconnecting' ?
           uiText('Отключаем...', 'Disconnecting...') : state.connectionError ?
             uiText('Повторить', 'Try again') : uiText('Подключиться', 'Connect');
-    ringOff?.classList.toggle('is-reconnecting', state.vpnPhase === 'reconnecting');
     ringOff?.classList.remove('ring-off');
     ringOff?.classList.add('ring-ready');
     promoBox?.classList.add('hidden');
@@ -3537,13 +3444,11 @@ function updateVpnUi() {
 
   const connectionError = document.getElementById('home-connection-error');
   if (connectionError) {
-    // During an automatic recovery the red line would only repeat the ring.
-    const showError = !isConn && hasPlan && !accessUnknown && !!state.connectionError &&
-      state.vpnPhase !== 'reconnecting';
+    const showError = !isConn && hasPlan && !accessUnknown && !!state.connectionError;
     connectionError.textContent = showError ? state.connectionError : '';
     connectionError.classList.toggle('hidden', !showError);
-    connectionError.classList.toggle('reconnecting', showError && state.vpnPhase === 'reconnecting');
-    connectionError.setAttribute('role', state.vpnPhase === 'reconnecting' ? 'status' : 'alert');
+    connectionError.classList.remove('reconnecting');
+    connectionError.setAttribute('role', 'alert');
   }
 
   // Android's error state offers the same support entry as its Support tab.
@@ -4618,8 +4523,7 @@ async function selectServer(server) {
   }
   const previous = state.selectedServer;
   const wasConnected = state.vpnConnected;
-  const wasReconnecting = state.reconnectPending;
-  const shouldRestoreConnection = wasConnected || wasReconnecting;
+  const shouldRestoreConnection = wasConnected;
   const epoch = state.sessionEpoch;
   state.serverSwitchBusy = true;
   try {
@@ -4666,27 +4570,18 @@ function automaticServerProtocolRank(server) {
   return 3;
 }
 
-// Узел, который только что перестал работать, не должен выиграть автовыбор
-// повторно. Список не опустевает: если других серверов нет, он остаётся.
-function excludeFailedServer(servers) {
-  const skipped = state.recoverySkippedServer;
-  if (!skipped) return servers;
-  const rest = servers.filter(server => server.code !== skipped);
-  return rest.length ? rest : servers;
-}
-
 function automaticServerCandidates(servers) {
   const supported = desktopServers(servers)
     .filter(server => server && Number(server.ping) !== -2);
-  return rankCandidates(excludeFailedServer(supported));
+  return rankCandidates(supported);
 }
 
 // Connection fallback must still work when every latency probe failed. The
 // measured-success list is tried first, then nodes whose probe failed, so an
 // all-“could not measure” catalog no longer disables automatic failover.
 function automaticFallbackCandidates(servers) {
-  const usable = excludeFailedServer(desktopServers(servers)
-    .filter(server => server && ![-3, -4].includes(Number(server.ping))));
+  const usable = desktopServers(servers)
+    .filter(server => server && ![-3, -4].includes(Number(server.ping)));
   const measured = usable
     .filter(serverHasFreshMeasurement)
     .sort((a, b) => Number(a.ping) - Number(b.ping) ||
@@ -5124,7 +5019,7 @@ function initWinterExperience() {
   const snow = document.getElementById('winter-snow');
   if (snow && !snow.childElementCount) {
     const crystals = ['❄', '✻', '❅', '❆', '❄', '•', '❄', '✻'];
-    for (let i = 0; i < 48; i += 1) {
+    for (let i = 0; i < 14; i += 1) {
       const flake = document.createElement('span');
       flake.className = 'winter-snowflake' + (i % 4 === 0 ? ' crystal' : '');
       flake.textContent = crystals[i % crystals.length];
@@ -5142,7 +5037,7 @@ function initWinterExperience() {
   document.addEventListener('visibilitychange', pause);
   pause();
   updateWinterClock();
-  if (!winterCountdownTimer) winterCountdownTimer = setInterval(updateWinterClock, 1000);
+  if (!winterCountdownTimer) winterCountdownTimer = setInterval(updateWinterClock, 60000);
 
 }
 
@@ -5624,19 +5519,6 @@ async function handleSettingChange(key, value) {
     state.settings[key] = value;
     if (key === 'language') applyLanguage(value);
     if (key === 'backgroundUpdates') scheduleUpdateChecks();
-    if (key === 'autoReconnect') {
-      if (value && state.user && !state.vpnConnected && !state.pollInterval) startStatusPolling();
-      if (!value && !state.vpnConnected && state.pollInterval) {
-        clearInterval(state.pollInterval);
-        state.pollInterval = null;
-      }
-      if (!value && state.vpnPhase === 'reconnecting') {
-        state.reconnectPending = false;
-        state.vpnPhase = 'idle';
-        state.connectionError = null;
-        updateVpnUi();
-      }
-    }
     showToast(key === 'bypassRu'
       ? uiText('Изменение маршрутизации применится при следующем подключении.',
         'Routing changes take effect on your next connection.')

@@ -3467,7 +3467,8 @@ mod tests {
     #[test]
     fn refresh_only_invalidates_session_for_rejected_credentials() {
         assert!(refresh_status_invalidates_session(StatusCode::UNAUTHORIZED));
-        assert!(refresh_status_invalidates_session(StatusCode::FORBIDDEN));
+        // A temporary 403 must not sign the user out.
+        assert!(!refresh_status_invalidates_session(StatusCode::FORBIDDEN));
         assert!(!refresh_status_invalidates_session(
             StatusCode::INTERNAL_SERVER_ERROR
         ));

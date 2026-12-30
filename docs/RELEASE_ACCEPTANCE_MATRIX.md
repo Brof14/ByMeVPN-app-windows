@@ -14,10 +14,10 @@ certificate infrastructure outside this repository.
 | --- | --- |
 | `node --test tests/*.test.mjs` | CI frontend job |
 | `cargo fmt --check`, `cargo check`, `cargo test --release` | CI Windows job |
-| Tauri NSIS build | CI `package-windows` job |
+| Tauri desktop executable + custom self-extracting `.exe` installer (not NSIS) | CI `package-windows` job; `scripts/build-setup.ps1` |
 | Install → runtime hash check → uninstall | `scripts/smoke-setup.ps1` |
 | `SHA256SUMS.txt` matches the installer | `scripts/package-installers.ps1` |
-| `UPDATE.json` is UTF-8, BOM-free, valid JSON, notes contain no `?`, version/URL/size/SHA-256 match the installer | `scripts/verify-update-manifest.ps1` (CI `package-windows`, release) |
+| `UPDATE.json` is UTF-8, BOM-free, valid JSON, notes contain no `?`, version/URL/size/SHA-256 match the installer | Tag-triggered release workflow; `scripts/verify-update-manifest.ps1` (not part of the main-branch preview artifact) |
 
 ## 1a. Privileged service and kill switch (AUTO)
 

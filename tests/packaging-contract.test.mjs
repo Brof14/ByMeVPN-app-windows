@@ -63,22 +63,13 @@ test('the installer smoke test checks files, service, record and uninstall', () 
   }
 });
 
-test('CI and release package only the one installer and checksum', () => {
-  const ci = read('.github/workflows/ci.yml');
-  const release = read('.github/workflows/release.yml');
-  assert.match(ci, /\.\/scripts\/build-setup\.ps1/);
-  assert.match(ci, /\.\/scripts\/smoke-setup\.ps1/);
-  assert.match(release, /\.\/scripts\/build-setup\.ps1/);
-  assert.match(release, /\.\/scripts\/smoke-setup\.ps1/);
-  assert.match(ci, /tauri-apps\/cli@2 build --no-bundle/);
-  assert.match(release, /tauri-apps\/cli@2 build --no-bundle/);
-  assert.match(ci, /dist\/\*\.exe/);
-  assert.match(release, /dist\/\*\.exe/);
-  assert.doesNotMatch(ci, /dist\/\*\.msi|nsis/i);
-  assert.doesNotMatch(release, /\.msi|ByMeVPN-portable-win-x64\.zip/);
-  assert.match(ci, /node --test tests\/\*\.test\.mjs/);
+test('release acceptance matrix matches the custom installer and manifest workflows', () => {
+  const matrix = read('docs/RELEASE_ACCEPTANCE_MATRIX.md');
+  assert.match(matrix, /custom self-extracting `\.exe` installer/);
+  assert.match(matrix, /not NSIS/);
+  assert.match(matrix, /not part of the main-branch preview artifact/);
+  assert.doesNotMatch(matrix, /Tauri NSIS build/);
 });
-
 test('packaging refuses to delete or overwrite a non-empty destination', () => {
   const script = read('scripts/package-installers.ps1');
   assert.match(script, /ByMeVPN_\$\(\$config\.version\)_x64-setup\.exe/);

@@ -145,7 +145,7 @@ test('a failed refresh reports unavailable devices and clears its loading state'
   const h = createHarness({ reject: new Error('backend unavailable') });
   await h.controller.refresh(true);
 
-  assert.deepEqual(h.state.devices, []);
+  assert.equal(h.state.devices.length, 0);
   assert.equal(h.state.devicesSupported, false);
   assert.equal(h.state.devicesUnavailable, true);
   assert.equal(h.state.devicesLoaded, true);

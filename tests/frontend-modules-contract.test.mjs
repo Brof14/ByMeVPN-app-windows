@@ -96,7 +96,7 @@ test('VM adapter injects real modules and preserves the complete app body', () =
   assert.equal(typeof appVmModules.state.createAppState, 'function');
   assert.equal(typeof appVmModules.subscriptions.subscriptionExpired, 'function');
   assert.ok(source.includes('const { createAppState } = __bymeModules.state;'));
-  assert.ok(source.includes('const { subscriptionRemaining, subscriptionExpired'));
+  assert.ok(source.includes('const { subscriptionRemaining: subscriptionRemainingModel'));
   assert.ok(source.includes('const state = createAppState();'));
   assert.ok(source.includes('const autoReconnectApi'));
   assert.ok(!source.includes("import { createAppState }"));

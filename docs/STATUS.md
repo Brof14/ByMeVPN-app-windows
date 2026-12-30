@@ -24,9 +24,10 @@ This file replaces earlier November status snapshots. It describes the current s
 ### Desktop UI and structure
 - Shared Android V2 design tokens now define the base surfaces, text, borders, typography and blue/cyan/mint accents for Windows.
 - Legacy neon colors have been removed from the primary stylesheets; the unused `ui/reference.css` has been deleted.
-- Frontend state, RU/EN copy and native IPC are separate core modules: `ui/core/state.js`, `ui/core/i18n.js`, `ui/core/bridge.js`.
-- VPN auto-reconnect is isolated in `ui/features/vpn/auto-reconnect.js`.
-- Test harnesses load the same core order as the actual Tauri WebView.
+- Frontend state, RU/EN copy and the native boundary live in `ui/core/state.js`, `ui/core/i18n.js` and `ui/core/bridge.js`.
+- Account/device snapshot coalescing, Kill Switch state, settings persistence, latency/access presentation, VPN health/reconnect and winter behavior are isolated under `ui/features/`.
+- The account snapshot controller rejects stale-session responses and prevents older device responses from overwriting a newer device generation.
+- Test harnesses load the same ordered modules as the actual Tauri WebView.
 - The old monolithic `ui/app.js` remains large and is a tracked structural debt; this branch is a controlled first decomposition, not a claim that the entire frontend has been rewritten.
 
 ### Release and security discipline

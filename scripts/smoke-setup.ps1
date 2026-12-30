@@ -61,8 +61,11 @@ try {
     $service = Join-Path $installRoot 'service/ByMeVPNService.exe'
     if (-not (Test-Path -LiteralPath $service -PathType Leaf)) { throw 'The installer did not write the service.' }
 
+    $uninstaller = Join-Path $installRoot 'Uninstall.exe'
+    if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw 'The installer did not create its uninstaller.' }
+
     if ($env:BYMEVPN_EXPECT_AUTHENTICODE_SIGNED -eq 'true') {
-        $signatureTargets = @($installer, $app, $service)
+        $signatureTargets = @($installer, $app, $service, $uninstaller)
         $thumbprints = @()
         foreach ($target in $signatureTargets) {
             $signature = Get-AuthenticodeSignature -LiteralPath $target
@@ -72,12 +75,10 @@ try {
             $thumbprints += $signature.SignerCertificate.Thumbprint
         }
         if (($thumbprints | Select-Object -Unique).Count -ne 1) {
-            throw 'The installer, GUI and installed service do not share the same Authenticode signer.'
+            throw 'The installer, GUI, service and standalone uninstaller do not share the same Authenticode signer.'
         }
-        Write-Host 'Authenticode is valid on the final installer, installed GUI and installed service.'
+        Write-Host 'Authenticode is valid on the final installer, installed GUI, service and standalone uninstaller.'
     }
-    $uninstaller = Join-Path $installRoot 'Uninstall.exe'
-    if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw 'The installer did not create its uninstaller.' }
     if (Test-Path -LiteralPath (Join-Path $installRoot '.setup-staging')) {
         throw 'The installer left its staging folder behind.'
     }

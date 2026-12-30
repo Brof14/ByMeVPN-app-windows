@@ -29,7 +29,7 @@ html, body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(28, 53, 102, 0.4);
+  background: rgba(38, 56, 66, 0.4);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
@@ -90,7 +90,7 @@ html, body {
   align-items: center;
   padding: 0 0 0 16px;
   background: rgba(7, 18, 43, 0.95);
-  border-bottom: 1px solid rgba(12, 26, 51, 0.5);
+  border-bottom: 1px solid rgba(18, 28, 38, 0.5);
   z-index: 100;
   flex-shrink: 0;
 }
@@ -369,7 +369,7 @@ html, body {
 .auth-divider::after {
   content: '';
   flex: 1;
-  border-bottom: 1px solid rgba(28, 53, 102, 0.45);
+  border-bottom: 1px solid rgba(38, 56, 66, 0.45);
 }
 
 .auth-divider span {
@@ -386,7 +386,7 @@ html, body {
   position: relative;
   height: 48px;
   background: rgba(3, 19, 38, 0.85);
-  border: 1px solid rgba(28, 53, 102, 0.6);
+  border: 1px solid rgba(38, 56, 66, 0.6);
   border-radius: 13px;
   display: flex;
   align-items: center;
@@ -610,7 +610,7 @@ html, body {
 .app-sidebar {
   width: 236px;
   flex-shrink: 0;
-  background: rgba(10, 22, 50, 0.88);
+  background: rgba(18, 28, 38, 0.88);
   border-right: 1px solid rgba(26, 43, 76, 0.5);
   display: flex;
   flex-direction: column;
@@ -659,7 +659,7 @@ html, body {
 }
 
 .sidebar-tab:hover {
-  background: rgba(10, 22, 50, 0.5);
+  background: rgba(18, 28, 38, 0.5);
   color: var(--text-primary);
 }
 
@@ -732,8 +732,8 @@ html, body {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: rgba(10, 22, 50, 0.7);
-  border: 1px solid rgba(28, 53, 102, 0.5);
+  background: rgba(18, 28, 38, 0.7);
+  border: 1px solid rgba(38, 56, 66, 0.5);
   color: var(--text-secondary);
   font-size: 16px;
   display: flex;
@@ -914,7 +914,7 @@ html, body {
   width: 100%;
   max-width: 580px;
   padding: 10px 0 0;
-  border-top: 1px solid rgba(28, 53, 102, 0.4);
+  border-top: 1px solid rgba(38, 56, 66, 0.4);
 }
 
 .metric-triad-col {
@@ -955,7 +955,7 @@ html, body {
 .metric-col-divider {
   width: 1px;
   height: 32px;
-  background: rgba(28, 53, 102, 0.4);
+  background: rgba(38, 56, 66, 0.4);
 }
 
 .home-cards-duo {
@@ -1016,7 +1016,7 @@ html, body {
 
 .card-divider-line {
   height: 1px;
-  background: rgba(28, 53, 102, 0.4);
+  background: rgba(38, 56, 66, 0.4);
   margin: 10px 0;
 }
 
@@ -1159,7 +1159,7 @@ html, body {
 .device-segmented-control {
   display: flex;
   background: rgba(3, 10, 28, 0.8);
-  border: 1px solid rgba(28, 53, 102, 0.5);
+  border: 1px solid rgba(38, 56, 66, 0.5);
   border-radius: 14px;
   padding: 4px;
   gap: 4px;
@@ -1316,7 +1316,7 @@ html, body {
   padding: 0 16px;
   border-radius: 12px;
   background: rgba(3, 19, 38, 0.8);
-  border: 1px solid rgba(28, 53, 102, 0.5);
+  border: 1px solid rgba(38, 56, 66, 0.5);
   color: var(--text-primary);
   font-size: 13.5px;
   font-weight: 700;
@@ -1330,7 +1330,7 @@ html, body {
   flex: 1;
   height: 42px;
   background: rgba(3, 19, 38, 0.85);
-  border: 1px solid rgba(28, 53, 102, 0.5);
+  border: 1px solid rgba(38, 56, 66, 0.5);
   border-radius: 12px;
   display: flex;
   align-items: center;
@@ -1778,7 +1778,7 @@ html, body {
   width: 38px;
   height: 38px;
   border-radius: 11px;
-  background: rgba(10, 22, 50, 0.7);
+  background: rgba(18, 28, 38, 0.7);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1857,8 +1857,8 @@ html, body {
   height: 34px;
   padding: 0 12px;
   border-radius: 9px;
-  background: rgba(12, 26, 51, 0.6);
-  border: 1px solid rgba(28, 53, 102, 0.5);
+  background: rgba(18, 28, 38, 0.6);
+  border: 1px solid rgba(38, 56, 66, 0.5);
   color: var(--text-secondary);
   font-size: 11.5px;
   font-weight: 600;
@@ -2077,7 +2077,7 @@ html, body {
 .radio-segmented-group {
   display: flex;
   background: rgba(3, 19, 38, 0.85);
-  border: 1px solid rgba(28, 53, 102, 0.5);
+  border: 1px solid rgba(38, 56, 66, 0.5);
   border-radius: 12px;
   padding: 3px;
   gap: 3px;
@@ -2120,7 +2120,7 @@ html, body {
   gap: 12px;
   padding: 14px 16px;
   background: rgba(6, 16, 40, 0.6);
-  border: 1px solid rgba(28, 53, 102, 0.4);
+  border: 1px solid rgba(38, 56, 66, 0.4);
   border-radius: 14px;
   cursor: pointer;
   transition: border-color 0.15s;
@@ -2173,7 +2173,7 @@ html, body {
   flex-wrap: wrap;
   max-width: 100%;
   background: rgba(3, 10, 28, 0.85);
-  border: 1px solid rgba(28, 53, 102, 0.5);
+  border: 1px solid rgba(38, 56, 66, 0.5);
   border-radius: 12px;
   padding: 3px;
   gap: 3px;
@@ -2309,7 +2309,7 @@ html, body {
   gap: 16px;
   max-width: min(92vw, 640px);
   padding: 14px 18px;
-  background: rgba(10, 22, 50, 0.97);
+  background: rgba(18, 28, 38, 0.97);
   border: 1px solid var(--border-neon-green);
   border-radius: 18px;
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
@@ -2411,7 +2411,7 @@ html, body {
   bottom: 24px;
   left: 50%;
   transform: translate(-50%, 20px);
-  background: rgba(10, 22, 50, 0.95);
+  background: rgba(18, 28, 38, 0.95);
   border: 1px solid var(--border-neon-green);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
   color: var(--text-primary);
@@ -3273,7 +3273,7 @@ button:disabled, input:disabled {
 /* Android V2 parity layer, adapted for mouse, keyboard, and desktop widths. */
 .app-root {
   background:
-    radial-gradient(ellipse 68% 58% at 55% 0%, rgba(14, 31, 69, .20), transparent 72%),
+    radial-gradient(ellipse 68% 58% at 55% 0%, rgba(25, 137, 197, .20), transparent 72%),
     var(--bg-deep);
 }
 .window-titlebar {
@@ -3521,7 +3521,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .auth-hero-side::before {
   width: min(340px, 80vw);
   height: 180px;
-  background: radial-gradient(circle, rgba(14, 31, 69, .24), transparent 70%);
+  background: radial-gradient(circle, rgba(25, 137, 197, .24), transparent 70%);
 }
 .auth-globe-bg,
 .auth-perks-row { display: none; }
@@ -3921,7 +3921,7 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
 .auth-brand-name .neon-green,
 .mobile-header-brand strong.neon-green {
   color: #65d7ae;
-  text-shadow: 0 0 10px rgba(66, 245, 155, 0.42);
+  text-shadow: 0 0 10px rgba(58, 199, 168, 0.42);
 }
 .neon-green .new-year-hat {
   display: inline-block;

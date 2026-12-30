@@ -19,9 +19,9 @@
   max-width: 380px;
   margin: 10px 0 0;
   padding: 9px 13px;
-  border: 1px solid rgba(88, 122, 178, .28);
+  border: 1px solid rgba(49, 85, 101, .28);
   border-radius: 12px;
-  background: rgba(20, 40, 78, .22);
+  background: rgba(38, 56, 66, .22);
   color: #a8b2bc;
   font-size: 11.5px;
   line-height: 1.45;
@@ -36,15 +36,15 @@
   min-height: 32px;
   margin-top: 8px;
   padding: 5px 11px;
-  border: 1px solid rgba(88, 122, 178, .5);
+  border: 1px solid rgba(49, 85, 101, .5);
   border-radius: 9px;
-  background: rgba(88, 122, 178, .12);
+  background: rgba(49, 85, 101, .12);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 650;
   cursor: pointer;
 }
-#tab-home .mobile-health-button:hover { background: rgba(88, 122, 178, .22); }
+#tab-home .mobile-health-button:hover { background: rgba(49, 85, 101, .22); }
 #tab-home .mobile-health-button:focus-visible { outline: 2px solid #3ac7a8; outline-offset: 3px; }
 .mobile-vpn-health-modal .mobile-health-results {
   margin: 15px 0;
@@ -311,7 +311,7 @@
   gap: 16px;
   min-height: 34px;
   padding: 8px 0;
-  border-bottom: 1px solid rgba(28, 53, 102, .68);
+  border-bottom: 1px solid rgba(38, 56, 66, .68);
 }
 .account-settings-profile-card dl > div:last-child { border-bottom: 0; }
 .account-settings-profile-card dt {
@@ -333,7 +333,7 @@
   gap: 16px;
   min-height: 38px;
   padding-top: 5px;
-  border-top: 1px solid rgba(28, 53, 102, .68);
+  border-top: 1px solid rgba(38, 56, 66, .68);
   color: #a8b2bc;
   font-size: 12px;
 }
@@ -955,7 +955,7 @@ body:has(#view-auth:not(.hidden)) #winter-garland { display: none; }
 #view-auth .auth-brand-name::before { display: none; }
 #view-auth .auth-brand-name .neon-green {
   color: #65d7ae;
-  text-shadow: 0 0 16px rgba(66, 245, 155, .35);
+  text-shadow: 0 0 16px rgba(58, 199, 168, .35);
 }
 #view-auth .auth-slogan {
   margin: 0 0 34px;

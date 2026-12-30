@@ -14,7 +14,7 @@ html, body, .app-root, .app-shell-layout {
   background: var(--android-canvas);
 }
 .app-root {
-  background: radial-gradient(ellipse 68% 54% at 55% 0, rgba(14, 31, 69, .15), transparent 72%), var(--android-canvas);
+  background: radial-gradient(ellipse 68% 54% at 55% 0, rgba(25, 137, 197, .15), transparent 72%), var(--android-canvas);
 }
 
 /* Android uses a single screen with a narrow header and a fixed 72dp dock. */
@@ -63,7 +63,7 @@ html, body, .app-root, .app-shell-layout {
   white-space: nowrap;
 }
 .mobile-header-brand strong { font-weight: inherit; color: #a8b2bc; }
-.mobile-header-brand strong.neon-green { color: #65d7ae; text-shadow: 0 0 10px rgba(66, 245, 155, .42); }
+.mobile-header-brand strong.neon-green { color: #65d7ae; text-shadow: 0 0 10px rgba(58, 199, 168, .42); }
 .mobile-header-shield {
   display: block;
   width: 38px;
@@ -260,7 +260,7 @@ html, body, .app-root, .app-shell-layout {
 #tab-home #vpn-power-ring.ring-connected .vpn-shield-image {
   opacity: 1;
   transform: scale(1);
-  filter: drop-shadow(0 0 17px rgba(66, 245, 155, .20));
+  filter: drop-shadow(0 0 17px rgba(58, 199, 168, .20));
 }
 #tab-home .vpn-shield-mark {
   display: none;
@@ -276,7 +276,7 @@ html, body, .app-root, .app-shell-layout {
 #tab-home .vpn-shield-mark.is-fallback-visible { display: block; }
 #tab-home #vpn-power-ring.ring-connected .vpn-shield-mark {
   opacity: 1;
-  filter: drop-shadow(0 0 18px rgba(66, 245, 155, .36));
+  filter: drop-shadow(0 0 18px rgba(58, 199, 168, .36));
 }
 #tab-home .pulse-power-ring:hover .vpn-shield-mark {
   transform: scale(1.035);
@@ -444,8 +444,8 @@ html, body, .app-root, .app-shell-layout {
   white-space: nowrap;
 }
 #tab-home .mobile-server-protocol.reality {
-  border-color: rgba(66, 245, 155, .35);
-  background: rgba(66, 245, 155, .17);
+  border-color: rgba(58, 199, 168, .35);
+  background: rgba(58, 199, 168, .17);
   color: #3ac7a8;
 }
 #tab-home .mobile-server-protocol.hysteria {
@@ -2163,8 +2163,8 @@ html, body, .app-root, .app-shell-layout {
   line-height: 1.25;
 }
 #tab-servers .server-protocol-badge.reality {
-  border-color: rgba(66, 245, 155, .35);
-  background: rgba(66, 245, 155, .14);
+  border-color: rgba(58, 199, 168, .35);
+  background: rgba(58, 199, 168, .14);
   color: #3ac7a8;
 }
 #tab-servers .server-protocol-badge.hysteria {

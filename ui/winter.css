@@ -125,7 +125,7 @@ html.winter-paused .winter-celebration {
   padding: 6px 10px;
   border: 1px solid #6a583a;
   border-radius: 14px;
-  background: rgba(10, 22, 50, 0.96);
+  background: rgba(18, 28, 38, 0.96);
 }
 .winter-countdown.hidden,
 .winter-celebration.hidden { display: none; }
@@ -201,7 +201,7 @@ html.winter-paused .winter-celebration {
   padding: 16px;
   border: 1px solid var(--border-accent);
   border-radius: 20px;
-  background: linear-gradient(135deg, rgba(18, 42, 86, 0.88), rgba(10, 22, 50, 0.92));
+  background: linear-gradient(135deg, rgba(18, 28, 38, 0.88), rgba(18, 28, 38, 0.92));
 }
 .trial-feature-row { display: flex; align-items: flex-start; gap: 10px; color: var(--text-primary); font-size: 12.5px; line-height: 1.4; }
 .trial-feature-check {

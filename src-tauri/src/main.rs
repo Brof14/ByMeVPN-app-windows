@@ -10,6 +10,7 @@ mod net_watch;
 mod process_util;
 mod protection;
 mod repair;
+mod settings;
 mod service;
 mod service_health;
 mod support_report;

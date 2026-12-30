@@ -20,12 +20,22 @@ const META_DOMAINS: [&str; 5] = [
     "domain:fbcdn.net",
 ];
 
-const RU_DOMAINS: [&str; 10] = [
+const RU_DOMAINS: [&str; 20] = [
     "geosite:category-ru",
     "geosite:category-gov-ru",
     "domain:ru",
-    "domain:su",
     "domain:xn--p1ai",
+    "domain:su",
+    "domain:moscow",
+    "domain:xn--80adxhks",
+    "domain:xn--p1acf",
+    "domain:sberbank.com",
+    "domain:tinkoff.com",
+    "domain:tbank.tech",
+    "domain:vtb.com",
+    "domain:alfabank.com",
+    "domain:moex.com",
+    "domain:spbexchange.com",
     "domain:gosuslugi.ru",
     "domain:yandex.net",
     "domain:vk.com",
@@ -1667,6 +1677,24 @@ mod tests {
             rule["network"] == "udp" && rule["port"] == "443"
         })
         .is_none());
+    }
+
+    #[test]
+    fn russian_direct_domains_match_the_android_financial_and_country_list() {
+        for domain in [
+            "domain:sberbank.com",
+            "domain:tinkoff.com",
+            "domain:tbank.tech",
+            "domain:vtb.com",
+            "domain:alfabank.com",
+            "domain:moex.com",
+            "domain:spbexchange.com",
+            "domain:moscow",
+            "domain:xn--80adxhks",
+            "domain:xn--p1acf",
+        ] {
+            assert!(RU_DOMAINS.contains(&domain), "missing Android direct route: {domain}");
+        }
     }
 
     #[test]

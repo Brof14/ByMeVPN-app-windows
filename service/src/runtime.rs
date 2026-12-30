@@ -80,15 +80,7 @@ impl Runtime {
                 Ok(Some(status))
             }
             Command::KillSwitchSet { enabled } => {
-                if enabled {
-                    self.protector.arm().map_err(|message| {
-                        Problem::with_message(Code::KillSwitchFailed, message)
-                    })?;
-                } else {
-                    self.protector.disarm().map_err(|message| {
-                        Problem::with_message(Code::KillSwitchFailed, message)
-                    })?;
-                }
+                self.tunnel.set_kill_switch(enabled)?;
                 Ok(Some(self.status()))
             }
             Command::KillSwitchReconcile => {

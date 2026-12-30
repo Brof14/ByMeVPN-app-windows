@@ -98,6 +98,13 @@ test('the kill switch is armed before traffic and released after cleanup', () =>
   assert.ok(cleanupIndex > 0 && disarmIndex > cleanupIndex, 'disarm must come after cleanup');
 });
 
+test('manual Kill Switch changes update the tunnel lifecycle before stop', () => {
+  assert.match(engine, /pub fn set_kill_switch\(&self, enabled: bool\)/);
+  assert.match(engine, /self\.protector\.arm\(\)[\s\S]*?report\.kill_switch = true/);
+  assert.match(engine, /self\.protector\.disarm\(\)[\s\S]*?report\.kill_switch = false/);
+  assert.match(engine, /Command::KillSwitchSet \{ enabled \} => \{\s+self\.tunnel\.set_kill_switch\(enabled\)/);
+});
+
 test('the kill switch covers both families and DNS bypass', () => {
   assert.match(plan, /for family in \[Family::V4, Family::V6\]/);
   assert.match(plan, /RuleKind::BlockAll/);
@@ -152,6 +159,19 @@ test('only the pinned engine binaries are ever executed', () => {
   // The engine runs from the service's own protected directory.
   assert.match(host, /install_engine/);
   assert.match(read('service/src/tunnel/install.rs'), /harden_directory/);
+});
+
+test('routing databases are pinned to the same immutable release as Android', () => {
+  const pins = read('service/src/tunnel/pins.rs');
+  const setup = read('scripts/setup-runtime.ps1');
+  const integrity = read('service/src/tunnel/integrity.rs');
+  assert.match(pins, /ROUTING_DATA_RELEASE: &str = "202612290344"/);
+  assert.match(pins, /GEOIP_SHA256: &str = "ee2eef2e340ee28729eb2a81929e20fc4662a98151f893f1a04bf4b275606ffc"/);
+  assert.match(pins, /GEOSITE_SHA256: &str = "ec84273c9e8512618f0d0afd3b582034b35748b64d903990ba48eb7e9af694dd"/);
+  assert.match(setup, /Install-PinnedRoutingData "geoip\.dat" \$expectedGeoipHash/);
+  assert.match(setup, /Install-PinnedRoutingData "geosite\.dat" \$expectedGeositeHash/);
+  assert.match(integrity, /verify_pinned_file\(&directory\.join\(GEOIP_FILE\), GEOIP_SHA256\)/);
+  assert.match(integrity, /verify_pinned_file\(&directory\.join\(GEOSITE_FILE\), GEOSITE_SHA256\)/);
 });
 
 test('the service publishes the routing databases the config names', () => {

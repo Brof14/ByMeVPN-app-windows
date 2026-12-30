@@ -665,6 +665,56 @@ impl Tunnel {
         }
     }
 
+    /// Changes the Kill Switch while a tunnel is already running.
+    ///
+    /// The report is the lifecycle source used by stop/recovery. Updating the
+    /// WFP policy without updating this record used to leave the switch armed
+    /// after a manual disconnect, because stop believed it had nothing to
+    /// release. Enabling is permitted only with a prepared live tunnel so the
+    /// endpoint exception is known before the policy blocks other traffic.
+    pub fn set_kill_switch(&self, enabled: bool) -> Result<TunnelReport, Failure> {
+        let _guard = self
+            .op
+            .lock()
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
+        let (phase, prepared, was_enabled) = self
+            .report
+            .lock()
+            .map(|report| (report.phase, report.prepared.as_ref().map(Arc::clone), report.kill_switch))
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
+
+        if enabled {
+            if !matches!(phase, Phase::Connected | Phase::Repairing) {
+                return Err(Problem::with_message(
+                    Code::KillSwitchFailed,
+                    "Подключите VPN, чтобы включить аварийную защиту.",
+                ));
+            }
+            let prepared = prepared.ok_or_else(|| {
+                Problem::with_message(
+                    Code::KillSwitchFailed,
+                    "Не удалось определить сервер для аварийной защиты.",
+                )
+            })?;
+            if was_enabled && self.protector.switch_status().requested {
+                return Ok(self.report());
+            }
+            self.protector.set_endpoint(Some(prepared.endpoint.clone()));
+            self.protector.arm().map_err(|message| {
+                Problem::with_message(Code::KillSwitchFailed, message)
+            })?;
+            self.update(|report| report.kill_switch = true);
+        } else {
+            if was_enabled || self.protector.switch_status().requested {
+                self.protector.disarm().map_err(|message| {
+                    Problem::with_message(Code::KillSwitchFailed, message)
+                })?;
+            }
+            self.update(|report| report.kill_switch = false);
+        }
+        Ok(self.report())
+    }
+
     /// Stops the tunnel and returns the machine to normal networking.
     pub fn stop(&self) -> Result<(), Failure> {
         let _guard = self

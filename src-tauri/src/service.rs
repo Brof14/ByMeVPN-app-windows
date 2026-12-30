@@ -2117,7 +2117,7 @@ fn default_settings() -> Value {
 
 fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
     match key {
-        "autoStart" | "autoConnect" | "backgroundUpdates" | "bypassRu" | "splitTunneling" => {
+        "autoStart" | "autoConnect" | "backgroundUpdates" | "bypassRu" | "splitTunneling" | "killSwitch" => {
             if !value.is_boolean() {
                 return Err("Эта настройка должна иметь значение вкл./выкл.".into());
             }
@@ -2145,11 +2145,6 @@ fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
         "stayConnectedInBackground" => {
             if !value.is_boolean() {
                 return Err("Эта настройка должна иметь значение вкл./выкл.".into());
-            }
-        }
-        "killSwitch" => {
-            if value != &Value::Bool(false) {
-                return Err("Функция будет доступна после проверки безопасности Windows.".into());
             }
         }
         "adBlock" => {
@@ -3355,7 +3350,8 @@ mod tests {
         assert!(validate_setting("stayConnectedInBackground", &json!("yes")).is_err());
         assert!(validate_setting("selectedServerCode", &json!("node_de-1")).is_ok());
         assert!(validate_setting("selectedServerCode", &json!("../settings")).is_err());
-        assert!(validate_setting("killSwitch", &json!(true)).is_err());
+        assert!(validate_setting("killSwitch", &json!(true)).is_ok());
+        assert!(validate_setting("killSwitch", &json!(false)).is_ok());
         assert!(validate_setting("adBlock", &json!("unknown")).is_err());
         assert!(validate_setting("language", &json!("fr")).is_err());
         assert!(validate_setting("language", &json!("system")).is_ok());

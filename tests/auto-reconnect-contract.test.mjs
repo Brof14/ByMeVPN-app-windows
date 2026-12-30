@@ -57,6 +57,7 @@ function harness(overrides = {}) {
       return job.delay;
     },
     get connectCalls() { return connectCalls; },
+    get connected() { return connected; },
     set enabled(value) { enabled = value; },
     set eligible(value) { eligible = value; },
     set connected(value) { connected = value; },

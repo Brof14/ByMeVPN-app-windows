@@ -49,7 +49,7 @@ test('Android bottom tabs appear in the same Home / Settings / Account order', (
   assert.match(css, /height: calc\(100% - 66px\)/);
   assert.match(parityCss, /\.app-shell-layout \.page-title\s*\{[^}]*font-size:\s*27px;[^}]*font-weight:\s*600;[^}]*letter-spacing:\s*-1\.15px/);
   assert.match(parityCss, /\.app-shell-layout \.switch-control input:checked \+ \.switch-slider\s*\{[^}]*background:\s*var\(--neon-btn-grad\)/);
-  assert.match(parityCss, /\.app-shell-layout \.switch-control input:checked \+ \.switch-slider::before\s*\{[^}]*background:\s*#031326/);
+  assert.match(parityCss, /\.app-shell-layout \.switch-control input:checked \+ \.switch-slider::before\s*\{[^}]*background:\s*#0B1B1B/);
 });
 
 test('a secondary page retains its Android parent tab and aria-current', () => {

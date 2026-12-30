@@ -92,7 +92,22 @@ pub async fn kill_switch_set(enabled: bool) -> Result<Value, String> {
 /// previous process that was killed. It needs no elevation here: the service
 /// owns those operations.
 pub fn network_recover_blocking() -> Result<(), String> {
-    crate::vpn_engine::call(bymevpn_service::protocol::Command::NetworkRecover)?;
+    // A window startup is not evidence that the tunnel is stale. Ask the
+    // service first and leave a connected or repairing service-owned tunnel
+    // untouched; only recover routes when the authoritative state is idle.
+    let status = crate::vpn_engine::request_blocking(bymevpn_service::protocol::Command::Status)
+        .map_err(|problem| problem.to_string())?
+        .ok_or_else(crate::vpn_engine::service_unavailable)?;
+    if status.vpn.connected
+        || matches!(
+            status.vpn.state.as_str(),
+            "connected" | "repairing" | "starting" | "verifying" | "probing"
+        )
+    {
+        return Ok(());
+    }
+    crate::vpn_engine::request_blocking(bymevpn_service::protocol::Command::NetworkRecover)
+        .map_err(|problem| problem.to_string())?;
     Ok(())
 }
 

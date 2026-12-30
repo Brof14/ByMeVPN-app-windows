@@ -4,6 +4,15 @@ import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
+test('auto-reconnect controller loads before the app module', () => {
+  const html = read('ui/index.html');
+  const reconnect = html.indexOf('<script src="./features/auto-reconnect.js"></script>');
+  const app = html.indexOf('<script type="module" src="./app.js"></script>');
+  assert.ok(reconnect >= 0, 'auto-reconnect controller is included');
+  assert.ok(app >= 0, 'app module is included');
+  assert.ok(reconnect < app, 'controller exists before app initialises');
+});
+
 test('Windows theme uses the current Android palette tokens', () => {
   const css = read('ui/styles.css');
   for (const token of [

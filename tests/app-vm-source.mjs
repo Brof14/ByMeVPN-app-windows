@@ -18,7 +18,9 @@ export function loadAppVmSource() {
   const prelude = [
     'const { createAppState } = __bymeModules.state;',
     'const { I18N, TOAST_EN } = __bymeModules.localization;',
-    'const { VERIFIED_PLAN_TYPES, priceNoteForOffer, androidBestValuePlan, pricingCatalogPresentation } = __bymeModules.pricing;',
+    'const { VERIFIED_PLAN_TYPES, priceNoteForOffer: priceNoteForOfferModel, androidBestValuePlan, pricingCatalogPresentation: pricingCatalogPresentationModel } = __bymeModules.pricing;',
+    'function priceNoteForOffer(code, offer, translate = uiText) { return priceNoteForOfferModel(code, offer, translate); }',
+    'function pricingCatalogPresentation(appState, offers, translate = uiText) { return pricingCatalogPresentationModel(appState, offers, translate); }',
     'const { MOBILE_PROFILE, COUNTRY_PROFILES, isMobileNode, desktopServers, profileSelection, rankCandidates: rankServerCandidates, mobileCandidates: selectMobileCandidates } = __bymeModules.servers;'
   ].join(String.fromCharCode(10));
 

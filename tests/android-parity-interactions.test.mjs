@@ -11,6 +11,7 @@ const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const parityCss = read('ui/mobile-parity.css');
 const desktopLayout = read('ui/desktop-layout.css');
+const localization = read('ui/core/localization.mjs');
 const native = read('src-tauri/src/service.rs');
 const nativeMain = read('src-tauri/src/main.rs');
 
@@ -223,7 +224,7 @@ test('browser failure keeps the Telegram auth session actionable', async () => {
 test('the in-app FAQ does not promise unsupported automatic cancellation or anonymity', () => {
   assert.doesNotMatch(html, /Отключить автопродление можно в любой момент/);
   assert.doesNotMatch(html, /неотличимым от посещения защищённых сайтов/);
-  assert.match(source, /auto_renew_note: 'Проверьте условия продления перед оплатой/);
+  assert.match(localization, /auto_renew_note: 'Проверьте условия продления перед оплатой/);
   assert.doesNotMatch(source, /Условия платежей зависят от вашего заказа/);
 });
 

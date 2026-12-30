@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext,runInContext} from 'node:vm';
+import {appVmModules,loadAppVmSource} from './app-vm-source.mjs';
 
 const read = path => readFileSync(new URL('../'+path, import.meta.url),'utf8');
 const source = read('ui/app.js');
+const runtimeSource = loadAppVmSource();
 const html = read('ui/index.html');
 function makeHarness() {
   const nodes = new Map();
@@ -33,6 +35,7 @@ function makeHarness() {
     return nodes.get(id);
   };
   const sandbox = createContext({
+    __bymeModules: appVmModules,
     document: {
       getElementById: get,
       querySelector() { return null; },
@@ -45,7 +48,7 @@ function makeHarness() {
     window: {},
     console, setTimeout,clearTimeout,setInterval,clearInterval
   });
-  runInContext(source,sandbox);
+  runInContext(runtimeSource,sandbox);
   return {get,run:code => runInContext(code,sandbox)};
 }
 

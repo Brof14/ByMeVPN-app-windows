@@ -9,10 +9,15 @@ const readUiFile = path => readFileSync(new URL(path, uiRoot), 'utf8');
  * app.js-only environment.
  */
 export function bootFrontend(context, runInContext) {
+  // Browser timers are injected explicitly; vm contexts do not provide them
+  // consistently unless a harness opts in.
+  for (const name of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']) {
+    if (typeof context[name] !== 'function') context[name] = globalThis[name];
+  }
   runInContext(
     "if (typeof window === 'undefined') globalThis.window = globalThis; " +
-      "if (!window.setTimeout) window.setTimeout = setTimeout; " +
-      "if (!window.clearTimeout) window.clearTimeout = clearTimeout;",
+      "for (const name of ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval']) " +
+      "if (!window[name]) window[name] = globalThis[name];",
     context
   );
   runInContext(readUiFile('core/state.js'), context);

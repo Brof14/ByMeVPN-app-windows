@@ -700,9 +700,12 @@ impl Tunnel {
                 return Ok(self.report());
             }
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));
-            self.protector.arm().map_err(|message| {
-                Problem::with_message(Code::KillSwitchFailed, message)
-            })?;
+            if let Err(message) = self.protector.arm() {
+                let _ = self.protector.disarm();
+                let still_armed = self.protector.switch_status().requested;
+                self.update(|report| report.kill_switch = still_armed);
+                return Err(Problem::with_message(Code::KillSwitchFailed, message));
+            }
             self.update(|report| report.kill_switch = true);
         } else {
             if was_enabled || self.protector.switch_status().requested {
@@ -825,12 +828,14 @@ impl Tunnel {
 
     /// Disarms protection after a failure so the user keeps their internet.
     fn reset_after_failure(&self) {
-        let armed = self.protector.switch_status().requested;
-        if armed {
+        if self.protector.switch_status().requested {
             let _ = self.protector.disarm();
         }
+        // A failed disarm must remain visible to the next stop/recovery pass;
+        // never clear the lifecycle flag while kernel filters may still exist.
+        let still_armed = self.protector.switch_status().requested;
         self.update(|report| {
-            report.kill_switch = false;
+            report.kill_switch = still_armed;
             report.prepared = None;
         });
     }

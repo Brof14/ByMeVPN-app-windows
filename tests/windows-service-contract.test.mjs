@@ -98,6 +98,11 @@ test('the kill switch is armed before traffic and released after cleanup', () =>
   assert.ok(cleanupIndex > 0 && disarmIndex > cleanupIndex, 'disarm must come after cleanup');
 });
 
+test('a failed Kill Switch disarm remains tracked for a later cleanup attempt', () => {
+  assert.match(engine, /let still_armed = self\.protector\.switch_status\(\)\.requested/);
+  assert.match(engine, /report\.kill_switch = still_armed/);
+});
+
 test('manual Kill Switch changes update the tunnel lifecycle before stop', () => {
   assert.match(engine, /pub fn set_kill_switch\(&self, enabled: bool\)/);
   assert.match(engine, /self\.protector\.arm\(\)[\s\S]*?report\.kill_switch = true/);

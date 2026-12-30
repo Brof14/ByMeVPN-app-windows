@@ -106,6 +106,9 @@ fn main() {
                         .map(|metrics| metrics.connected)
                         .unwrap_or(false);
                     tray::set_connected(&watchdog, connected);
+                    if !connected {
+                        let _ = watchdog.emit("vpn-watchdog-disconnected", ());
+                    }
                 }
             });
             Ok(())

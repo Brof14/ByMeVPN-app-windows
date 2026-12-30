@@ -1251,6 +1251,16 @@ function bindTrayNavigation() {
     if (tab.startsWith('tab-')) switchTab(tab);
   });
   if (ready && typeof ready.catch === 'function') ready.catch(() => {});
+
+  // The native watchdog continues to inspect the tunnel while the window is
+  // hidden. It emits only a disconnect hint; the UI re-reads the authoritative
+  // status before changing state or attempting a reconnect.
+  const recovery = listen('vpn-watchdog-disconnected', () => {
+    if (document.hidden && state.vpnConnected && !state.connectionBusy) {
+      void checkVpnStatus();
+    }
+  });
+  if (recovery && typeof recovery.catch === 'function') recovery.catch(() => {});
 }
 
 async function loadAvailableServers(options = {}) {

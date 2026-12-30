@@ -128,16 +128,19 @@ test('release workflow signs GUI/service before embedding and signs installer af
   const release = read('.github/workflows/release.yml');
   const signer = read('scripts/sign-binaries.ps1');
   const smoke = read('scripts/smoke-setup.ps1');
-  const payload = release.indexOf('name: Sign GUI and service payload');
+  const template = release.indexOf('name: Build installer template and standalone uninstaller');
+  const payload = release.indexOf('name: Sign GUI, service and standalone uninstaller payload');
   const build = release.indexOf('name: Build the ByMeVPN installer with signed payload');
   const installer = release.indexOf('name: Sign the final payload-appended installer');
   const verify = release.indexOf('name: Install, verify runtime hashes, service, record and uninstall');
   const packageStep = release.indexOf('name: Package .exe installer, checksums and update manifest');
-  assert.ok(payload >= 0 && build > payload && installer > build && verify > installer && packageStep > verify);
+  assert.ok(template >= 0 && payload > template && build > payload && installer > build && verify > installer && packageStep > verify);
   assert.match(release, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Payload/);
   assert.match(release, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Installer/);
   assert.match(signer, /Get-AuthenticodeSignature/);
   assert.match(smoke, /BYMEVPN_EXPECT_AUTHENTICODE_SIGNED/);
+  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$uninstallerExe\)/);
+  assert.match(smoke, /\$signatureTargets = @\(\$installer, \$app, \$service, \$uninstaller\)/);
 });
 test('first stable release bootstrap skips only missing baselines and records the skip', () => {
   const release = read('.github/workflows/release.yml');

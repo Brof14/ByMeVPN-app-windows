@@ -4267,69 +4267,20 @@ async function reconnectForSplitTunnel() {
 // The kernel kill switch lives in the privileged service. This client only
 // reads and toggles it, and it never claims protection the service has not
 // verified.
-function killSwitchDescription(status) {
-  const value = status && status.kill_switch ? status.kill_switch.state : '';
-  const connected = status?.vpn?.connected === true;
-  if (value === 'active') return uiText(I18N.ru.killswitch_active, I18N.en.killswitch_active);
-  if (state.settings.killSwitch === true && !connected) {
-    return uiText(I18N.ru.killswitch_next_connect, I18N.en.killswitch_next_connect);
-  }
-  if (state.settings.killSwitch === true && connected && value === 'disabled') {
-    return uiText(I18N.ru.killswitch_arming, I18N.en.killswitch_arming);
-  }
-  switch (value) {
-    case 'disabled':
-      return uiText(I18N.ru.killswitch_off, I18N.en.killswitch_off);
-    case 'arming':
-      return uiText(I18N.ru.killswitch_arming, I18N.en.killswitch_arming);
-    case 'active':
-      return uiText(I18N.ru.killswitch_active, I18N.en.killswitch_active);
-    case 'recovering':
-      return uiText(I18N.ru.killswitch_recovering, I18N.en.killswitch_recovering);
-    case 'failed':
-      return uiText(I18N.ru.killswitch_failed, I18N.en.killswitch_failed);
-    case 'recovery_required':
-      return uiText(I18N.ru.killswitch_recovery, I18N.en.killswitch_recovery);
-    default:
-      return uiText('Проверяем состояние…', 'Checking the current state…');
-  }
-}
+const protectionController = window.ByMeVPNProtectionController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  I18N,
+  showToast
+});
 
-function applyKillSwitchStatus(status) {
-  const input = document.getElementById('set-killswitch');
-  const label = document.getElementById('killswitch-status');
-  state.killSwitchStatus = status;
-  if (input) {
-    input.checked = state.settings.killSwitch === true;
-    input.disabled = false;
-  }
-  if (label) label.textContent = killSwitchDescription(status);
-}
+
+
 
 // The service is the only source of VPN, routing and protection state. This
 // client displays what the service measured and never derives it itself.
-function serviceStatusText(status) {
-  const vpn = status && status.vpn ? status.vpn : null;
-  if (!vpn) return uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
-  const connection = vpn.connected
-    ? uiText(I18N.ru.service_connected, I18N.en.service_connected)
-    : vpn.state === 'failed'
-      ? uiText(I18N.ru.service_failed, I18N.en.service_failed)
-      : uiText(I18N.ru.service_ready, I18N.en.service_ready);
-  const parts = [
-    `VPN: ${connection}`,
-    vpn.routes_v4
-      ? uiText(I18N.ru.service_ipv4_inside, I18N.en.service_ipv4_inside)
-      : uiText(I18N.ru.service_ipv4_outside, I18N.en.service_ipv4_outside),
-    vpn.ipv6_protected
-      ? uiText(I18N.ru.service_ipv6_inside, I18N.en.service_ipv6_inside)
-      : uiText(I18N.ru.service_ipv6_outside, I18N.en.service_ipv6_outside),
-    vpn.dns_servers > 0
-      ? uiText(I18N.ru.service_dns_inside, I18N.en.service_dns_inside)
-      : uiText(I18N.ru.service_dns_outside, I18N.en.service_dns_outside)
-  ];
-  return parts.join(' · ');
-}
 
 async function refreshAdvancedStatus() {
   const input = document.getElementById('set-killswitch');

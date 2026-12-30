@@ -20,6 +20,7 @@ export function bootFrontend(context, runInContext) {
   runInContext(readUiFile('core/bridge.js'), context);
   runInContext(readUiFile('features/servers/latency-presentation.js'), context);
   runInContext(readUiFile('features/access/presentation.js'), context);
+  runInContext(readUiFile('features/protection/controller.js'), context);
   runInContext(readUiFile('features/vpn/auto-reconnect.js'), context);
   runInContext(readUiFile('features/winter/winter.js'), context);
   runInContext(readUiFile('app.js'), context);

@@ -1,108 +1,89 @@
 # Architecture — ByMeVPN for Windows
 
-Tauri 2 application: a Rust core (`src-tauri/src`) and a plain HTML/CSS/module
-JavaScript interface (`ui/`). The backend owns every privileged or
-security-sensitive decision; the WebView renders state and calls named Tauri
-commands.
+Windows uses Tauri 2, Rust, WebView2 and a separate LocalSystem service. Android is the source of truth for shared product behavior and design tokens; Windows adapts navigation and window behavior to desktop while retaining the same core product states.
 
-## Modules
+## Runtime boundaries
 
-| Module | Responsibility |
-| --- | --- |
-| `main.rs` | Application entry, tray, command registration, native watchdog loop, exit cleanup. |
-| `service.rs` | Account/session API, settings, VPN lifecycle, cancellation, health status. Known long file; new behaviour belongs in a focused module. |
-| `api_transport.rs` | HTTPS/Rustls transport, base-URL selection, account-deletion header. |
-| `google_desktop.rs` | Desktop Google OAuth with PKCE S256 and a loopback callback page. |
-| `tun_config.rs` | Builds and validates Xray configurations (VLESS/Reality/gRPC/XHTTP/WS/HTTPUpgrade, Hysteria2) and the one-session attestation inbound. |
-| `tun_health.rs` | Read-only Windows route/DNS inspection, cleanup of ByMeVPN-owned routes, sanitized log diagnosis, IPv6 leak classification. |
-| `egress.rs` | External-IP probes, protocol-outbound HTTPS latency, tunnel proof classification. |
-| `tunnel_runtime.rs` | SHA-256 verification of the bundled Xray and Wintun binaries. |
-| `windows_job.rs` | Kill-on-close Job Object ownership of the Xray child process. |
-| `net_watch.rs` | Detects physical interface changes and prompts an immediate re-probe. |
-| `updater.rs` | GitHub release check, SHA-256 verification, host allowlist, silent NSIS install. |
-| `protection.rs` | Client side of the service pipe: typed `kill_switch_status` / `kill_switch_set` commands, endpoint handoff on connect, release on disconnect and exit. No privileged operation. |
-| `installed_apps.rs` | Registry/program-folder catalog for split tunneling. |
-| `window_layout.rs` | Caps the initial window to 70 % of the monitor work area. |
+```text
+WebView (ui/)
+  ├─ core/state.js          shared frontend state
+  ├─ core/i18n.js           RU / EN product copy
+  ├─ core/bridge.js         one Tauri invoke boundary
+  ├─ features/vpn/          reconnect policy
+  └─ app.js                 screen orchestration and feature handlers
+        │ typed Tauri commands
+        ▼
+ByMeVPN.exe (standard user, asInvoker)
+  ├─ src-tauri/src/main.rs  app lifecycle, tray, native watchdog, handlers
+  ├─ src-tauri/src/service.rs
+  │    account/session API, settings, plans/payments, VPN coordination
+  ├─ src-tauri/src/vpn_engine.rs
+  │    typed client for the service pipe
+  └─ src-tauri/src/protection.rs
+       service status / Kill Switch client
+        │ typed IPC, authenticated peer, protocol v3
+        ▼
+ByMeVPNService.exe (LocalSystem)
+  ├─ host.rs / ipc/         SCM lifecycle and authenticated IPC server
+  ├─ runtime.rs             command dispatcher and status
+  ├─ tunnel/engine.rs       Xray lifecycle, routes and health
+  ├─ tunnel/config.rs       validated Xray config and routing rules
+  ├─ tunnel/integrity.rs    Xray/Wintun/GeoIP/GeoSite verification
+  ├─ protector.rs           Kill Switch lifecycle
+  ├─ wfp.rs                 owned Windows Filtering Platform filters
+  └─ netcfg.rs              adapter, routes and DNS cleanup
+```
 
-## Connection lifecycle
+The WebView never receives a generic elevation primitive. The service accepts a closed command enum and a typed tunnel specification; it does not accept a client-supplied Xray JSON document, arbitrary path, process command or shell string.
 
-1. Acquire the connection gate; reset the cancellation flag for this attempt.
-2. Verify the subscription with the account generation captured at start.
-3. Resolve the runtime directory and verify Xray/Wintun hashes.
-4. Build the Xray config and a credential-free preflight config.
-5. Run a bounded preflight through the selected outbound with **no TUN**.
-6. Launch Xray under the Job Object; install TUN routes and the attestation
-   listener.
-7. Collect the tunnel proof and poll Windows routes for a bounded handoff
-   window (2.2 s). Definite breakage rolls back; an inconclusive proof keeps
-   the tunnel as *unverified*.
-8. Store `ActiveTunnel` with `egress_verified`, `ipv6_protected` and the proof.
-9. The 2-second watchdog re-probes every 20 s, reconnects with bounded
-   backoff, and repairs the network after a drop.
+## Frontend loading order
 
-Cancellation is cooperative: `vpn_stop` sets the cancel flag, waits for the
-gate, stops the process and hands route cleanup to one background task.
-`vpn_status` deliberately does not hold the connection gate, so disconnect is
-never delayed by a health probe.
+The actual WebView loads the shared core before the application entrypoint:
 
-## Privileged service (`service/`)
+1. `ui/core/state.js` — `window.ByMeVPNState`.
+2. `ui/core/i18n.js` — `window.ByMeVPNI18N`.
+3. `ui/core/bridge.js` — `window.ByMeVPNInvoke`; refuses to simulate VPN/auth when Tauri is unavailable.
+4. `ui/features/vpn/auto-reconnect.js` — cancellable bounded-backoff controller.
+5. `ui/app.js` — screen orchestration and user actions.
 
-A separate crate with no Tauri dependency, built as `ByMeVPNService.exe` and
-installed by the NSIS hooks.
+`ui/styles/tokens.css` holds Android V2 design tokens. `styles.css`, `mobile-parity.css` and `desktop-layout.css` consume them. Seasonal decoration remains a separate layer and must not become a dependency of core layout or connection state.
 
-| Module | Responsibility |
-| --- | --- |
-| `protocol.rs` | Framing (4-byte length + JSON, 16 KiB cap), version, the closed command enum, argument validation, replay guard, status view. |
-| `endpoint.rs` | Bounded DNS resolution of the VPN endpoint (max 8 addresses). |
-| `killswitch/plan.rs` | Pure filter plan: family-split block, tunnel/loopback/DHCP/endpoint permits, DNS-bypass block, stable derived filter keys. |
-| `killswitch/state.rs` | `disabled → arming → active → recovering → disabled` plus `failed` and `recovery_required`; `Active` only after verification. |
-| `wfp.rs` | WFP engine: persistent provider/sublayer, transaction, install, enumeration, verification, removal by provider only. |
-| `netcfg.rs` | Adapter LUID lookup, DNS reset and route removal scoped to the `ByMeVPN` adapter. |
-| `ipc/` | Pipe transport with deadlines, peer SID/image authentication, handshake, command dispatch, client for tests. |
-| `runtime.rs` | Single owner of the filter set: arm, disarm, reconcile, persisted endpoint and status. |
-| `host.rs` | SCM registration, recovery actions, `--install` / `--uninstall` / `--wfp-selftest` / `--ipc-selftest`. |
+The app entrypoint remains longer than desirable. Further extraction should follow feature boundaries with explicit state ownership and updated tests; avoid splitting into shallow single-use wrapper modules.
 
-Design rationale and the physical acceptance checklist:
-[docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md](WINDOWS_SERVICE_AND_KILL_SWITCH.md).
+## VPN connection lifecycle
 
-## Trust boundaries
+1. Capture the current account/session generation and acquire the connection gate.
+2. Verify active subscription status and obtain the backend-owned server session.
+3. Read validated user options: Russian bypass, DNS mode, ad blocking, split-tunnel process paths and Kill Switch preference.
+4. Build a typed `TunnelSpec`; the privileged service validates every accepted field and creates the Xray config itself.
+5. Run a bounded TUN-free preflight through the selected server before changing system routes.
+6. If Kill Switch is requested, the service resolves the endpoint and arms/verifies WFP before the tunnel can report protection.
+7. Start Xray and wait for the TUN adapter and required routes. Verify the actual traffic path and IPv6 protection separately.
+8. Record the active tunnel only while the same auth generation remains current.
 
-- WebView → Rust commands: allowlisted commands with typed arguments.
-- Rust (service) → Xray: the configuration is built inside the service from
-  the typed tunnel description; no client-supplied document reaches the core.
-- Rust (app) → service: one local pipe, typed commands only, pinned client
-  image, SID and replay checks on the service side. A compromised client cannot
-  turn the pipe into an elevation primitive.
-- Rust (service) → Windows: the service creates and removes the TUN adapter
-  through the verified core, arms the WFP kill switch, and reads adapter, route
-  and DNS state through the IP Helper API. No shell or PowerShell from the
-  WebView, and no elevated process in the app.
-- Rust → backend: HTTPS with Rustls, JWT in memory/Credential Manager, account
-  generation checks around every protected retry.
-- Rust → updates: GitHub HTTPS release API, host allowlist, SHA-256.
+A running Xray process alone is not a connected/protected state. Inconclusive traffic proof must remain unverified; a confirmed routing bypass is handled fail-closed.
 
-## Elevation
+## Kill Switch lifecycle
 
-The desktop manifest requests `asInvoker`. Every privileged operation lives in
-`ByMeVPNService.exe`, which the installer registers once:
+The persisted UI preference and actual WFP state are separate:
 
-| Layer | Owner | Privilege |
-|---|---|---|
-| Window, account, catalogue, settings | `ByMeVPN.exe` | standard user |
-| Core process, TUN adapter, routes, DNS | `ByMeVPNService.exe` | LocalSystem |
-| WFP kill switch | `ByMeVPNService.exe` | LocalSystem |
-| Engine binaries | `%ProgramData%\ByMeVPN\engine` | writable by SYSTEM/administrators only |
+- Enabling while disconnected saves the preference only. The next VPN start prepares the endpoint and arms the filter plan.
+- Enabling while connected goes through `Tunnel::set_kill_switch(true)`; the service requires a connected/repairing tunnel and a prepared endpoint, then arms and verifies WFP before updating its tunnel report.
+- Disabling routes through the same lifecycle owner and removes only ByMeVPN-owned filters.
+- On normal stop, Xray is stopped and network routes/adapter state are restored before the service disarms the Kill Switch.
+- A failed disarm leaves the filter state tracked and reports failure; it must never be rendered as successfully disabled.
 
-The app cannot create an adapter, change a route, write DNS, start the core or
-touch WFP: it sends a `TunnelSpec` (the backend session plus the user's own
-options) and receives the service's measured status. `service/src/tunnel/`
-holds the engine (config, launch, supervision, integrity, network inspection),
-`service/src/protector.rs` the kill switch, `service/src/runtime.rs` the command
-dispatcher, and `src-tauri/src/vpn_engine.rs` the client side of the pipe.
+## Recovery
 
-## Known structural debt
+- The service watchdog supervises the Xray process, adapter and tunnel routes.
+- The app's auto-reconnect controller starts only after a confirmed disconnect, uses bounded backoff and cancels on explicit connect/disconnect/server selection or when disabled.
+- A native watchdog emits `vpn-watchdog-disconnected` so a hidden/tray WebView can re-read the authoritative service state without running the full UI polling loop constantly.
+- Recovery is not guaranteed while the network or subscription/API is unavailable.
 
-`service.rs` (~3,700 lines) and `ui/app.js` (~5,200 lines) are long-file
-findings under the deslop-please rules. Splitting them requires updating the
-source-contract tests that read those exact files, so it is tracked as a
-dedicated refactor rather than mixed into security fixes.
+## Routing data and parity
+
+GeoIP/GeoSite data is pinned to Android 0.0.28's immutable data release `202612290344` and both SHA-256 hashes are verified before use. Windows also contains Android's direct-route exceptions for Russian country TLDs and major financial endpoints. These routes intentionally bypass the VPN; the UI must not imply that directly routed traffic is protected by the tunnel.
+
+## Release boundary
+
+The release workflow remains draft/prerelease unless both the release-owner approval variable and a trusted Authenticode certificate are present. Green source CI does not prove DNS/IPv4/IPv6 leak freedom, physical network handover, sleep/resume or sustained reliability. See `docs/PRODUCTION_RELEASE_GATE.md` and `docs/RELEASE_ACCEPTANCE_MATRIX.md`.

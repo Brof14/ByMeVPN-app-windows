@@ -1,3 +1,7 @@
+# Historical Android/Windows delta — 2026-11-06
+
+> **Archived snapshot.** This document describes the implementation observed on November 6, 2026. Its version references, architecture gaps and release blockers are historical and must not be used as the current Windows status. See [docs/STATUS.md](STATUS.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md) and [docs/PRODUCTION_RELEASE_GATE.md](PRODUCTION_RELEASE_GATE.md) for the current source state.
+
 # ByMeVPN Windows ↔ Android: проверяемый аудит и границы готовности
 **Дата:** 2026-11-06
 **Эталон:** `Brof14/ByMeVPN-app/main`, актуальная реализация Jetpack Compose — `app/src/main/kotlin/com/example/bymevpn/`.

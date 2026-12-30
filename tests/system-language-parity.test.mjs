@@ -5,6 +5,7 @@ import { createContext, runInContext } from 'node:vm';
 import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
 const js = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const localization = readFileSync(new URL('../ui/core/localization.mjs', import.meta.url), 'utf8');
 const runtimeJs = loadAppVmSource();
 const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
 const rust = readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8');
@@ -30,8 +31,8 @@ test('Android parity: system mode is the persisted default and a selectable UI o
   assert.match(rust, /"language": "system"/);
   assert.ok(rust.includes('Some("ru" | "en" | "system")'));
   assert.match(html, /data-lang="system"/);
-  assert.match(js, /system_language: 'Системный'/);
-  assert.match(js, /system_language: 'System'/);
+  assert.match(localization, /system_language: 'Системный'/);
+  assert.match(localization, /system_language: 'System'/);
 });
 
 test('system language resolves English locale and English regional variants', () => {

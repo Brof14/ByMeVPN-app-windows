@@ -6,13 +6,14 @@ import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const js = read('ui/app.js');
+const localization = read('ui/core/localization.mjs');
 const runtimeJs = loadAppVmSource();
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 
 test('home navigation and visual tokens match current Android V2 baseline', () => {
-  assert.match(js, /nav_connection: 'Главная'/);
-  assert.match(js, /nav_connection: 'Home'/);
+  assert.match(localization, /nav_connection: 'Главная'/);
+  assert.match(localization, /nav_connection: 'Home'/);
   for (const token of ['#0a0f16', '#121c26', '#3ac7a8', '#49bfcc', '#65d7ae']) {
     assert.ok(css.toLowerCase().includes(token), 'Android V2 token missing: ' + token);
   }

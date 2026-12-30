@@ -4276,66 +4276,12 @@ const protectionController = window.ByMeVPNProtectionController.create({
   showToast
 });
 
-
-
-
-// The service is the only source of VPN, routing and protection state. This
-// client displays what the service measured and never derives it itself.
-
-async function refreshAdvancedStatus() {
-  const input = document.getElementById('set-killswitch');
-  const label = document.getElementById('killswitch-status');
-  const serviceLabel = document.getElementById('service-status');
-  try {
-    // Both old status commands returned this same full service snapshot.
-    // Fetch it once and render Kill Switch + service state from one authority.
-    const status = await invoke('service_status');
-    applyKillSwitchStatus(status);
-    if (serviceLabel) serviceLabel.textContent = serviceStatusText(status);
-  } catch (_) {
-    state.killSwitchStatus = null;
-    if (input) {
-      input.checked = state.settings.killSwitch === true;
-      input.disabled = true;
-    }
-    if (label) label.textContent = uiText(I18N.ru.killswitch_unavailable, I18N.en.killswitch_unavailable);
-    if (serviceLabel) serviceLabel.textContent = uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
-  }
+function refreshAdvancedStatus() {
+  return protectionController.refreshAdvancedStatus();
 }
 
-async function setKillSwitchEnabled(enabled) {
-  const input = document.getElementById('set-killswitch');
-  const previous = state.settings.killSwitch === true;
-  let changedInService = false;
-  if (input) input.disabled = true;
-  try {
-    if (enabled) {
-      const current = await invoke('kill_switch_status');
-      // When disconnected, store the preference. The service will arm WFP
-      // before creating the next tunnel, once its endpoint exception is known.
-      if (current?.vpn?.connected === true) {
-        await invoke('kill_switch_set', { enabled: true });
-        changedInService = true;
-      }
-    } else {
-      await invoke('kill_switch_set', { enabled: false });
-      changedInService = true;
-    }
-
-    await invoke('save_setting', { key: 'killSwitch', value: enabled });
-    state.settings.killSwitch = enabled;
-    await refreshAdvancedStatus();
-  } catch (error) {
-    if (changedInService) {
-      await invoke('kill_switch_set', { enabled: previous }).catch(() => {});
-    }
-    state.settings.killSwitch = previous;
-    await refreshAdvancedStatus();
-    showToast(typeof error === 'string' ? error
-      : uiText('Не удалось изменить защиту. Настройка не сохранена.', 'Could not change protection. The setting was not saved.'), true);
-  } finally {
-    if (input) input.disabled = false;
-  }
+function setKillSwitchEnabled(enabled) {
+  return protectionController.setKillSwitchEnabled(enabled);
 }
 
 // Settings Persistence

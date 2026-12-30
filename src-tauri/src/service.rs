@@ -2118,7 +2118,8 @@ fn default_settings() -> Value {
 
 fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
     match key {
-        "autoStart" | "autoConnect" | "autoReconnect" | "backgroundUpdates" | "bypassRu" | "splitTunneling" | "killSwitch" => {
+        "autoStart" | "autoConnect" | "autoReconnect" | "backgroundUpdates" | "bypassRu"
+        | "splitTunneling" | "killSwitch" => {
             if !value.is_boolean() {
                 return Err("Эта настройка должна иметь значение вкл./выкл.".into());
             }

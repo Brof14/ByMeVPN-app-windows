@@ -9,8 +9,15 @@ const readUiFile = path => readFileSync(new URL(path, uiRoot), 'utf8');
  * app.js-only environment.
  */
 export function bootFrontend(context, runInContext) {
+  runInContext(
+    "if (typeof window === 'undefined') globalThis.window = globalThis; " +
+      "if (!window.setTimeout) window.setTimeout = setTimeout; " +
+      "if (!window.clearTimeout) window.clearTimeout = clearTimeout;",
+    context
+  );
   runInContext(readUiFile('core/state.js'), context);
   runInContext(readUiFile('core/i18n.js'), context);
   runInContext(readUiFile('core/bridge.js'), context);
+  runInContext(readUiFile('features/vpn/auto-reconnect.js'), context);
   runInContext(readUiFile('app.js'), context);
 }

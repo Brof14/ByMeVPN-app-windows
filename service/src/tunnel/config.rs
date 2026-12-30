@@ -1693,7 +1693,10 @@ mod tests {
             "domain:xn--80adxhks",
             "domain:xn--p1acf",
         ] {
-            assert!(RU_DOMAINS.contains(&domain), "missing Android direct route: {domain}");
+            assert!(
+                RU_DOMAINS.contains(&domain),
+                "missing Android direct route: {domain}"
+            );
         }
     }
 

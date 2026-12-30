@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use crate::audit;
 use crate::tunnel::integrity;
 use crate::tunnel::pins::{
-    GEOIP_FILE, GEOIP_SHA256, GEOSITE_FILE, GEOSITE_SHA256, WINTUN_FILE, WINTUN_SHA256,
-    XRAY_FILE, XRAY_SHA256,
+    GEOIP_FILE, GEOIP_SHA256, GEOSITE_FILE, GEOSITE_SHA256, WINTUN_FILE, WINTUN_SHA256, XRAY_FILE,
+    XRAY_SHA256,
 };
 
 /// Directory the service launches the engine from.

@@ -680,7 +680,13 @@ impl Tunnel {
         let (phase, prepared, was_enabled) = self
             .report
             .lock()
-            .map(|report| (report.phase, report.prepared.as_ref().map(Arc::clone), report.kill_switch))
+            .map(|report| {
+                (
+                    report.phase,
+                    report.prepared.as_ref().map(Arc::clone),
+                    report.kill_switch,
+                )
+            })
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
 
         if enabled {
@@ -709,9 +715,9 @@ impl Tunnel {
             self.update(|report| report.kill_switch = true);
         } else {
             if was_enabled || self.protector.switch_status().requested {
-                self.protector.disarm().map_err(|message| {
-                    Problem::with_message(Code::KillSwitchFailed, message)
-                })?;
+                self.protector
+                    .disarm()
+                    .map_err(|message| Problem::with_message(Code::KillSwitchFailed, message))?;
             }
             self.update(|report| report.kill_switch = false);
         }

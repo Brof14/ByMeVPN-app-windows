@@ -146,6 +146,14 @@ test('the IPC selftest refuses to arm protection without a real tunnel', () => {
   assert.match(selftest, /arm_without_tunnel_refused/);
 });
 
+test('the service watchdog retries blocking filters after requested becomes false', () => {
+  const runtime = read('service/src/runtime.rs');
+  const body = runtime.split('pub fn reconcile(&self)')[1].split('/// Stops the tunnel and releases the switch')[0];
+  assert.match(body, /let switch = self\.protector\.switch_status\(\)/);
+  assert.match(body, /if switch\.requested \{\s+self\.protector\.reconcile\(\);\s+\} else if switch\.blocking \{[\s\S]*?self\.tunnel\.set_kill_switch\(false\)/);
+  assert.match(body, /self\.tunnel\.health_tick\(\)/);
+});
+
 test('KillSwitchReconcile retries stale blocking filters when requested is already false', () => {
   const runtime = read('service/src/runtime.rs');
   assert.match(runtime, /Command::KillSwitchReconcile => \{\s+let switch = self\.protector\.switch_status\(\);[\s\S]*?if switch\.requested \{\s+self\.protector\.reconcile\(\);\s+\} else if switch\.blocking \{[\s\S]*?self\.tunnel\.set_kill_switch\(false\)\?/);

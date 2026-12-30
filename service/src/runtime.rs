@@ -191,7 +191,20 @@ impl Runtime {
 
     /// Watchdog tick: repair the switch plan and the tunnel.
     pub fn reconcile(&self) {
-        self.protector.reconcile();
+        let switch = self.protector.switch_status();
+        if switch.requested {
+            self.protector.reconcile();
+        } else if switch.blocking {
+            // A failed disarm clears user intent but may leave owned WFP
+            // filters. Retry through the tunnel lifecycle so cleanup is
+            // completed before those filters are removed.
+            if let Err(problem) = self.tunnel.set_kill_switch(false) {
+                crate::audit::line(&format!(
+                    "kill switch cleanup pending: {}",
+                    problem.code
+                ));
+            }
+        }
         self.tunnel.health_tick();
     }
 

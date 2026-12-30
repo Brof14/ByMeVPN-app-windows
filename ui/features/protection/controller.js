@@ -121,7 +121,10 @@
         showToast(typeof error === 'string' ? error
           : uiText('Не удалось изменить защиту. Настройка не сохранена.', 'Could not change protection. The setting was not saved.'), true);
       } finally {
-        if (input) input.disabled = false;
+        // Keep the control disabled when the authoritative service snapshot
+        // is unavailable. Re-enabling it here would make a failed WFP update
+        // look like a usable toggle.
+        if (input) input.disabled = state.killSwitchStatus == null;
       }
     }
 

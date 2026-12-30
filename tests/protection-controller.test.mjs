@@ -121,8 +121,8 @@ test('one service snapshot updates both settings rows and exposes the preference
   assert.equal(result, h.status);
   assert.equal(h.state.killSwitchStatus, h.status);
   assert.equal(h.input.checked, true);
-  assert.equal(h.input.disabled, false);
-  assert.match(h.label.textContent, /включится при следующем подключении/);
+  assert.equal(h.input.disabled, true);
+  assert.match(h.label.textContent, /недоступна/);
   assert.match(h.serviceLabel.textContent, /IPv4 вне VPN/);
 });
 

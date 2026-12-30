@@ -164,7 +164,7 @@
       return `${pad(hours)}:${pad(minutes)}:${pad(remainder)}`;
     }
 
-    document.addEventListener('visibilitychange', () => {
+    function handleVisibilityChange() {
       if (document.hidden) {
         if (state.pollInterval) {
           clearIntervalFn(state.pollInterval);
@@ -174,25 +174,31 @@
           clearIntervalFn(state.timerInterval);
           state.timerInterval = null;
         }
-      } else {
-        if (state.vpnConnected) {
-          if (!state.pollInterval) startStatusPolling();
-          if (!state.timerInterval) startLiveTimer();
-          // The local timer is paused while the window is hidden. Refresh the
-          // authoritative service uptime instead of trying to count hidden
-          // seconds with a JavaScript interval.
-          void checkVpnStatus();
-        }
-        if (state.user) void refreshAccountSnapshot();
+        return Promise.resolve();
       }
-    });
+
+      let statusRefresh = Promise.resolve();
+      if (state.vpnConnected) {
+        if (!state.pollInterval) startStatusPolling();
+        if (!state.timerInterval) startLiveTimer();
+        // The local timer is paused while the window is hidden. Refresh the
+        // authoritative service uptime instead of trying to count hidden
+        // seconds with a JavaScript interval.
+        statusRefresh = checkVpnStatus();
+      }
+      if (state.user) void refreshAccountSnapshot();
+      return statusRefresh;
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return Object.freeze({
       checkVpnStatus,
       handleServerDrop,
       startStatusPolling,
       startLiveTimer,
-      formatTime
+      formatTime,
+      handleVisibilityChange
     });
   }
 

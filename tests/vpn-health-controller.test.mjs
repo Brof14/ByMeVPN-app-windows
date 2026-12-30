@@ -120,9 +120,7 @@ test('returning from a hidden window refreshes authoritative connection uptime',
   assert.equal(h.state.timerInterval, null);
 
   h.document.hidden = false;
-  h.listeners.visibilitychange();
-  await Promise.resolve();
-  await Promise.resolve();
+  await h.listeners.visibilitychange();
   assert.equal(h.state.pollInterval.delay, 5000);
   assert.equal(h.state.timerInterval.delay, 1000);
   assert.equal(h.state.connectedSeconds, 987);

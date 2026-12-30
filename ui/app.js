@@ -4284,71 +4284,27 @@ function setKillSwitchEnabled(enabled) {
   return protectionController.setKillSwitchEnabled(enabled);
 }
 
-// Settings Persistence
-async function handleSettingChange(key, value) {
-  const previous = state.settings[key];
-  let startupChanged = false;
-  try {
-    if (key === 'autoStart') {
-      await invoke('set_startup', { enabled: value });
-      startupChanged = true;
-    }
-    await invoke('save_setting', { key, value });
-    state.settings[key] = value;
-    if (key === 'language') applyLanguage(value);
-    if (key === 'backgroundUpdates') scheduleUpdateChecks();
-    if (key === 'autoReconnect') {
-      if (!value) {
-        autoReconnectController.cancel('disabled');
-        state.autoReconnectPending = false;
-        if (!state.vpnConnected) {
-          state.connectionError = uiText(I18N.ru.auto_reconnect_manual, I18N.en.auto_reconnect_manual);
-          updateVpnUi();
-        }
-      } else if (!state.vpnConnected && state.autoReconnectPending) {
-        autoReconnectController.start();
-      }
-    }
-    showToast(key === 'bypassRu'
-      ? uiText('Изменение маршрутизации применится при следующем подключении.',
-        'Routing changes take effect on your next connection.')
-      : uiText('Настройки сохранены', 'Settings saved.'));
-  } catch (err) {
-    // Persisting the preference can fail after changing the Windows registry.
-    // Restore the previous startup state so the switch never lies.
-    if (startupChanged) {
-      await invoke('set_startup', { enabled: previous }).catch(() => {});
-    }
-    state.settings[key] = previous;
-    applySettingsToUi();
-    showToast(uiText('Не удалось сохранить настройку. Изменение отменено.',
-      'Could not save this setting. The change was reverted.'), true);
-  }
+const settingsController = window.ByMeVPNSettingsController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  I18N,
+  autoReconnectController,
+  updateVpnUi,
+  updateSplitTunnelSummary,
+  updateSplitToolbar,
+  applyLanguage,
+  scheduleUpdateChecks,
+  showToast
+});
+
+function handleSettingChange(key, value) {
+  return settingsController.handleSettingChange(key, value);
 }
 
 function applySettingsToUi() {
-  const s = state.settings;
-  const setAuto = document.getElementById('set-autostart');
-  const setAutoConnect = document.getElementById('set-autoconnect');
-  const setAutoReconnect = document.getElementById('set-auto-reconnect');
-  const setBg = document.getElementById('set-background');
-  const setBypass = document.getElementById('set-bypass');
-  const setDnsMode = document.getElementById('set-dns-mode');
-  const setAdBlock = document.getElementById('set-adblock');
-  const setSplitTunnel = document.getElementById('set-split-tunnel');
-  if (setSplitTunnel) setSplitTunnel.checked = s.splitTunneling === true;
-  updateSplitTunnelSummary();
-  updateSplitToolbar();
-
-  if (setAuto) setAuto.checked = !!s.autoStart;
-  if (setAutoConnect) setAutoConnect.checked = !!s.autoConnect;
-  if (setAutoReconnect) setAutoReconnect.checked = s.autoReconnect !== false;
-  if (setBg) setBg.checked = !!s.stayConnectedInBackground;
-  if (setBypass) setBypass.checked = !!s.bypassRu;
-  if (setAdBlock) setAdBlock.checked = (s.adBlock || 'recommended') !== 'none';
-  if (setDnsMode) setDnsMode.value = s.dnsMode || 'cloudflare';
-
-  applyLanguage(s.language || 'system');
+  return settingsController.applySettingsToUi();
 }
 
 // In-app updates. The native side reads the published release, verifies the

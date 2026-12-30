@@ -10,12 +10,13 @@ const winter = read('ui/winter.css');
 const app = read('ui/app.js');
 const i18n = read('ui/core/i18n.js');
 
-test('Windows keeps the Android single-column shell at every window size', () => {
+test('Windows keeps the Android mobile shell and adapts Home only on wide desktop windows', () => {
   assert.match(html, /<link rel="stylesheet" href="\.\/desktop-layout\.css">/);
   assert.ok(html.indexOf('mobile-parity.css') < html.indexOf('desktop-layout.css'));
-  // The old desktop sidebar / two-column home overrides were removed; the
-  // shell now behaves like the phone app at every window width.
+  // The mobile layout remains the baseline. A dedicated 900px breakpoint
+  // uses available desktop width without changing the app's navigation model.
   assert.doesNotMatch(desktop, /@media\s*\(\s*min-width:\s*760px\s*\)/);
+  assert.match(desktop, /@media \(min-width: 900px\)\s*\{[\s\S]*?\.app-shell-layout #tab-home\.active\s*\{[\s\S]*?grid-template-columns:/);
   assert.match(mobile, /\.app-shell-layout \.sidebar-nav\s*\{[^}]*max-width:\s*560px/s);
   assert.match(mobile, /\.app-shell-layout \.sidebar-nav\s*\{[^}]*grid-template-columns:\s*repeat\(3/s);
   assert.match(mobile, /\.app-shell-layout \.app-main-frame\s*\{[^}]*height:\s*calc\(100% - 72px\)/s);

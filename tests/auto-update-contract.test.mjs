@@ -72,7 +72,7 @@ test('the installer replaces the files itself and confirms the handoff', () => {
   assert.match(installer, /fn move_into_place\(staging: &Path, destination: &Path\)/);
   // The uninstaller is an independent signed setup executable in the ZIP.
   // Its uninstall path exits before parsing the self-extractor payload footer.
-  assert.match(buildSetup, /Copy-Item -LiteralPath \$setup -Destination \(Join-Path \$payload 'Uninstall\.exe'\)/);
+  assert.match(buildSetup, /Copy-Item -LiteralPath \$uninstallerTemplate -Destination \(Join-Path \$payload 'Uninstall\.exe'\)/);
   assert.match(installer, /let uninstaller = directory\.join\(UNINSTALLER\)/);
   assert.match(setupMain, /Uninstall mode never parses the installer's footer or embedded archive/);
   // Whatever happened, the user ends up with a running application.

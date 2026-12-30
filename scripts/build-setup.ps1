@@ -55,9 +55,8 @@ Copy-Item -LiteralPath $service -Destination (Join-Path $payload 'service/ByMeVP
 Copy-Item -LiteralPath $uninstallerTemplate -Destination (Join-Path $payload 'Uninstall.exe')
 New-Item -ItemType Directory -Force -Path (Join-Path $payload 'vendor/runtime') | Out-Null
 Copy-Item -LiteralPath $runtime -Destination (Join-Path $payload 'vendor/runtime/windows-x64') -Recurse
-# The signed setup image is also the standalone uninstaller. Its --uninstall
-# mode exits before the self-extractor attempts to read an embedded ZIP footer.
-Copy-Item -LiteralPath $setup -Destination (Join-Path $payload 'Uninstall.exe')
+# The standalone Uninstall.exe was signed before packaging. The outer
+# self-extractor remains an unsigned PE template until its payload/footer exist.
 
 $zip = Join-Path $work 'payload.zip'
 Compress-Archive -Path (Join-Path $payload '*') -DestinationPath $zip -CompressionLevel Optimal

@@ -28,7 +28,7 @@ For clean Windows 10 x64 and Windows 11 x64, both Wi-Fi and Ethernet, with IPv6 
 ## Account/payment gates (P0)
 
 - [ ] Email/Telegram/Google successful and aborted login, expired/refresh/revoked tokens; no secret exposed to WebView, CLI flags, installer, logs or screenshots.
-- [ ] Trial eligibility and actual one-time 3-day provisioning against production-like backend.
+- [ ] Trial eligibility and the current 7-day / 10 ₽ offer, including payment confirmation, idempotent provisioning and backend entitlement checks against the production-like backend.
 - [ ] Plans and invoices for 2/5/10-device variants, checkout cancellation, YooKassa webhook confirmation, refunds, auto-renewal and device-limit enforcement.
 - [ ] Session revocation on failed start, crash, disconnect and logout; no phantom paid entitlements.
 - [ ] Installation with one Windows account must not leak credentials to another.

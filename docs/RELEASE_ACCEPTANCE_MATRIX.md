@@ -15,7 +15,7 @@ certificate infrastructure outside this repository.
 | `node --test tests/*.test.mjs` | CI frontend job |
 | `cargo fmt --check`, `cargo check`, `cargo test --release` | CI Windows job |
 | Tauri NSIS build | CI `package-windows` job |
-| Install → runtime hash check → uninstall | `scripts/smoke-nsis.ps1` |
+| Install → runtime hash check → uninstall | `scripts/smoke-setup.ps1` |
 | `SHA256SUMS.txt` matches the installer | `scripts/package-installers.ps1` |
 | `UPDATE.json` is UTF-8, BOM-free, valid JSON, notes contain no `?`, version/URL/size/SHA-256 match the installer | `scripts/verify-update-manifest.ps1` (CI `package-windows`, release) |
 
@@ -53,7 +53,7 @@ the hardware acceptance script and are **not yet executed**.
 | Scenario | Pass condition |
 | --- | --- |
 | Email, Telegram, Google sign-in (success and abort) | Correct account; no token in WebView/logs. |
-| Trial activation | One-time 3-day provisioning confirmed by the backend. |
+| Trial activation | Current 7-day / 10 ₽ offer; eligibility, payment confirmation and provisioning are verified by the backend. |
 | Plans 2/5/10 devices | Prices and device limits match the server catalog. |
 | YooKassa checkout, cancel, webhook, refund | No entitlement without provider confirmation. |
 | Logout, account switch, account deletion | Session revoked; no credential leaks to another Windows user. |
@@ -69,7 +69,7 @@ the hardware acceptance script and are **not yet executed**.
 
 ## 5. Current automated coverage
 
-- Frontend source/behaviour contracts: 172 tests.
+- Frontend source/behaviour contracts: see the current CI run; the count changes as contracts are added.
 - Service crate: protocol, state machine, filter plan and path-pinning tests
   plus the WFP/IPC integration job described above.
 - Rust unit tests: configuration generation, routing classification, update

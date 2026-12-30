@@ -1,31 +1,32 @@
-# Windows release integration requirements
+# Release blockers — ByMeVPN for Windows
 
-**Updated 2026-10-31.** This file replaces historical assumptions about a 1 ₽ trial and static 89 ₽/month payment flows.
+**Updated:** 2026-12-30  
+**Candidate version:** 0.0.17  
+**Decision:** NO-GO for a stable release. The candidate must remain a draft prerelease until the P0 acceptance evidence is attached.
 
-## Server rollout
+## Source-verified in the current candidate
 
-The matching backend PR is [Brof14/ByMeVPN_bot#14](https://github.com/Brof14/ByMeVPN_bot/pull/14).
+- The Tauri/WebView application manifest is `asInvoker`; ordinary application startup does not request administrator privileges.
+- A separate privileged Windows service owns Xray, Wintun, routes, DNS and Windows Filtering Platform (WFP) operations.
+- The service exposes a typed, authenticated local IPC protocol rather than arbitrary shell or route commands.
+- The UI distinguishes the saved Kill Switch preference from the service's live WFP state. The saved preference is applied before the next tunnel starts.
+- Auto-reconnect is a separate preference from launch-time auto-connect. It uses a bounded retry schedule and checks for a public route before attempting a new session.
+- Xray, Wintun, GeoIP and GeoSite are verified against pinned SHA-256 values before use.
+- Windows RU direct-route entries include the current Android financial-service domains.
+- Frontend state, localization, pricing terms and server profile selection have begun moving into independent ES modules. The main UI orchestrator and several native Rust modules are still large.
 
-- Configure a strong persistent `JWT_SECRET` (32+ characters) across workers **before** deploying. The public fallback key was removed. Existing tokens issued under that fallback require a new login.
-- Canonical plans, gift durations and 2/5/10-device prices come from `constants.py` and `GET /plans`. The backend validates (rather than trusts) the client-supplied `amount_rub` and `days`.
-- Free trial is 3 days at 0 ₽ and does not require a card. Trial provisioning is denied on reuse and must be confirmed by 3x-ui before showing activation.
-- Telegram is a session-based login returning `authenticated`, not `approved`. Shared persistent login tickets are still needed for multi-worker deployment; the current in-memory storage is a release blocker.
-- Google login cannot be enabled until real OIDC signature/audience/issuer checks and desktop PKCE are implemented.
-- The device list and account deletion APIs intentionally report unavailable rather than returning fabricated success. These workflows still require implementation.
-- Orders require webhook/provider confirmation, idempotency and ideally invoice-specific status. Active existing subscription status alone cannot prove a new payment.
+These are source and CI observations, not proof of leak-free traffic on user machines.
 
-## Windows desktop
+## Open release blockers
 
-- ~~Tauri WebView must run without administrative privileges~~ — done in 1.2.43:
-  the service owns the engine and the app manifest is `asInvoker`.
-- Xray and Wintun are hash-pinned, but actual network routing and traffic must be tested with a legitimate account on Windows.
-- Full TUN lifecycle, IPv4/IPv6/DNS leak protection, proper Kill Switch, route rollback, network/sleep recovery, background tray, and installer cleanup are unverified.
-- Hysteria2 requires a compatible, proven engine; hide/disable those servers until supported.
-- Do not report `Connected` unless both the engine and traffic are verified; the current implementation checks process and exit IP, but does not yet validate all adapter/route/DNS invariants.
-- Run UI QA at common DPI/resolutions, plus accessibility and RU/EN coverage.
+1. **Network correctness on real Windows 10/11.** Capture adapter state, IPv4/IPv6 routes, DNS servers, public egress and independent resolver traffic for every supported protocol on Wi-Fi and Ethernet. Repeat with IPv6 available/unavailable, WAN loss, handover, sleep/resume and reboot.
+2. **Kill Switch acceptance.** Verify WFP fail-closed behavior while the tunnel is lost, the endpoint changes, the service stops/crashes and the machine sleeps. Confirm cleanup and `own=0` after uninstall on real Windows hosts, not only the hosted self-test.
+3. **Service lifecycle and IPC review.** Complete signed-service installation, SID/ACL/impersonation review, multi-user behavior, crash recovery, interrupted install/rollback and clean-machine tests.
+4. **Account and payment acceptance.** Verify email/Telegram/Google sign-in and abort paths, session revocation, the 7-day / 10 ₽ trial, 2/5/10-device plans, YooKassa webhooks, refunds, auto-renewal and device-limit enforcement against the intended backend. No UI success state may substitute for provider/backend confirmation.
+5. **Authenticode.** A publicly trusted code-signing certificate is not configured in the repository's release secrets. SHA-256 checksums establish file integrity, not publisher identity or SmartScreen reputation.
+6. **Performance and UX.** Measure startup/connect latency, throughput, packet loss, idle CPU/RAM, 100 reconnect cycles and 24-hour stability on a defined Windows reference machine. Complete screenshot/DPI, keyboard and screen-reader acceptance against Android.
+7. **Release operations.** Attach actual test evidence, release-owner approval, staged rollout and rollback instructions before removing the draft/prerelease status.
 
-## Release discipline
+## Release policy
 
-- CI includes frontend Node tests, Rust check and Rust unit tests, but these do **not** establish successful real tunneling.
-- The `release.yml` workflow produces draft prereleases by default until a manual release-acceptance decision.
-- See [STATUS.md](STATUS.md) and [Windows release gate #3](https://github.com/Brof14/ByMeVPN-app-windows/issues/3).
+Passing GitHub Actions, a successful installer smoke test or a valid checksum does not clear the hardware and distribution blockers. Do not describe this candidate as stable, leak-proof, production-ready or equivalent to the Android VPN until [the production release gate](PRODUCTION_RELEASE_GATE.md) is fully evidenced.

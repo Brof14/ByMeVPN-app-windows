@@ -17,7 +17,12 @@
 ### UI
 
 - ui/index.html — экраны, модальные окна и базовая структура.
-- ui/app.js — текущий frontend orchestrator: UI state, account flows, серверы, VPN commands, настройки и рендеринг. Это всё ещё крупный legacy-файл; его полное разбиение на feature-модули остаётся отдельной задачей.
+- ui/app.js — текущий frontend orchestrator: account flows, VPN lifecycle, native IPC, event handlers и DOM rendering. Он всё ещё остаётся крупным файлом; полный переход на feature entrypoints не завершён.
+- ui/core/state.mjs — изолированный factory состояния с отдельными коллекциями для каждого окна.
+- ui/core/localization.mjs — RU/EN копирайтинг и словарь уведомлений.
+- ui/features/pricing/model.mjs — проверенные типы тарифов и чистые функции представления каталога.
+- ui/features/servers/model.mjs — профили серверов, фильтрация совместимости и селекторы каталога.
+- ui/features/subscriptions/presentation.mjs — время действия подписки, доступность пробного периода и view models автопродления.
 - ui/features/auto-reconnect.js — изолированная политика повторного подключения с отменой и Android-совместимой задержкой.
 - ui/styles.css, ui/mobile-parity.css, ui/desktop-layout.css, ui/winter.css — токены, Android-подобная композиция, desktop-слой и сезонное оформление. Сезонный CSS не должен определять основные дизайн-токены.
 

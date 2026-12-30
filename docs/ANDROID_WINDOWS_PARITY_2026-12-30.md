@@ -64,3 +64,7 @@ The token check is source-level. It does not claim screenshot-level or pixel-lev
 - Publicly trusted Authenticode signing.
 
 The production release gate remains NO-GO until the required evidence exists.
+
+## Frontend module boundaries
+
+The Windows UI now has separate ES modules for per-window state, RU/EN localization, pricing presentation, server-profile selection, subscription/trial/renewal view models and automatic reconnect. This is a staged extraction: `ui/app.js` remains the DOM and native-command orchestrator, so full feature-level decomposition is still open.

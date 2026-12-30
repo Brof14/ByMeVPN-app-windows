@@ -48,7 +48,7 @@
   --font-family: "ByMe Roboto", Roboto, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
 }
 
-* { {
+* {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -60,7 +60,7 @@ html, body {
   /* Android AppGradients.Background + radial sapphire glow from AppGradients.Canvas. */
   background-color: var(--bg-deep);
   background-image:
-    radial-gradient(circle at 50% -10%, rgba(25, 137, 197, 0.21) 0%, rgba(73, 191, 204, 0.09) 38%, rgba(3, 10, 28, 0) 72%),
+    radial-gradient(circle at 50% -10%, rgba(25, 137, 197, 0.21) 0%, rgba(73, 191, 204, 0.09) 38%, rgba(10, 15, 22, 0) 72%),
     linear-gradient(180deg, #0D151D 0%, var(--bg-deep) 32%, #0A0F16 100%);
   background-attachment: fixed;
   color: var(--text-primary);

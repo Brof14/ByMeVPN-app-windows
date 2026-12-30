@@ -5520,29 +5520,30 @@ async function refreshKillSwitchStatus() {
 async function setKillSwitchEnabled(enabled) {
   const input = document.getElementById('set-killswitch');
   const previousPreference = state.settings.killSwitch === true;
+  let liveStatus = null;
   if (input) input.disabled = true;
   try {
-    const status = await invoke('kill_switch_set', { enabled });
-    try {
-      await invoke('save_setting', { key: 'killSwitch', value: enabled });
-      state.settings.killSwitch = enabled;
-      applyKillSwitchStatus(status);
-    } catch (_) {
-      state.settings.killSwitch = previousPreference;
-      applyKillSwitchStatus(status);
-      showToast(uiText(
-        enabled
-          ? 'Защита включена для текущего соединения, но настройка не сохранена.'
-          : 'Защита выключена, но сохранённая настройка не изменилась.',
-        enabled
-          ? 'Protection is active for this connection, but the preference was not saved.'
-          : 'Protection is disabled, but the saved preference was not changed.'
-      ), true);
+    // The WFP plan needs a resolved VPN endpoint. While disconnected, persist
+    // the preference only; the service will arm protection before next start.
+    if (state.vpnConnected || !enabled) {
+      liveStatus = await invoke('kill_switch_set', { enabled });
     }
+    await invoke('save_setting', { key: 'killSwitch', value: enabled });
+    state.settings.killSwitch = enabled;
+    if (liveStatus) applyKillSwitchStatus(liveStatus);
+    else await refreshKillSwitchStatus();
   } catch (error) {
-    showToast(typeof error === 'string' ? error
-      : uiText('Не удалось изменить защиту.', 'Could not change protection.'), true);
-    await refreshKillSwitchStatus();
+    state.settings.killSwitch = previousPreference;
+    if (liveStatus) applyKillSwitchStatus(liveStatus);
+    else await refreshKillSwitchStatus();
+
+    const message = liveStatus
+      ? enabled
+        ? 'Защита включена для текущего соединения, но настройка не сохранена.'
+        : 'Защита выключена, но сохранённая настройка не изменилась.'
+      : (typeof error === 'string' ? error
+        : uiText('Не удалось изменить защиту.', 'Could not change protection.'));
+    showToast(message, true);
   } finally {
     if (input) input.disabled = false;
   }

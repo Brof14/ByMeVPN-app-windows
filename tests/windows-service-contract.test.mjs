@@ -104,6 +104,15 @@ test('a failed Kill Switch disarm remains tracked for a later cleanup attempt', 
   assert.match(engine, /report\.kill_switch = still_armed/);
 });
 
+test('the IPC selftest refuses to arm protection without a real tunnel', () => {
+  const host = read('service/src/host.rs');
+  const selftest = host.split('pub fn ipc_selftest()')[1].split('pub fn ipc_status()')[0];
+  assert.match(selftest, /Command::KillSwitchSet \{ enabled: true \}/);
+  assert.match(selftest, /let rejected = client\.call\(Command::KillSwitchSet \{ enabled: true \}\)\.is_err\(\)/);
+  assert.match(selftest, /filters\.installed == 0/);
+  assert.match(selftest, /arm_without_tunnel_refused/);
+});
+
 test('manual Kill Switch changes update the tunnel lifecycle before stop', () => {
   assert.match(engine, /pub fn set_kill_switch\(&self, enabled: bool\)/);
   assert.match(engine, /self\.protector\.arm\(\)[\s\S]*?report\.kill_switch = true/);

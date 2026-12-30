@@ -79,6 +79,6 @@ test('stylesheet declarations stay valid after the palette migration', () => {
     // valid CSS colour and silently drops the whole declaration.
     assert.doesNotMatch(sheet, /#[0-9a-fA-F]{6},\s*[0-9.]+\)/, file);
     assert.equal((sheet.match(/\{/g) || []).length, (sheet.match(/\}/g) || []).length, file);
-    assert.doesNotMatch(sheet, /\b(?:#69d3bc|#69c8d8|#090f1d|#121c2b)\b/i, file);
+    assert.doesNotMatch(sheet, /\b(?:#030a1c|#0a1632|#0e1f45|#11254e|#07122b|#061028|#19315c|#1c3566|#14284e|#275494|#224178|#0077ff|#2ee9b8|#00d8ff|#42f59b|#031326|#f0f6ff|#9eb4d4|#6d86ab|#b3d5ee)\b/i, file);
   }
 });

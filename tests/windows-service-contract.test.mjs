@@ -108,8 +108,8 @@ test('every restart cleanup is checked before a new Xray core is launched', () =
 
 test('an Idle report does not bypass cleanup when WFP still has an owned policy', () => {
   assert.match(engine, /let \(phase, tracked_switch\) = self\s*\.report\s*\.lock\(\)/);
-  assert.match(engine, /let kernel_switch = self\.protector\.switch_status\(\)\.blocking/);
-  assert.match(engine, /phase == Phase::Idle && !tracked_switch && !kernel_switch/);
+  assert.match(engine, /let kernel_switch = self\.protector\.switch_status\(\)/);
+  assert.match(engine, /phase == Phase::Idle[\s\S]*?!kernel_switch\.blocking[\s\S]*?!kernel_switch\.requested/);
 });
 
 test('adapter-table read errors cannot be mistaken for an absent adapter', () => {
@@ -183,7 +183,7 @@ test('disabling Kill Switch in Failed/Idle state must clean the network before r
 test('an enabled Kill Switch is idempotent only when the kernel plan is verified', () => {
   const block = engine.split('pub fn set_kill_switch(')[1].split('/// Stops the tunnel and returns the machine')[0];
   assert.match(block, /let filters = self\.protector\.filters\(\)/);
-  assert.match(block, /was_enabled && requested && blocking && switch\.state == "active" && filters\.verified/);
+  assert.match(block, /if was_enabled\s*&& requested\s*&& blocking\s*&& switch\.state == "active"\s*&& filters\.verified/);
   assert.match(block, /self\.protector\.arm\(\)/);
 });
 

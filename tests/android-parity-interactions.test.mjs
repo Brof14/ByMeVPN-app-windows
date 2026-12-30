@@ -6,6 +6,7 @@ import { createContext, runInContext } from 'node:vm';
 
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const source = read('ui/app.js');
+const i18n = read('ui/core/i18n.js');
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const parityCss = read('ui/mobile-parity.css');
@@ -29,10 +30,14 @@ function harness(native = async () => null, overrides = {}) {
   };
   const sandbox = createContext({
     console, document, navigator: { language: 'en-US' },
-    window: { __TAURI__: { core: { invoke: async (command, args) => {
-      calls.push({ command, args });
-      return native(command, args);
-    } } } },
+    window: {
+      setTimeout: overrides.setTimeout || setTimeout,
+      clearTimeout: overrides.clearTimeout || clearTimeout,
+      __TAURI__: { core: { invoke: async (command, args) => {
+        calls.push({ command, args });
+        return native(command, args);
+      } } }
+    },
     setTimeout, clearTimeout, setInterval: overrides.setInterval || (() => 37),
     clearInterval: overrides.clearInterval || (() => {})
   });
@@ -50,7 +55,7 @@ test('Android bottom tabs appear in the same Home / Settings / Account order', (
   assert.match(css, /height: calc\(100% - 66px\)/);
   assert.match(parityCss, /\.app-shell-layout \.page-title\s*\{[^}]*font-size:\s*27px;[^}]*font-weight:\s*600;[^}]*letter-spacing:\s*-1\.15px/);
   assert.match(parityCss, /\.app-shell-layout \.switch-control input:checked \+ \.switch-slider\s*\{[^}]*background:\s*var\(--neon-btn-grad\)/);
-  assert.match(parityCss, /\.app-shell-layout \.switch-control input:checked \+ \.switch-slider::before\s*\{[^}]*background:\s*#031326/);
+  assert.match(parityCss, /\.app-shell-layout \.switch-control input:checked \+ \.switch-slider::before\s*\{[^}]*background:\s*#0b1b1b/);
 });
 
 test('a secondary page retains its Android parent tab and aria-current', () => {
@@ -137,8 +142,9 @@ test('Windows autostart registry state is rolled back if settings persistence fa
   assert.equal(app.eval('state.settings.autoStart'), false);
 });
 
-test('a dropped server is reported once and waits for the user without reconnecting', async () => {
+test('a confirmed drop starts bounded automatic recovery and retains the selected server', async () => {
   const callbacks = [];
+  const retryTimers = [];
   // Two readings in a row are required before a single missed probe is taken
   // as a lost tunnel; one is not enough to report a drop.
   const replies = [
@@ -151,7 +157,12 @@ test('a dropped server is reported once and waits for the user without reconnect
     return null;
   }, {
     setInterval: callback => { callbacks.push(callback); return callbacks.length; },
-    clearInterval() {}
+    clearInterval() {},
+    setTimeout: (callback, delay) => {
+      retryTimers.push({ callback, delay });
+      return retryTimers.length;
+    },
+    clearTimeout() {}
   });
   app.eval(`
     state.user = { id: 'user' };
@@ -168,15 +179,17 @@ test('a dropped server is reported once and waits for the user without reconnect
   await callbacks[0]();
   await callbacks[0]();
   await new Promise(resolve => setTimeout(resolve, 0));
-  // Падение сервера только показывает ошибку: окно не переподключается и не
-  // меняет сервер без нажатия пользователя.
+  // Retry is scheduled, not run inline: no server switch or VPN command occurs
+  // until the bounded backoff expires and the status is checked again.
   assert.equal(app.calls.filter(call => call.command === 'vpn_start').length, 0);
   assert.equal(app.calls.filter(call => call.command === 'vpn_stop').length, 0);
   assert.equal(app.eval('state.vpnConnected'), false);
   assert.equal(app.eval('state.vpnPhase'), 'idle');
-  assert.match(app.eval('state.connectionError'), /прервано|lost/i);
+  assert.equal(app.eval('state.autoReconnectPending'), true);
+  assert.equal(app.eval('autoReconnectController.active'), true);
+  assert.equal(retryTimers[0].delay, 1500);
+  assert.match(app.eval('state.connectionError'), /прервано|interrupted|lost/i);
   assert.equal(app.eval('state.recoverySkippedServer'), undefined);
-  assert.doesNotMatch(source, /scheduleAutomaticConnectRetry|autoRetryTimer|reconnectPending/);
   // Аварийная защита может честно сообщать «Восстанавливаем защиту…»: это
   // состояние ядра, а не выдуманное состояние VPN. Запрет касается только
   // ложного восстановления соединения.
@@ -221,8 +234,8 @@ test('browser failure keeps the Telegram auth session actionable', async () => {
 test('the in-app FAQ does not promise unsupported automatic cancellation or anonymity', () => {
   assert.doesNotMatch(html, /Отключить автопродление можно в любой момент/);
   assert.doesNotMatch(html, /неотличимым от посещения защищённых сайтов/);
-  assert.match(source, /auto_renew_note: 'Проверьте условия продления перед оплатой/);
-  assert.doesNotMatch(source, /Условия платежей зависят от вашего заказа/);
+  assert.match(i18n, /auto_renew_note: 'Проверьте условия продления перед оплатой/);
+  assert.doesNotMatch(i18n, /Условия платежей зависят от вашего заказа/);
 });
 
 test('version text follows the chosen language without changing the real build number', () => {
@@ -307,7 +320,8 @@ test('Android primary settings contains the everyday connection toggles and lang
   // связан с командами службы, а не только менять надпись.
   assert.match(advanced, /id="set-killswitch"/);
   assert.match(source, /invoke\('kill_switch_status'\)/);
-  assert.match(source, /invoke\('kill_switch_set', \{ enabled \}\)/);
+  assert.match(source, /invoke\('kill_switch_set', \{ enabled: true \}\)/);
+  assert.match(source, /invoke\('kill_switch_set', \{ enabled: false \}\)/);
   // Декоративной группы блокировки рекламы по-прежнему нет.
   assert.doesNotMatch(advanced, /id="adblock-group"/);
   assert.match(primary, /id="btn-language-dialog"/);

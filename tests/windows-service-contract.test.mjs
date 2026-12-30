@@ -14,6 +14,7 @@ const peer = read('service/src/ipc/peer.rs');
 const pipe = read('service/src/ipc/pipe.rs');
 const host = read('service/src/host.rs');
 const engine = read('service/src/tunnel/engine.rs');
+const runtime = read('service/src/runtime.rs');
 const spec = read('service/src/tunnel/spec.rs');
 const process = read('service/src/tunnel/process.rs');
 const integrity = read('service/src/tunnel/integrity.rs');
@@ -107,7 +108,7 @@ test('manual Kill Switch changes update the tunnel lifecycle before stop', () =>
   assert.match(engine, /pub fn set_kill_switch\(&self, enabled: bool\)/);
   assert.match(engine, /self\.protector\.arm\(\)[\s\S]*?report\.kill_switch = true/);
   assert.match(engine, /self\.protector\.disarm\(\)[\s\S]*?report\.kill_switch = false/);
-  assert.match(engine, /Command::KillSwitchSet \{ enabled \} => \{\s+self\.tunnel\.set_kill_switch\(enabled\)/);
+  assert.match(runtime, /Command::KillSwitchSet \{ enabled \} => \{\s+self\.tunnel\.set_kill_switch\(enabled\)/);
 });
 
 test('the kill switch covers both families and DNS bypass', () => {
@@ -188,7 +189,8 @@ test('the service publishes the routing databases the config names', () => {
   assert.match(pins, /GEOIP_FILE/);
   assert.match(pins, /GEOSITE_FILE/);
   assert.match(install, /publish_data_file\(&source\.join\(name\)/);
-  assert.match(install, /for name in \[GEOIP_FILE, GEOSITE_FILE\]/);
+  assert.match(install, /for \(name, expected\) in \[\(GEOIP_FILE, GEOIP_SHA256\), \(GEOSITE_FILE, GEOSITE_SHA256\)\]/);
+  assert.match(install, /verify_pinned_file\(&source\.join\(name\), expected\)/);
   assert.match(integrity, /pub fn verify_data_file/);
   assert.match(integrity, /\[XRAY_FILE, WINTUN_FILE, GEOIP_FILE, GEOSITE_FILE\]/);
   // The databases are removed with the rest of the engine.
@@ -241,7 +243,8 @@ test('the client no longer elevates and never falls back to elevation', () => {
 
 test('the UI shows the service state and never invents protection', () => {
   assert.match(app, /invoke\('kill_switch_status'\)/);
-  assert.match(app, /invoke\('kill_switch_set', \{ enabled \}\)/);
+  assert.match(app, /invoke\('kill_switch_set', \{ enabled: true \}\)/);
+  assert.match(app, /invoke\('kill_switch_set', \{ enabled: false \}\)/);
   assert.match(app, /invoke\('service_status'\)/);
   assert.match(app, /invoke\('diagnostics_report'\)/);
   assert.match(app, /function killSwitchDescription\(status\)/);

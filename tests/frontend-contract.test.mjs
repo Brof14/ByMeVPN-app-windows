@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { createContext, runInContext } from 'node:vm';
 
 const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const i18n = readFileSync(new URL('../ui/core/i18n.js', import.meta.url), 'utf8');
 
 // Android V2: GET /mobile/v2/plans?devices=2,5,10.
 const canonical = [
@@ -179,8 +180,8 @@ test('a delayed server retry cannot cross into another signed-in account', async
 });
 
 test('current-device identity is not mislabeled as an active connection', () => {
-  assert.match(source, /devices_current_confirmed: "Это устройство"/);
-  assert.match(source, /devices_current_confirmed: "This device"/);
+  assert.match(i18n, /devices_current_confirmed: "Это устройство"/);
+  assert.match(i18n, /devices_current_confirmed: "This device"/);
   assert.doesNotMatch(source, /isCurrent \? `<span class="dot-green">●<\/span> \$\{uiText\('Онлайн', 'Online'\)\}`/);
   assert.match(source, /Подберём сервер/);
   assert.match(source, /We will choose a server/);
@@ -682,7 +683,7 @@ test('server latency action requests fresh outbound probes and identifies suppor
   assert.match(source, /invoke\('get_servers', forceProbe \? \{ forceProbe: true \} : \{\}\)/);
   assert.match(html, /id="btn-measure-server-latency"/);
   assert.match(html, /data-i18n="server_latency_help"/);
-  assert.match(source, /server_latency_help: "Latency is the server's own response time/);
+  assert.match(i18n, /server_latency_help: "Latency is the server's own response time/);
 });
 
 test('account deletion requires an explicit warning before invoking native IPC', () => {

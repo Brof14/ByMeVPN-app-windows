@@ -106,8 +106,9 @@ test('preview builds stay drafts while a tagged release is published', () => {
   assert.match(ci, /preview-release:/);
   assert.match(ci, /draft: true/);
   const release = read('.github/workflows/release.yml');
-  assert.match(release, /draft: false/);
-  assert.doesNotMatch(release, /prerelease: true/);
+  assert.match(release, /draft:\s*\$\{\{\s*!\(vars\.BYMEVPN_WINDOWS_RELEASE_APPROVED == 'true' && secrets\.WINDOWS_CERTIFICATE_BASE64 != ''\)\s*\}\}/);
+  assert.match(release, /prerelease:\s*\$\{\{\s*!\(vars\.BYMEVPN_WINDOWS_RELEASE_APPROVED == 'true' && secrets\.WINDOWS_CERTIFICATE_BASE64 != ''\)\s*\}\}/);
+  assert.doesNotMatch(release, /draft:\s*false/);
 });
 
 test('Telegram login ticket is never sent in a URL on server errors', () => {

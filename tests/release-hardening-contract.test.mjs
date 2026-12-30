@@ -127,6 +127,21 @@ test('the payload-appended setup installer is signed before final checksums are 
   assert.ok(release.indexOf('Sign GUI, service and installer') < release.indexOf('Package .exe installer, checksums and update manifest'));
 });
 
+test('first stable release bootstrap skips only missing baselines and records the skip', () => {
+  const release = read('.github/workflows/release.yml');
+  const upgrade = read('scripts/update-upgrade-smoke.ps1');
+  assert.match(release, /Detect previous published stable release/);
+  assert.match(release, /steps\.previous-stable\.outputs\.available == 'true'/);
+  assert.match(release, /Record first-release update bootstrap/);
+  assert.match(release, /No previous public stable release exists/);
+  assert.doesNotMatch(release, /BYMEVPN_BASELINE_VERSION: v0\.0\.1/);
+  assert.match(upgrade, /releases\/latest/);
+  assert.match(upgrade, /statusCode -eq 404/);
+  assert.match(upgrade, /verified = \$false/);
+  assert.match(upgrade, /skipped = \$true/);
+  assert.match(upgrade, /baselineParsed -ge \$candidateParsed/);
+});
+
 test('Telegram login ticket is never sent in a URL on server errors', () => {
   const check = native.split('pub async fn telegram_check_session(')[1]
     .split('#[tauri::command]')[0];

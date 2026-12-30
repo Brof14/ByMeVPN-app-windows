@@ -52,11 +52,43 @@ jobs:
         run: |
           cargo test --release --manifest-path src-tauri/Cargo.toml
 
-      # The real thing: newest published release -> metadata -> SHA256SUMS.txt
-      # -> redirected CDN download -> digest of the bytes on disk. Uses the same
-      # updater code the application runs, so a release the client could not
-      # fetch fails here instead of at the user's machine.
+      # A first stable release has no earlier public stable installer to test.
+      # Only a true 404 means bootstrap; rate limits and other network/API errors fail.
+      - name: Detect previous published stable release
+        id: previous-stable
+        shell: pwsh
+        run: |
+          $uri = "https://api.github.com/repos/Brof14/ByMeVPN-app-windows/releases/latest"
+          try {
+            $previous = Invoke-RestMethod -Uri $uri -Headers @{
+              Accept = "application/vnd.github+json"
+              "User-Agent" = "ByMeVPN-release-validation"
+            } -ErrorAction Stop
+          }
+          catch {
+            $statusCode = 0
+            if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
+              $statusCode = [int]$_.Exception.Response.StatusCode
+            }
+            if ($statusCode -eq 404) {
+              "available=false" >> $env:GITHUB_OUTPUT
+              Write-Host "No previous public stable release exists; first-release bootstrap."
+              exit 0
+            }
+            throw
+          }
+          if ($previous.draft -or $previous.prerelease) {
+            throw "GitHub latest endpoint unexpectedly returned a draft/prerelease."
+          }
+          if ([string]::IsNullOrWhiteSpace([string]$previous.tag_name)) {
+            throw "Previous stable release has no tag."
+          }
+          "available=true" >> $env:GITHUB_OUTPUT
+          "tag=$($previous.tag_name)" >> $env:GITHUB_OUTPUT
+          Write-Host "Previous stable release: $($previous.tag_name)"
+
       - name: Live update download and checksum
+        if: steps.previous-stable.outputs.available == 'true'
         shell: pwsh
         env:
           BYMEVPN_LIVE_UPDATE: "1"
@@ -67,6 +99,24 @@ jobs:
             throw "The live update check did not write its report."
           }
           Get-Content -LiteralPath $env:BYMEVPN_LIVE_REPORT
+
+      - name: Record first-release update bootstrap
+        if: steps.previous-stable.outputs.available != 'true'
+        shell: pwsh
+        env:
+          BYMEVPN_LIVE_REPORT: ${{ github.workspace }}\update-live-report.json
+        run: |
+          $report = [ordered]@{
+            verified = $false
+            skipped = $true
+            reason = "No previous public stable release exists; the live updater download is validated starting with the next stable release."
+          }
+          [System.IO.File]::WriteAllText(
+            $env:BYMEVPN_LIVE_REPORT,
+            ($report | ConvertTo-Json -Depth 4),
+            [System.Text.UTF8Encoding]::new($false)
+          )
+          Write-Host ($report | ConvertTo-Json -Depth 4)
 
       - name: Build the protection service for the bundle
         shell: pwsh
@@ -128,7 +178,6 @@ jobs:
       - name: Upgrade from the previous release
         shell: pwsh
         env:
-          BYMEVPN_BASELINE_VERSION: v0.0.1
           BYMEVPN_UPGRADE_REPORT: ${{ github.workspace }}\update-upgrade-report.json
         run: ./scripts/update-upgrade-smoke.ps1
 

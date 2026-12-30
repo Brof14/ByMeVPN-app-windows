@@ -3,7 +3,10 @@
 # installer over it exactly as the in-app updater does (`--silent --update`),
 # and verify the installed payload really changed before removing everything.
 #
-# Baseline version comes from BYMEVPN_BASELINE_VERSION (default v0.0.1).
+# Baseline version comes from BYMEVPN_BASELINE_VERSION when explicitly set;
+# otherwise the script discovers the previous public stable release.
+# If no public stable release exists yet (HTTP 404 only), it writes an explicit
+# skipped report. Other API/network failures remain fatal.
 # Report path comes from BYMEVPN_UPGRADE_REPORT.
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
@@ -23,26 +26,80 @@ function Write-Stage([string] $Message) {
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $config = Get-Content (Join-Path $root "src-tauri/tauri.conf.json") -Raw | ConvertFrom-Json
 $dist = Join-Path $root "dist"
-$baseline = $env:BYMEVPN_BASELINE_VERSION
-if ([string]::IsNullOrWhiteSpace($baseline)) { $baseline = "v0.0.1" }
-$baselineVersion = $baseline.TrimStart("v")
 $reportPath = $env:BYMEVPN_UPGRADE_REPORT
 if ([string]::IsNullOrWhiteSpace($reportPath)) {
     $reportPath = Join-Path $root "update-upgrade-report.json"
 }
-$newVersion = $config.version
-if ($baselineVersion -eq $newVersion) {
-    throw "The baseline release $baseline is the version being built; an upgrade needs an older one."
+$newVersion = [string]$config.version
+
+# Confirm that the candidate installer was packaged before any bootstrap skip.
+$newInstaller = @(Get-ChildItem -LiteralPath $dist -Filter "ByMeVPN_${newVersion}_x64-setup.exe" -File -ErrorAction Stop)
+if ($newInstaller.Count -ne 1) {
+    throw "Expected exactly one freshly built installer for $newVersion in $dist."
+}
+
+$baseline = $env:BYMEVPN_BASELINE_VERSION
+if ([string]::IsNullOrWhiteSpace($baseline)) {
+    $uri = "https://api.github.com/repos/Brof14/ByMeVPN-app-windows/releases/latest"
+    try {
+        $previous = Invoke-RestMethod -Uri $uri -Headers @{
+            Accept = "application/vnd.github+json"
+            "User-Agent" = "ByMeVPN-upgrade-validation"
+        } -ErrorAction Stop
+    }
+    catch {
+        $statusCode = 0
+        if ($_.Exception.Response -and $_.Exception.Response.StatusCode) {
+            $statusCode = [int]$_.Exception.Response.StatusCode
+        }
+        if ($statusCode -eq 404) {
+            $report = [ordered]@{
+                candidate_version = $newVersion
+                baseline_version = $null
+                verified = $false
+                skipped = $true
+                reason = "No previous public stable release exists; upgrade-from-previous-release acceptance starts with the next stable release."
+            }
+            $reportDirectory = Split-Path -Parent $reportPath
+            if (-not [string]::IsNullOrWhiteSpace($reportDirectory)) {
+                New-Item -ItemType Directory -Path $reportDirectory -Force | Out-Null
+            }
+            [System.IO.File]::WriteAllText(
+                $reportPath,
+                ($report | ConvertTo-Json -Depth 4),
+                [System.Text.UTF8Encoding]::new($false)
+            )
+            Write-Stage "Upgrade smoke test skipped: no previous public stable release exists."
+            Write-Host ($report | ConvertTo-Json -Depth 4)
+            return
+        }
+        throw
+    }
+
+    if ($previous.draft -or $previous.prerelease) {
+        throw "The latest-release endpoint returned a draft or prerelease."
+    }
+    $baseline = [string]$previous.tag_name
+}
+if ([string]::IsNullOrWhiteSpace($baseline)) {
+    throw "No baseline version was resolved."
+}
+$baseline = $baseline.Trim()
+$baselineVersion = $baseline.TrimStart("v")
+try {
+    $baselineParsed = [version]$baselineVersion
+    $candidateParsed = [version]$newVersion
+}
+catch {
+    throw "The upgrade smoke test requires numeric release versions: baseline '$baseline', candidate '$newVersion'."
+}
+if ($baselineParsed -ge $candidateParsed) {
+    throw "The previous stable release $baseline is not older than candidate $newVersion."
 }
 
 $runnerTemp = $env:RUNNER_TEMP
 if ([string]::IsNullOrWhiteSpace($runnerTemp) -or -not (Test-Path -LiteralPath $runnerTemp -PathType Container)) {
     throw "The upgrade smoke test must run in a disposable CI runner with RUNNER_TEMP set."
-}
-
-$newInstaller = @(Get-ChildItem -LiteralPath $dist -Filter "ByMeVPN_${newVersion}_x64-setup.exe" -File -ErrorAction Stop)
-if ($newInstaller.Count -ne 1) {
-    throw "Expected exactly one freshly built installer for $newVersion in $dist."
 }
 
 $work = Join-Path $runnerTemp ("ByMeVPN-upgrade-" + [guid]::NewGuid().ToString("N"))

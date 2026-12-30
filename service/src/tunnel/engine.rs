@@ -184,10 +184,7 @@ pub struct Tunnel {
     verified_at: Mutex<Option<Instant>>,
 }
 
-fn cleanup_failure(
-    cleanup: &netcheck::CleanupReport,
-    adapter_gone: bool,
-) -> Option<Failure> {
+fn cleanup_failure(cleanup: &netcheck::CleanupReport, adapter_gone: bool) -> Option<Failure> {
     if cleanup.safe_to_release(adapter_gone) {
         return None;
     }
@@ -996,7 +993,9 @@ impl Tunnel {
                     .as_ref()
                     .map(|problem| problem.message.clone())
                     .unwrap_or_else(|| Phase::Failed.detail().to_string());
-                report.last_error = cleanup_problem.as_ref().map(|problem| problem.message.clone());
+                report.last_error = cleanup_problem
+                    .as_ref()
+                    .map(|problem| problem.message.clone());
                 report.problem = cleanup_problem;
                 report.failures = 0;
             });

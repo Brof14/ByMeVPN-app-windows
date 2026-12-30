@@ -1,53 +1,3 @@
-@font-face {
-  font-family: "ByMe Roboto";
-  src: url("./assets/fonts/Roboto-Variable.ttf") format("truetype");
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-}
-
-/* Android theme/Color.kt — logo-driven midnight obsidian-sapphire palette. */
-:root {
-  --bg-deep: #030a1c;
-  --bg-surface: #0a1632;
-  --bg-card: #0a1632;
-  --bg-card-hover: #0e1f45;
-  --bg-card-selected: #11254e;
-  --bg-elevated: #11254e;
-  --bg-input: #07122b;
-  --nav-bg: #061028;
-  --nav-border: #19315c;
-  --border-subtle: #1c3566;
-  --border-soft: #14284e;
-  --border-accent: #275494;
-  --border-input: #224178;
-  --border-neon-cyan: rgba(0, 216, 255, 0.35);
-  --border-neon-green: rgba(46, 233, 184, 0.45);
-
-  /* Official logo palette: sapphire #0077FF → neon cyan #00D8FF → emerald mint #42F59B */
-  --brand-blue: #0077ff;
-  --neon-green: #2ee9b8;
-  --neon-cyan: #00d8ff;
-  --mint-bright: #42f59b;
-  --mint-dark-text: #031326;
-  --neon-gradient: linear-gradient(135deg, #0077ff 0%, #00d8ff 50%, #42f59b 100%);
-  --neon-btn-grad: linear-gradient(100deg, #00d8ff 0%, #2ee9b8 55%, #42f59b 100%);
-
-  --text-primary: #f0f6ff;
-  --text-secondary: #9eb4d4;
-  --text-muted: #6d86ab;
-  --text-soft: #b3d5ee;
-  --text-kicker: #6d86ab;
-  --danger-color: #ff5a67;
-  --warning-color: #ffb74d;
-
-  --radius-sm: 10px;
-  --radius-card: 22px;
-  --radius-btn: 14px;
-  --radius-pill: 9999px;
-
-  --font-family: "ByMe Roboto", Roboto, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
-}
 
 * {
   box-sizing: border-box;
@@ -58,12 +8,11 @@
 html, body {
   width: 100%;
   height: 100%;
-  /* Android AppGradients.Background + radial sapphire glow from AppGradients.Canvas. */
   background-color: var(--bg-deep);
   background-image:
-    radial-gradient(circle at 50% -10%, rgba(0, 119, 255, 0.21) 0%, rgba(0, 216, 255, 0.09) 38%, rgba(3, 10, 28, 0) 72%),
-    linear-gradient(180deg, #061330 0%, var(--bg-deep) 32%, #030a1c 100%);
-  background-attachment: fixed;
+    radial-gradient(circle at 50% -10%, rgba(25, 137, 197, 0.13) 0%, rgba(73, 191, 204, 0.045) 40%, rgba(10, 15, 22, 0) 74%),
+    linear-gradient(180deg, #121C26 0%, var(--bg-deep) 38%, #0A0F16 100%);
+  background-attachment: scroll;
   color: var(--text-primary);
   font-family: var(--font-family);
   overflow: hidden;
@@ -128,8 +77,8 @@ html, body {
   flex-direction: column;
   width: 100vw;
   height: 100vh;
-  background: radial-gradient(circle at 85% 15%, rgba(0, 216, 255, 0.08), transparent 45%),
-              radial-gradient(circle at 15% 85%, rgba(46, 233, 184, 0.06), transparent 45%),
+  background: radial-gradient(circle at 85% 15%, rgba(73, 191, 204, 0.035), transparent 45%),
+              radial-gradient(circle at 15% 85%, rgba(58, 199, 168, 0.025), transparent 45%),
               var(--bg-deep);
 }
 

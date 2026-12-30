@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#030a1c">
+  <meta name="theme-color" content="#0A0F16">
   <title>ByMeVPN</title>
+  <link rel="stylesheet" href="./styles/tokens.css">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./mobile-parity.css">
   <link rel="stylesheet" href="./desktop-layout.css">
@@ -13,26 +14,26 @@
     /* The first frame the window paints. Inline on purpose: it must not wait
        for a stylesheet or for app.js, and app.js removes it as soon as the
        first real screen is ready. */
-    .boot-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#030a1c;color:#eaf6ff;font-family:'Manrope','Segoe UI',system-ui,sans-serif;-webkit-user-select:none;user-select:none;overflow:hidden;transition:opacity .34s ease,visibility .34s ease}
+    .boot-splash{position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0A0F16;color:#F3F5F7;font-family:'ByMe Roboto','Segoe UI',system-ui,sans-serif;-webkit-user-select:none;user-select:none;overflow:hidden;transition:opacity .34s ease,visibility .34s ease}
     .boot-splash::before,.boot-splash::after{content:'';position:absolute;border-radius:50%;pointer-events:none;filter:blur(52px)}
-    .boot-splash::before{width:520px;height:520px;left:-160px;top:-190px;background:radial-gradient(circle,rgba(0,119,255,.34),transparent 68%);animation:boot-drift-a 9s ease-in-out infinite alternate}
-    .boot-splash::after{width:560px;height:560px;right:-190px;bottom:-220px;background:radial-gradient(circle,rgba(66,245,155,.22),transparent 68%);animation:boot-drift-b 11s ease-in-out infinite alternate}
+    .boot-splash::before{width:520px;height:520px;left:-160px;top:-190px;background:radial-gradient(circle,rgba(25,137,197,.16),transparent 68%);animation:boot-drift-a 9s ease-in-out infinite alternate}
+    .boot-splash::after{width:560px;height:560px;right:-190px;bottom:-220px;background:radial-gradient(circle,rgba(58,199,168,.14),transparent 68%);animation:boot-drift-b 11s ease-in-out infinite alternate}
     .boot-splash-done{opacity:0;visibility:hidden;pointer-events:none}
     .boot-stage{position:relative;display:grid;place-items:center;width:150px;height:150px}
-    .boot-halo{position:absolute;inset:0;border-radius:50%;border:1px solid rgba(0,216,255,.22);box-shadow:0 0 46px rgba(0,119,255,.20) inset}
-    .boot-halo::after{content:'';position:absolute;inset:9px;border-radius:50%;border:1px dashed rgba(66,245,155,.18);animation:boot-spin 16s linear infinite}
-    .boot-splash .boot-logo{width:112px;height:112px;border-radius:50%;filter:drop-shadow(0 0 20px rgba(0,216,255,.45));animation:boot-rise .5s cubic-bezier(.16,1,.3,1) both}
+    .boot-halo{position:absolute;inset:0;border-radius:50%;border:1px solid rgba(73,191,204,.18);box-shadow:0 0 46px rgba(25,137,197,.12) inset}
+    .boot-halo::after{content:'';position:absolute;inset:9px;border-radius:50%;border:1px dashed rgba(58,199,168,.18);animation:boot-spin 16s linear infinite}
+    .boot-splash .boot-logo{width:112px;height:112px;border-radius:50%;filter:drop-shadow(0 0 20px rgba(73,191,204,.25));animation:boot-rise .5s cubic-bezier(.16,1,.3,1) both}
     .boot-name{margin:0;font-size:27px;font-weight:800;letter-spacing:-.4px;display:flex;gap:1px}
     .boot-name b{font-weight:800;animation:boot-letter .55s cubic-bezier(.16,1,.3,1) both}
-    .boot-name span{color:#42f59b;font-weight:800;animation:boot-letter .55s cubic-bezier(.16,1,.3,1) both}
+    .boot-name span{color:#65D7AE;font-weight:800;animation:boot-letter .55s cubic-bezier(.16,1,.3,1) both}
     .boot-name b:nth-child(2){animation-delay:.05s}.boot-name b:nth-child(3){animation-delay:.1s}
     .boot-name b:nth-child(4){animation-delay:.15s}.boot-name b:nth-child(5){animation-delay:.2s}
     .boot-name b:nth-child(6){animation-delay:.25s}.boot-name b:nth-child(7){animation-delay:.3s}
     .boot-name span:nth-child(5){animation-delay:.2s}.boot-name span:nth-child(6){animation-delay:.25s}.boot-name span:nth-child(7){animation-delay:.3s}
-    .boot-note{margin:0;font-size:12.5px;letter-spacing:.2px;color:#8fa6c4}
+    .boot-note{margin:0;font-size:12.5px;letter-spacing:.2px;color:#91A0AA}
     .boot-note::after{content:'';display:inline-block;width:14px;text-align:left;animation:boot-dots 1.4s steps(1,end) infinite}
     .boot-track{position:relative;width:168px;height:2px;border-radius:2px;background:rgba(143,166,196,.16);overflow:hidden}
-    .boot-bar{display:block;width:46%;height:100%;border-radius:2px;background:linear-gradient(90deg,#0077ff,#00d8ff,#42f59b);animation:boot-slide 1.25s cubic-bezier(.4,0,.2,1) infinite}
+    .boot-bar{display:block;width:46%;height:100%;border-radius:2px;background:linear-gradient(90deg,#1989C5,#49BFCC,#65D7AE);animation:boot-slide 1.25s cubic-bezier(.4,0,.2,1) infinite}
     @keyframes boot-slide{0%{transform:translateX(-110%)}100%{transform:translateX(238%)}}
     @keyframes boot-rise{from{opacity:0;transform:translateY(14px) scale(.92)}to{opacity:1;transform:none}}
     @keyframes boot-draw{to{stroke-dashoffset:0}}

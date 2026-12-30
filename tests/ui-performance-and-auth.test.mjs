@@ -73,7 +73,7 @@ test('auth field icons are bounded and feedback styles exist', () => {
 });
 
 test('stylesheet declarations stay valid after the palette migration', () => {
-  for (const file of ['ui/styles.css', 'ui/mobile-parity.css', 'ui/desktop-layout.css']) {
+  for (const file of ['ui/styles/tokens.css', 'ui/styles.css', 'ui/mobile-parity.css', 'ui/desktop-layout.css']) {
     const sheet = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
     // A colour token followed by a bare alpha (e.g. `#031326, 0.65)`) is not a
     // valid CSS colour and silently drops the whole declaration.

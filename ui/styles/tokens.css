@@ -1,0 +1,51 @@
+@font-face {
+  font-family: "ByMe Roboto";
+  src: url("../assets/fonts/Roboto-Variable.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* ByMeVPN Android V2 — shared product design tokens. */
+:root {
+  --bg-deep: #0A0F16;
+  --bg-surface: #121C26;
+  --bg-card: #121C26;
+  --bg-card-hover: #17242F;
+  --bg-card-selected: #15222D;
+  --bg-elevated: #1D2A35;
+  --bg-input: #1A2631;
+  --nav-bg: #0D151D;
+  --nav-border: #202F39;
+
+  --border-default: #263842;
+  --border-subtle: #202D37;
+  --border-soft: #263842;
+  --border-accent: #315565;
+  --border-input: #293E4A;
+  --border-neon-cyan: rgba(73, 191, 204, 0.18);
+  --border-neon-green: rgba(58, 199, 168, 0.3);
+
+  --brand-blue: #1989C5;
+  --neon-green: #3AC7A8;
+  --neon-cyan: #49BFCC;
+  --mint-bright: #65D7AE;
+  --mint-dark-text: #0B1B1B;
+  --neon-gradient: linear-gradient(135deg, #1989C5 0%, #49BFCC 55%, #65D7AE 100%);
+  --neon-btn-grad: linear-gradient(100deg, #49BFCC 0%, #3AC7A8 100%);
+
+  --text-primary: #F3F5F7;
+  --text-secondary: #A8B2BC;
+  --text-muted: #7E8994;
+  --text-soft: #B6D4D8;
+  --text-kicker: #91A0AA;
+  --danger-color: #F16F78;
+  --warning-color: #E9AF68;
+
+  --radius-sm: 10px;
+  --radius-card: 22px;
+  --radius-btn: 14px;
+  --radius-pill: 9999px;
+
+  --font-family: "ByMe Roboto", Roboto, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+}

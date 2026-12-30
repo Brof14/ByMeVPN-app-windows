@@ -7,16 +7,19 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 const js = read('ui/app.js');
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
+const tokens = read('ui/styles/tokens.css');
 
 test('home navigation and visual tokens match current Android V2 baseline', () => {
   assert.match(js, /nav_connection: 'Главная'/);
   assert.match(js, /nav_connection: 'Home'/);
-  for (const token of ['#030a1c', '#0a1632', '#2ee9b8', '#00d8ff', '#42f59b']) {
-    assert.ok(css.toLowerCase().includes(token), 'Android V2 token missing: ' + token);
+  for (const token of ['#0a0f16', '#121c26', '#3ac7a8', '#49bfcc', '#65d7ae']) {
+    assert.ok(tokens.toLowerCase().includes(token), 'Android V2 token missing: ' + token);
   }
   assert.match(css, /assets\/byme-logo\.png/);
-  assert.match(css, /Roboto-Variable\.ttf/);
-  assert.match(css, /--font-family:\s*"ByMe Roboto"/);
+  assert.match(tokens, /assets\/fonts\/Roboto-Variable\.ttf/);
+  assert.match(tokens, /--font-family:\s*"ByMe Roboto"/);
+  assert.match(tokens, /--bg-surface:\s*#121C26/i);
+  assert.match(tokens, /--text-primary:\s*#F3F5F7/i);
 });
 
 test('unknown or unavailable entitlement never renders active VPN controls', () => {

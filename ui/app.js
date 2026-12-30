@@ -3529,6 +3529,11 @@ async function selectServer(server) {
     switchTab('tab-home');
     return;
   }
+  if (autoReconnectController.active) {
+    autoReconnectController.cancel('server-selection');
+    state.autoReconnectPending = false;
+    state.connectionError = uiText(I18N.ru.auto_reconnect_manual, I18N.en.auto_reconnect_manual);
+  }
   const previous = state.selectedServer;
   const wasConnected = state.vpnConnected;
   const shouldRestoreConnection = wasConnected;

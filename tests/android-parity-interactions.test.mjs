@@ -196,6 +196,35 @@ test('a confirmed drop starts bounded automatic recovery and retains the selecte
   assert.doesNotMatch(source, /Восстанавливаем (соединение|подключение|VPN)/);
 });
 
+test('manual server selection cancels a pending automatic reconnect', async () => {
+  const timers = [];
+  const app = harness(async () => null, {
+    setTimeout: (callback, delay) => {
+      const timer = { callback, delay, cancelled: false };
+      timers.push(timer);
+      return timer;
+    },
+    clearTimeout: timer => { if (timer) timer.cancelled = true; }
+  });
+  app.eval(`
+    state.user = { id: 'user' };
+    state.subscription = { status: 'active' };
+    state.selectedServer = { code: 'de-1', name: 'Германия', country: 'Германия', supported: true };
+    state.autoReconnectPending = true;
+    autoReconnectController.start();
+  `);
+  assert.equal(app.eval('autoReconnectController.active'), true);
+  assert.equal(timers[0].delay, 1500);
+
+  await app.eval(`selectServer({ code: 'nl-1', name: 'Нидерланды', country: 'Нидерланды', supported: true })`);
+
+  assert.equal(timers[0].cancelled, true);
+  assert.equal(app.eval('autoReconnectController.active'), false);
+  assert.equal(app.eval('state.autoReconnectPending'), false);
+  assert.equal(app.eval('state.selectedServer.code'), 'nl-1');
+  assert.match(app.eval('state.connectionError'), /Нажмите|Click/);
+});
+
 test('status polling never invents a recovery state before any connection', async () => {
   const callbacks = [];
   const app = harness(async () => ({ connected: false, proof: 'disconnected' }), {

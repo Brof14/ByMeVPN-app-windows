@@ -17,6 +17,7 @@ Contact **support@bymevpn.space** with the affected app version and a reproducib
 - WFP filters belong to ByMeVPN-owned provider/sublayer identifiers. The service reads the installed set back before it reports the Kill Switch as active.
 - Manual Kill Switch changes and every internal disable path go through the tunnel lifecycle. Route deletion and DNS restoration are checked before WFP removal; if either fails while the adapter remains, filters stay installed and a replacement tunnel is refused.
 - The service distinguishes user intent (`requested`) from possible kernel blocking (`blocking`). A failed disarm may leave `requested=false` while `blocking=true`; the watchdog and service shutdown retry removal rather than treating that state as disabled.
+- Watchdog and IPC reconciliation take the same operation mutex as connect/disconnect and read WFP state under that lock, preventing a stale snapshot from disarming a newly enabled Kill Switch. A healthy connection with protection disabled is not stopped by reconciliation.
 - A failed or inconclusive Windows adapter-table read is not proof of adapter absence, so it cannot authorize WFP removal.
 - The desktop client uses bounded automatic-reconnect backoff after a confirmed tunnel drop. A manual connect/disconnect cancels the pending retry. The native watchdog can notify a hidden/tray window without running the full UI polling loop constantly.
 - HTTPS certificate verification is enabled. External payment destinations are checked before the native app opens them.

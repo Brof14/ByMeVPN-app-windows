@@ -74,6 +74,7 @@ The persisted UI preference and actual WFP state are separate:
 - A failed route/DNS restore leaves the tunnel in `Failed` and keeps WFP filters in place. A failed adapter-table query is not treated as adapter absence.
 - `TunnelReport.kill_switch` and `KillSwitchView.blocking` track filters that may still block; `KillSwitchView.requested` tracks user intent. A failed disarm can therefore have `requested=false` while `blocking=true`.
 - Start, stop, Kill Switch disable, endpoint clear, watchdog reconcile and service shutdown all use the ordered lifecycle: restore adapter routes and DNS first, remove only ByMeVPN-owned filters second. A failed cleanup prevents the next tunnel start.
+- `Tunnel::reconcile_protection` serializes watchdog and IPC reconciliation under the same operation mutex as manual settings, connect and disconnect. It re-reads current WFP state only after acquiring that mutex; a stale status snapshot cannot race with a user enabling the switch. A healthy connection with the switch disabled remains connected.
 
 ## Recovery
 

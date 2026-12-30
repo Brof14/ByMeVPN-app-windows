@@ -40,7 +40,9 @@ Normal shutdown order:
 
 If route deletion or DNS restoration fails while the adapter still exists, shutdown remains in `Failed`, returns an explicit network-cleanup error and keeps WFP in place. If Windows cannot enumerate the adapter table, that is **not** treated as proof that the adapter disappeared. A later stop, reconnect, watchdog reconcile or service-shutdown retry repeats cleanup before attempting to remove filters.
 
-The internal `TunnelReport.kill_switch` tracks whether filters may still block traffic; it is deliberately not the same as the user's persisted preference or `KillSwitchView.requested`. The `blocking` state remains authoritative when a disarm partially fails and `requested` has already been cleared. The watchdog retries that cleanup through the tunnel lifecycle. `EndpointClear` and `KillSwitchReconcile` also route removal through this lifecycle; no command is allowed to bypass route/DNS restoration.
+The internal `TunnelReport.kill_switch` tracks whether filters may still block traffic; it is deliberately not the same as the user's persisted preference or `KillSwitchView.requested`. The `blocking` state remains authoritative when a disarm partially fails and `requested` has already been cleared.
+
+All watchdog and IPC reconciliation enters `Tunnel::reconcile_protection`, which takes the same tunnel operation mutex as connect, stop and manual Kill Switch changes. It reads the current protector state only after acquiring that lock, so a stale `requested=false` snapshot cannot disarm a switch that the user has just enabled. A healthy connected tunnel without Kill Switch remains running; a failed/repairing state with residual filters goes through full route/DNS cleanup before WFP removal. `EndpointSet`, `EndpointClear` and `KillSwitchReconcile` cannot bypass this lifecycle.
 
 ## 4. Self-tests and what they prove
 

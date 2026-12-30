@@ -193,6 +193,8 @@ jobs:
   package-windows:
     name: Build the Windows .exe installer
     needs: [frontend, test, service]
+    outputs:
+      authenticode_signed: ${{ steps.signing.outputs.enabled }}
     runs-on: windows-latest
     permissions:
       contents: read
@@ -283,8 +285,10 @@ jobs:
             ## Windows preview — checked CI build
             Download the ByMeVPN `.exe` installer. It includes the verified Xray/Wintun runtime and routing databases; a SHA-256 file is provided for verification.
 
-            WARNING: This is an experimental preview, not an independently verified leak-proof VPN. Real Windows 10/11 network tests, DNS/IPv6 checks, true Kill Switch, sleep/reconnect and code-signing acceptance remain incomplete.
+            WARNING: This is an experimental preview, not an independently verified leak-proof VPN. Real Windows 10/11 network tests, DNS/IPv6 checks, true Kill Switch, sleep/reconnect and clean-machine acceptance remain incomplete.
             The desktop app starts as a standard user; the installer uses UAC to install the privileged service. Never disable Windows security controls.
+
+            Authenticode: ${{ needs.package-windows.outputs.authenticode_signed == 'true' && 'signed with the configured certificate; verify the publisher in Windows before installation.' || 'NOT CONFIGURED for this build; Windows may show an unknown publisher. Do not bypass SmartScreen or other security warnings.' }}
 
             See [release blockers](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/RELEASE_BLOCKERS.md).
           files: |

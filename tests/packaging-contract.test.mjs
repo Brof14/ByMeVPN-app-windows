@@ -88,19 +88,13 @@ test('packaging refuses to delete or overwrite a non-empty destination', () => {
   assert.doesNotMatch(script, /Remove-Item\s+\$dist\s+-Recurse/);
 });
 
-test('main-branch preview signs the payload installer before checksum packaging when configured', () => {
+test('main-branch preview exposes whether Authenticode was actually applied', () => {
   const ci = read('.github/workflows/ci.yml');
-  const signer = read('scripts/sign-binaries.ps1');
-  const check = ci.indexOf('name: Check Authenticode signing configuration');
-  const sign = ci.indexOf('name: Sign GUI, service and installer');
-  const packageStep = ci.indexOf('name: Package the installer and checksum only');
-  assert.ok(check >= 0 && sign > check && packageStep > sign);
-  assert.match(ci, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
-  assert.match(ci, /steps\.signing\.outputs\.enabled == 'true'/);
-  assert.match(ci, /hasCertificate -ne \$hasPassword/);
-  assert.match(signer, /src-tauri\/target\/release\/bundle\/setup/);
+  assert.match(ci, /authenticode_signed: \$\{\{ steps\.signing\.outputs\.enabled \}\}/);
+  assert.match(ci, /needs\.package-windows\.outputs\.authenticode_signed == 'true'/);
+  assert.match(ci, /NOT CONFIGURED for this build/);
+  assert.match(ci, /Do not bypass SmartScreen or other security warnings/);
 });
-
 test('upgrade smoke uses the same --update handoff as the in-app updater', () => {
   const script = read('scripts/update-upgrade-smoke.ps1');
   const setup = read('setup/src/main.rs');

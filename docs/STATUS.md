@@ -22,9 +22,10 @@
 - Source-level JavaScript checks and frontend contract tests: verified by the current CI run.
 - Windows service, IPC and WFP integration job: verified by CI.
 - Backend Rust unit tests: verified by CI.
-- Installer build and install/uninstall smoke test: pending the current package job.
+- Installer build, install/uninstall smoke test and runtime-hash publication: passed in CI run [#52779746041](https://github.com/Brof14/ByMeVPN-app-windows/actions/runs/52779746041).
+- Installer package: `ByMeVPN_0.0.17_x64-setup.exe`; SHA-256 verified against the included `SHA256SUMS.txt` file (34,517,762 bytes).
+- Authenticode: not tested in the pull-request build; signing is intentionally skipped when repository secrets are unavailable to PR workflows. The main-branch preview will report whether a certificate pair is configured.
 - Real Windows 10/11 network acceptance: not completed.
-- Stable release approval: not granted.
 - Stable release approval: not granted.
 
 ## Required before stable release

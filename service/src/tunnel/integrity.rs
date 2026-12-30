@@ -67,7 +67,10 @@ fn data_hash_for_name(name: &str) -> Result<&'static str, String> {
 
 /// Checks size and the independently pinned SHA-256 of a routing database.
 pub fn verify_data_file(path: &Path) -> Result<(), String> {
-    let name = path.file_name().and_then(|value| value.to_str()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
     verify_data_file_hash(path, data_hash_for_name(name)?)
 }
 

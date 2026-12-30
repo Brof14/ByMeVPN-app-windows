@@ -218,7 +218,10 @@ jobs:
       - name: Build the desktop application
         shell: pwsh
         run: npx --yes @tauri-apps/cli@2 build --no-bundle
-      # Sign the GUI and service before build-setup embeds them into the payload.
+      - name: Build the standalone setup image
+        shell: pwsh
+        run: cargo build --release --manifest-path setup/Cargo.toml --target x86_64-pc-windows-msvc
+      # Sign the GUI, service and standalone uninstaller before ZIP embedding.
       - name: Check Authenticode signing configuration
         id: signing
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -233,7 +236,7 @@ jobs:
               throw "Authenticode signing is partially configured. Both certificate and password secrets are required."
           }
           "enabled=$($hasCertificate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-      - name: Sign GUI and service payload
+      - name: Sign GUI, service and standalone uninstaller payload
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.signing.outputs.enabled == 'true'
         shell: pwsh
         env:

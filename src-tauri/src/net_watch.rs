@@ -36,6 +36,12 @@ pub fn classify(previous: Option<u32>, current: Option<u32>) -> NetworkEvent {
     }
 }
 
+/// Should a disconnect notification be emitted for this observed state change?
+/// Callers must not pass a failed/unknown status read as `false`.
+pub fn should_emit_disconnect(previous_connected: bool, current_connected: bool) -> bool {
+    previous_connected && !current_connected
+}
+
 /// Should the watchdog probe the tunnel right away for this transition?
 pub fn requires_immediate_probe(event: NetworkEvent) -> bool {
     matches!(
@@ -102,6 +108,14 @@ mod tests {
     fn offline_and_back_is_lost_then_restored() {
         assert_eq!(classify(Some(12), None), NetworkEvent::Lost);
         assert_eq!(classify(None, Some(12)), NetworkEvent::Restored);
+    }
+
+    #[test]
+    fn disconnect_notification_is_emitted_once_on_a_confirmed_edge() {
+        assert!(should_emit_disconnect(true, false));
+        assert!(!should_emit_disconnect(false, false));
+        assert!(!should_emit_disconnect(false, true));
+        assert!(!should_emit_disconnect(true, true));
     }
 
     #[test]

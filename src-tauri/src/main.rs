@@ -89,6 +89,7 @@ fn main() {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
                 interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 let mut physical_link = crate::net_watch::current_interface_index();
+                let mut previously_connected = false;
                 loop {
                     interval.tick().await;
                     let link = crate::net_watch::current_interface_index();
@@ -97,18 +98,24 @@ fn main() {
                     if crate::net_watch::requires_immediate_probe(event) {
                         service::on_physical_network_change(&watchdog);
                     }
-                    let status = service::vpn_status(
+                    // A transport failure is not proof of a disconnected
+                    // tunnel. Preserve the last confirmed state and only emit
+                    // one signal when a successful status read sees a drop.
+                    if let Ok(metrics) = service::vpn_status(
                         watchdog.clone(),
                         watchdog.state::<service::AppState>(),
                     )
-                    .await;
-                    let connected = status
-                        .as_ref()
-                        .map(|metrics| metrics.connected)
-                        .unwrap_or(false);
-                    tray::set_connected(&watchdog, connected);
-                    if !connected {
-                        let _ = watchdog.emit("vpn-watchdog-disconnected", ());
+                    .await
+                    {
+                        let connected = metrics.connected;
+                        tray::set_connected(&watchdog, connected);
+                        if crate::net_watch::should_emit_disconnect(
+                            previously_connected,
+                            connected,
+                        ) {
+                            let _ = watchdog.emit("vpn-watchdog-disconnected", ());
+                        }
+                        previously_connected = connected;
                     }
                 }
             });

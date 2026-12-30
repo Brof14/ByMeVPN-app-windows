@@ -151,6 +151,6 @@ test('parity controls are reachable and error state remains visible', () => {
   assert.match(html, /id="btn-refresh-servers"/);
   assert.equal(client.eval('I18N.en.refresh_servers'), 'Refresh servers');
   assert.equal(client.eval('I18N.ru.no_plan_trial_badge'), '7 ДНЕЙ ЗА 10 ₽');
-  assert.match(source, /state\.connectionError = errMsg/);
+  assert.match(source, /state\.connectionError = automaticReconnect\s*\?/);
   assert.match(source, /state\.serverSwitchBusy/);
 });

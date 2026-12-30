@@ -8,6 +8,7 @@ const desktop = read('ui/desktop-layout.css');
 const mobile = read('ui/mobile-parity.css');
 const winter = read('ui/winter.css');
 const app = read('ui/app.js');
+const i18n = read('ui/core/i18n.js');
 
 test('Windows keeps the Android single-column shell at every window size', () => {
   assert.match(html, /<link rel="stylesheet" href="\.\/desktop-layout\.css">/);
@@ -31,7 +32,7 @@ test('inactive tabs never leak under Home', () => {
 test('whitelist payment page can be opened', () => {
   assert.match(html, /id="btn-whitelist-open-payment"/);
   assert.match(app, /openWhitelistPaymentPage/);
-  assert.match(app, /whitelist_open_payment/);
+  assert.match(i18n, /whitelist_open_payment/);
 });
 
 test('desktop-only styles do not move Android snackbars into the titlebar area', () => {

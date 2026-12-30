@@ -108,7 +108,7 @@ test('every restart cleanup is checked before a new Xray core is launched', () =
 
 test('an Idle report does not bypass cleanup when WFP still has an owned policy', () => {
   assert.match(engine, /let \(phase, tracked_switch\) = self\s*\.report\s*\.lock\(\)/);
-  assert.match(engine, /let kernel_switch = self\.protector\.switch_status\(\)\.requested/);
+  assert.match(engine, /let kernel_switch = self\.protector\.switch_status\(\)\.blocking/);
   assert.match(engine, /phase == Phase::Idle && !tracked_switch && !kernel_switch/);
 });
 
@@ -129,11 +129,11 @@ test('route or DNS restoration failure keeps Kill Switch armed until cleanup suc
   assert.match(netcheck, /pub fn safe_to_release\(&self, adapter_gone: bool\)[\s\S]*?adapter_gone \|\| \(self\.routes_ok && self\.dns_ok\)/);
   assert.match(engine, /if let Some\(problem\) = cleanup_failure\(&cleanup, gone\)[\s\S]*?return Err\(problem\)/);
   assert.match(engine, /self\.reset_after_failure\(cleanup_problem\.is_none\(\)\)/);
-  assert.match(engine, /network_restored && self\.protector\.switch_status\(\)\.requested/);
+  assert.match(engine, /network_restored && self\.protector\.switch_status\(\)\.blocking/);
 });
 
 test('a failed Kill Switch disarm remains tracked for a later cleanup attempt', () => {
-  assert.match(engine, /let still_armed = self\.protector\.switch_status\(\)\.requested/);
+  assert.match(engine, /let still_armed = self\.protector\.switch_status\(\)\.blocking/);
   assert.match(engine, /report\.kill_switch = still_armed/);
 });
 

@@ -38,7 +38,7 @@ test('a new connection retries cleanup of a previous failed or interrupted tunne
     engine.indexOf('/// Starts the core and waits for the adapter', engine.indexOf('pub fn start(')),
   );
   assert.match(start, /let phase = self\.phase\(\)/);
-  assert.match(start, /if phase != Phase::Idle \|\| self\.protector\.switch_status\(\)\.requested \{\s+self\.stop_owned\(\)\?/);
+  assert.match(start, /if phase != Phase::Idle \|\| self\.protector\.switch_status\(\)\.blocking \{\s+self\.stop_owned\(\)\?/);
   assert.match(start, /self\.stop_owned\(\)\?;[\s\S]*?self\.ensure_engine\(\)\?/);
 });
 

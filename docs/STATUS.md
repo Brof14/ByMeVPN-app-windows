@@ -15,7 +15,8 @@ This file replaces earlier November status snapshots. It describes the current s
 - Direct-route exceptions include the Russian finance domains and country TLDs used by Android: Sberbank, Tinkoff/T-Bank, VTB, Alfa-Bank, MOEX, SPB Exchange, `.ru`, `.рф`, `.su` and regional Russian TLDs.
 - Manual Kill Switch operations go through the tunnel lifecycle owner. Enabling requires a connected/repairing tunnel and a prepared endpoint; an endpoint alone is not enough to arm WFP.
 - The user's Kill Switch preference is persisted independently from the active kernel-filter state. When enabled while disconnected, it is applied during the next VPN start. When enabled on an active tunnel, the service arms and verifies WFP immediately.
-- Tunnel shutdown releases Xray, restores the adapter/routes/DNS, then removes the owned WFP filters. If disarm fails, the service keeps the protection state tracked instead of reporting a false disabled state.
+- Tunnel shutdown releases Xray, restores the adapter/routes/DNS, then removes the owned WFP filters. Route/DNS cleanup errors or an inconclusive adapter-table read keep WFP in place and prevent a replacement tunnel from starting.
+- Internal cleanup follows `blocking`, not only the user's `requested` flag: a failed disarm can clear user intent while residual kernel filters remain. Stop, reconnect, watchdog reconciliation and service shutdown retry the full ordered cleanup.
 - Auto-reconnect is enabled by default to match Android. A confirmed drop starts bounded backoff; explicit user actions cancel it. A native watchdog can signal the WebView while the window is hidden in the tray.
 - Automatic retries are availability behavior, not a guarantee of uninterrupted service. They require a valid subscription, reachable API, eligible server and a usable physical network.
 

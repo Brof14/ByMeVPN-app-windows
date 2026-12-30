@@ -15,7 +15,9 @@ Contact **support@bymevpn.space** with the affected app version and a reproducib
 - The service generates and validates Xray configuration from the backend session and bounded settings. Unsupported combinations fail closed.
 - The engine supervises Xray, checks adapter and route state, and uses an authenticated loopback traffic proof. A running process alone is not proof of a protected tunnel.
 - WFP filters belong to ByMeVPN-owned provider/sublayer identifiers. The service reads the installed set back before it reports the Kill Switch as active.
-- Manual Kill Switch changes update the tunnel lifecycle state so the normal stop path can restore routes/DNS and then release protection. If filter removal fails, the service keeps the protection state tracked for another cleanup attempt.
+- Manual Kill Switch changes and every internal disable path go through the tunnel lifecycle. Route deletion and DNS restoration are checked before WFP removal; if either fails while the adapter remains, filters stay installed and a replacement tunnel is refused.
+- The service distinguishes user intent (`requested`) from possible kernel blocking (`blocking`). A failed disarm may leave `requested=false` while `blocking=true`; the watchdog and service shutdown retry removal rather than treating that state as disabled.
+- A failed or inconclusive Windows adapter-table read is not proof of adapter absence, so it cannot authorize WFP removal.
 - The desktop client uses bounded automatic-reconnect backoff after a confirmed tunnel drop. A manual connect/disconnect cancels the pending retry. The native watchdog can notify a hidden/tray window without running the full UI polling loop constantly.
 - HTTPS certificate verification is enabled. External payment destinations are checked before the native app opens them.
 

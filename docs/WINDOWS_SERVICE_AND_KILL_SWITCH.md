@@ -38,7 +38,9 @@ Normal shutdown order:
 3. disarm the Kill Switch only after network restoration;
 4. report the final state.
 
-If WFP disarm fails, the service keeps the protection flag tracked and reports a failure. It must not claim the switch is disabled while owned filters may remain.
+If route deletion or DNS restoration fails while the adapter still exists, shutdown remains in `Failed`, returns an explicit network-cleanup error and keeps WFP in place. If Windows cannot enumerate the adapter table, that is **not** treated as proof that the adapter disappeared. A later stop, reconnect, watchdog reconcile or service-shutdown retry repeats cleanup before attempting to remove filters.
+
+The internal `TunnelReport.kill_switch` tracks whether filters may still block traffic; it is deliberately not the same as the user's persisted preference or `KillSwitchView.requested`. The `blocking` state remains authoritative when a disarm partially fails and `requested` has already been cleared. The watchdog retries that cleanup through the tunnel lifecycle. `EndpointClear` and `KillSwitchReconcile` also route removal through this lifecycle; no command is allowed to bypass route/DNS restoration.
 
 ## 4. Self-tests and what they prove
 

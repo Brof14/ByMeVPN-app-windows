@@ -71,7 +71,9 @@ The persisted UI preference and actual WFP state are separate:
 - Enabling while connected goes through `Tunnel::set_kill_switch(true)`; the service requires a connected/repairing tunnel and a prepared endpoint, then arms and verifies WFP before updating its tunnel report.
 - Disabling routes through the same lifecycle owner and removes only ByMeVPN-owned filters.
 - On normal stop, Xray is stopped and network routes/adapter state are restored before the service disarms the Kill Switch.
-- A failed disarm leaves the filter state tracked and reports failure; it must never be rendered as successfully disabled.
+- A failed route/DNS restore leaves the tunnel in `Failed` and keeps WFP filters in place. A failed adapter-table query is not treated as adapter absence.
+- `TunnelReport.kill_switch` and `KillSwitchView.blocking` track filters that may still block; `KillSwitchView.requested` tracks user intent. A failed disarm can therefore have `requested=false` while `blocking=true`.
+- Start, stop, Kill Switch disable, endpoint clear, watchdog reconcile and service shutdown all use the ordered lifecycle: restore adapter routes and DNS first, remove only ByMeVPN-owned filters second. A failed cleanup prevents the next tunnel start.
 
 ## Recovery
 

@@ -4490,85 +4490,21 @@ function applyLanguage(lang) {
   renderServersList();
 }
 
-// Refresh Account Snapshot
-let accountSnapshotInFlight = null;
+// Account snapshot state is owned by a dedicated controller.
+const accountSnapshotController = window.ByMeVPNAccountSnapshotController.create({
+  state,
+  invoke,
+  updateDevicesUi,
+  updateVpnUi,
+  updateUserUi,
+  updateSubscriptionUi,
+  setSubscription,
+  subscriptionExpired,
+  showToast
+});
 
-async function refreshAccountSnapshot(notify = false) {
-  if (!state.user) return;
-  const epoch = state.sessionEpoch;
-  const pending = accountSnapshotInFlight;
-  if (pending?.epoch === epoch) {
-    // Startup, window focus, subscription expiry and the retry button can all
-    // request a snapshot at once. Coalesce them into one request instead of
-    // racing device generations and discarding each other's result.
-    if (notify) pending.notify = true;
-    return pending.promise;
-  }
-  const entry = { epoch, notify, promise: null };
-  entry.promise = performAccountSnapshot(entry);
-  accountSnapshotInFlight = entry;
-  try {
-    return await entry.promise;
-  } finally {
-    if (accountSnapshotInFlight === entry) accountSnapshotInFlight = null;
-  }
-}
-
-async function performAccountSnapshot(entry) {
-  const { epoch } = entry;
-  const devicesGeneration = ++state.devicesRefreshGeneration;
-  state.devicesRefreshing = true;
-  updateDevicesUi();
-  state.subscriptionRefreshCount += 1;
-  if (!state.subscription || state.subscription.status === 'unknown' || subscriptionExpired(state.subscription)) {
-    updateVpnUi();
-  }
-  try {
-    const data = await invoke('account_snapshot');
-    if (epoch !== state.sessionEpoch) return;
-    if (data) {
-      if (data.user) state.user = data.user;
-      if (data.subscription) setSubscription(data.subscription);
-      if (devicesGeneration === state.devicesRefreshGeneration) {
-        const devicesAvailable = data.devices_supported !== false && Array.isArray(data.devices);
-        state.devices = devicesAvailable ? data.devices : [];
-        state.devicesSupported = devicesAvailable;
-        state.devicesUnavailable = !devicesAvailable;
-        state.devicesLoaded = true;
-      }
-      updateUserUi();
-      updateSubscriptionUi();
-      updateDevicesUi();
-      updateVpnUi();
-      if (entry.notify) showToast('Данные аккаунта обновлены');
-    } else if (devicesGeneration === state.devicesRefreshGeneration) {
-      state.devices = [];
-      state.devicesSupported = false;
-      state.devicesUnavailable = true;
-      state.devicesLoaded = true;
-      updateDevicesUi();
-    }
-  } catch (err) {
-    if (epoch === state.sessionEpoch && devicesGeneration === state.devicesRefreshGeneration) {
-      state.devices = [];
-      state.devicesSupported = false;
-      state.devicesUnavailable = true;
-      state.devicesLoaded = true;
-      updateDevicesUi();
-    }
-    if (entry.notify && epoch === state.sessionEpoch) {
-      showToast(typeof err === 'string' ? err : 'Не удалось обновить аккаунт', true);
-    }
-  } finally {
-    state.subscriptionRefreshCount = Math.max(0, state.subscriptionRefreshCount - 1);
-    if (epoch === state.sessionEpoch) {
-      if (devicesGeneration === state.devicesRefreshGeneration) {
-        state.devicesRefreshing = false;
-        updateDevicesUi();
-      }
-      updateVpnUi();
-    }
-  }
+function refreshAccountSnapshot(notify = false) {
+  return accountSnapshotController.refresh(notify);
 }
 
 // External Links

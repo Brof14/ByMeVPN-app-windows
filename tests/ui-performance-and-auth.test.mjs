@@ -48,12 +48,16 @@ test('latency values keep their Android-aligned presentation states', () => {
   assert.equal(app.run('serverLatencyPresentation({ ping: 0 }).tone'), 'unknown');
 });
 
-test('overlapping account refreshes share one native request', () => {
-  assert.match(js, /const pending = accountSnapshotInFlight;/);
-  assert.match(js, /if \(pending\?\.epoch === epoch\)/);
-  assert.match(js, /if \(notify\) pending\.notify = true;/);
-  assert.match(js, /if \(accountSnapshotInFlight === entry\) accountSnapshotInFlight = null;/);
-  assert.match(js, /if \(entry\.notify\) showToast\('Данные аккаунта обновлены'\)/);
+test('account snapshot orchestration is isolated behind one stateful controller', () => {
+  const account = read('ui/features/account/snapshot-controller.js');
+  assert.match(js, /const accountSnapshotController = window\.ByMeVPNAccountSnapshotController\.create/);
+  assert.match(js, /function refreshAccountSnapshot\(notify = false\)\s*\{\s*return accountSnapshotController\.refresh\(notify\);/);
+  assert.match(account, /const pending = inFlight;/);
+  assert.match(account, /if \(pending\?\.epoch === epoch\)/);
+  assert.match(account, /if \(notify\) pending\.notify = true;/);
+  assert.match(account, /if \(inFlight === entry\) inFlight = null;/);
+  assert.match(account, /if \(entry\.notify\) showToast\('Данные аккаунта обновлены'\)/);
+  assert.match(account, /devicesGeneration === state\.devicesRefreshGeneration/);
 });
 
 test('sign-in errors render beside the field and the retry panel can appear', () => {

@@ -102,12 +102,13 @@ test('catalogue latency is a median of several handshakes, never the minimum', (
   );
 });
 
-test('preview builds stay drafts while a tagged release is published', () => {
+test('preview and tagged releases stay unpublished until the production gate passes', () => {
   assert.match(ci, /preview-release:/);
   assert.match(ci, /draft: true/);
   const release = read('.github/workflows/release.yml');
-  assert.match(release, /draft: false/);
-  assert.doesNotMatch(release, /prerelease: true/);
+  assert.match(release, /draft: true/);
+  assert.match(release, /prerelease: true/);
+  assert.match(release, /make_latest: false/);
 });
 
 test('Telegram login ticket is never sent in a URL on server errors', () => {

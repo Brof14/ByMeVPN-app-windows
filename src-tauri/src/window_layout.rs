@@ -2,8 +2,8 @@
 // a phone viewport. Never cover more than 70% of the monitor's usable *area*.
 const MAX_MONITOR_AREA_SHARE: f64 = 0.70;
 const MAX_MONITOR_AXIS_SHARE: f64 = 0.90;
-// 720x540 keeps the first window compact; fit_to_monitor still shrinks it
-// on small screens and the desktop layout expands once the width allows.
+// 960x640 is the target first window; fit_to_monitor shrinks it
+// on small work areas while preserving the desktop aspect.
 const TARGET_WIDTH: f64 = 960.0;
 const TARGET_HEIGHT: f64 = 640.0;
 

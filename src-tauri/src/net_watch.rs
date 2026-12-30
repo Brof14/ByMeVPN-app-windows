@@ -82,6 +82,13 @@ pub fn current_interface_index() -> Option<u32> {
     sys::best_interface()
 }
 
+/// Whether a physical route to the public internet currently exists.
+/// This is observational only and never changes Windows network settings.
+#[tauri::command]
+pub fn physical_network_available() -> bool {
+    current_interface_index().is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -116,5 +123,6 @@ mod tests {
     fn sampling_never_panics_without_a_public_route() {
         // The sandbox has no Windows route table; the call must stay total.
         let _ = current_interface_index();
+        let _ = physical_network_available();
     }
 }

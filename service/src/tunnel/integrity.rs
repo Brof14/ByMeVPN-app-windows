@@ -163,10 +163,9 @@ pub fn publish_verified(
 
 /// Copies a routing database into the engine directory, atomically.
 ///
-/// The databases have no pinned hash, so the copy is validated by size before
-/// it is published and again after the copy. A missing source file is a hard
-/// error: publishing only the binaries would produce an engine that accepts no
-/// configuration, which is exactly the failure this is meant to prevent.
+/// The source and staged copy must both match the file-specific SHA-256 pin.
+/// A missing, truncated or modified database blocks publication; the service
+/// verifies the installed copy again before launching Xray.
 pub fn publish_data_file(source: &Path, directory: &Path, name: &str) -> Result<(), String> {
     publish_data_file_with_hash(source, directory, name, data_hash_for_name(name)?)
 }

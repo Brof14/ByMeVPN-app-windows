@@ -2148,7 +2148,7 @@ fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
                 return Err("Эта настройка должна иметь значение вкл./выкл.".into());
             }
         }
-remove obsolete kill switch block        "adBlock" => {
+        "adBlock" => {
             if !matches!(value.as_str(), Some("none" | "basic" | "recommended")) {
                 return Err("Неизвестный режим блокировки рекламы.".into());
             }

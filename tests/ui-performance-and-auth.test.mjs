@@ -73,6 +73,16 @@ test('auth field icons are bounded and feedback styles exist', () => {
   assert.match(css, /\.auth-field-error,\s*\n\.auth-form-error\s*\{[^}]*color:\s*#ff8f96/s);
 });
 
+test('advanced service status uses one IPC snapshot and polls only while visible', () => {
+  const app = read('ui/app.js');
+  assert.match(app, /if \(tabId === 'tab-advanced'\) void refreshAdvancedStatus\(\)/);
+  assert.match(app, /if \(!document\.hidden && state\.currentTab === 'tab-advanced'\)\s*\{\s*void refreshAdvancedStatus\(\)/);
+  assert.match(app, /async function refreshAdvancedStatus\(\)[\s\S]*?invoke\('service_status'\)/);
+  assert.doesNotMatch(app, /async function refreshKillSwitchStatus\(/);
+  assert.doesNotMatch(app, /async function refreshServiceStatus\(/);
+  assert.match(app, /\}, 15_000\)/);
+});
+
 test('stylesheet declarations stay valid after the palette migration', () => {
   for (const file of ['ui/styles/tokens.css', 'ui/styles.css', 'ui/mobile-parity.css', 'ui/desktop-layout.css']) {
     const sheet = readFileSync(new URL('../' + file, import.meta.url), 'utf8');

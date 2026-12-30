@@ -619,6 +619,10 @@ function switchTab(tabId) {
     tab.classList.toggle('active', tab.id === tabId);
   });
 
+  // Service/Kernel status is only needed on the advanced settings screen.
+  // Never poll the SYSTEM service while the user is on Home or Account.
+  if (tabId === 'tab-advanced') void refreshAdvancedStatus();
+
   // Update top header title
   const titleEl = document.getElementById('page-title');
   const lang = effectiveLanguage();
@@ -1111,14 +1115,11 @@ function setupEventListeners() {
   document.getElementById('set-killswitch')?.addEventListener('change', (e) => {
     void setKillSwitchEnabled(e.target.checked === true);
   });
-  void refreshKillSwitchStatus();
-  void refreshServiceStatus();
   setInterval(() => {
-    if (!document.hidden) {
-      void refreshKillSwitchStatus();
-      void refreshServiceStatus();
+    if (!document.hidden && state.currentTab === 'tab-advanced') {
+      void refreshAdvancedStatus();
     }
-  }, 6000);
+  }, 15_000);
   document.getElementById('set-dns-mode')?.addEventListener('change', e => handleSettingChange('dnsMode', e.target.value));
 
   // Language buttons
@@ -4473,23 +4474,16 @@ function serviceStatusText(status) {
   return parts.join(' · ');
 }
 
-async function refreshServiceStatus() {
-  const label = document.getElementById('service-status');
-  if (!label) return;
-  try {
-    const status = await invoke('service_status');
-    label.textContent = serviceStatusText(status);
-  } catch (_) {
-    label.textContent = uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
-  }
-}
-
-async function refreshKillSwitchStatus() {
+async function refreshAdvancedStatus() {
   const input = document.getElementById('set-killswitch');
   const label = document.getElementById('killswitch-status');
+  const serviceLabel = document.getElementById('service-status');
   try {
-    const status = await invoke('kill_switch_status');
+    // Both old status commands returned this same full service snapshot.
+    // Fetch it once and render Kill Switch + service state from one authority.
+    const status = await invoke('service_status');
     applyKillSwitchStatus(status);
+    if (serviceLabel) serviceLabel.textContent = serviceStatusText(status);
   } catch (_) {
     state.killSwitchStatus = null;
     if (input) {
@@ -4497,6 +4491,7 @@ async function refreshKillSwitchStatus() {
       input.disabled = true;
     }
     if (label) label.textContent = uiText(I18N.ru.killswitch_unavailable, I18N.en.killswitch_unavailable);
+    if (serviceLabel) serviceLabel.textContent = uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
   }
 }
 
@@ -4521,13 +4516,13 @@ async function setKillSwitchEnabled(enabled) {
 
     await invoke('save_setting', { key: 'killSwitch', value: enabled });
     state.settings.killSwitch = enabled;
-    await refreshKillSwitchStatus();
+    await refreshAdvancedStatus();
   } catch (error) {
     if (changedInService) {
       await invoke('kill_switch_set', { enabled: previous }).catch(() => {});
     }
     state.settings.killSwitch = previous;
-    await refreshKillSwitchStatus();
+    await refreshAdvancedStatus();
     showToast(typeof error === 'string' ? error
       : uiText('Не удалось изменить защиту. Настройка не сохранена.', 'Could not change protection. The setting was not saved.'), true);
   } finally {

@@ -24,8 +24,9 @@ if ($app.Count -ne 1) {
 }
 
 $service = Join-Path $root 'service-bin/ByMeVPNService.exe'
+$uninstallerTemplate = Join-Path $root "setup/target/$target/release/Uninstall.exe"
 $runtime = Join-Path $root 'vendor/runtime/windows-x64'
-$required = @($service)
+$required = @($service, $uninstallerTemplate)
 foreach ($name in @('xray.exe', 'wintun.dll', 'geoip.dat', 'geosite.dat')) {
     $required += (Join-Path $runtime $name)
 }
@@ -35,16 +36,10 @@ foreach ($path in $required) {
     }
 }
 
-Push-Location (Join-Path $root 'setup')
-try {
-    cargo build --release --target $target
-    if ($LASTEXITCODE -ne 0) { throw 'cargo build for the installer failed' }
-}
-finally {
-    Pop-Location
-}
 $setup = Join-Path $root "setup/target/$target/release/bymevpn-setup.exe"
-if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Installer executable not found at $setup" }
+if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) {
+    throw "Unsigned installer PE template is missing; run scripts/build-setup-template.ps1 first: $setup"
+}
 
 $work = if ([string]::IsNullOrWhiteSpace($env:RUNNER_TEMP)) {
     Join-Path ([System.IO.Path]::GetTempPath()) ('bymevpn-setup-' + [guid]::NewGuid().ToString('N'))
@@ -57,6 +52,7 @@ New-Item -ItemType Directory -Force -Path $payload | Out-Null
 Copy-Item -LiteralPath $app[0].FullName -Destination (Join-Path $payload 'ByMeVPN.exe')
 New-Item -ItemType Directory -Force -Path (Join-Path $payload 'service') | Out-Null
 Copy-Item -LiteralPath $service -Destination (Join-Path $payload 'service/ByMeVPNService.exe')
+Copy-Item -LiteralPath $uninstallerTemplate -Destination (Join-Path $payload 'Uninstall.exe')
 New-Item -ItemType Directory -Force -Path (Join-Path $payload 'vendor/runtime') | Out-Null
 Copy-Item -LiteralPath $runtime -Destination (Join-Path $payload 'vendor/runtime/windows-x64') -Recurse
 # The signed setup image is also the standalone uninstaller. Its --uninstall

@@ -2,13 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
+const runtimeJs = loadAppVmSource();
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const js = read('ui/app.js');
 const css = read('ui/styles.css');
 
 function makeHarness() {
   const sandbox = createContext({
+    __bymeModules: appVmModules,
     document: {
       getElementById: () => null,
       querySelector: () => null,
@@ -24,7 +27,7 @@ function makeHarness() {
     setInterval,
     clearInterval
   });
-  runInContext(js, sandbox);
+  runInContext(runtimeJs, sandbox);
   return { run: code => runInContext(code, sandbox) };
 }
 

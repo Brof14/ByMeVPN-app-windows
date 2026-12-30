@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
+const runtimeSource = loadAppVmSource();
 const read = name => readFileSync(new URL('../' + name, import.meta.url), 'utf8');
 const source = read('ui/app.js');
 const html = read('ui/index.html');
@@ -27,6 +29,7 @@ function harness(native = async () => null, overrides = {}) {
     querySelector: selector => selector === '.version-num' ? overrides.version || null : null
   };
   const sandbox = createContext({
+    __bymeModules: appVmModules,
     console, document, navigator: { language: 'en-US' },
     window: { __TAURI__: { core: { invoke: async (command, args) => {
       calls.push({ command, args });
@@ -35,7 +38,7 @@ function harness(native = async () => null, overrides = {}) {
     setTimeout, clearTimeout, setInterval: overrides.setInterval || (() => 37),
     clearInterval: overrides.clearInterval || (() => {})
   });
-  runInContext(source, sandbox);
+  runInContext(runtimeSource, sandbox);
   return { eval: code => runInContext(code, sandbox), calls, document, controls };
 }
 

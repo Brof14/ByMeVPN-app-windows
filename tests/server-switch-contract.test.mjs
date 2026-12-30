@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
+
+const runtimeSource = loadAppVmSource();
 
 // Contract tests execute the actual shipping frontend with a stub native
 // boundary. They test state transitions, not real Wintun or network routing.
@@ -22,6 +25,7 @@ function makeClient(native) {
     }
   };
   const sandbox = createContext({
+    __bymeModules: appVmModules,
     console,
     document: {
       addEventListener() {},
@@ -44,7 +48,7 @@ function makeClient(native) {
     setTimeout,
     clearTimeout
   });
-  runInContext(source, sandbox);
+  runInContext(runtimeSource, sandbox);
   return { calls, connectButton, eval: expression => runInContext(expression, sandbox) };
 }
 

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createContext, runInContext } from 'node:vm';
+import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
+const runtimeSource = loadAppVmSource();
 const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
 
 // Android V2: GET /mobile/v2/plans?devices=2,5,10.
@@ -20,6 +22,7 @@ const canonical = [
 
 function harness(getPlans = async () => canonical, overrides = {}) {
   const context = {
+    __bymeModules: appVmModules,
     console,
     document: {
       addEventListener() {},
@@ -38,7 +41,7 @@ function harness(getPlans = async () => canonical, overrides = {}) {
     setInterval, clearInterval
   };
   const sandbox = createContext(context);
-  runInContext(source, sandbox);
+  runInContext(runtimeSource, sandbox);
   return { eval: code => runInContext(code, sandbox) };
 }
 
@@ -193,12 +196,13 @@ test('VPN controls use native buttons for built-in keyboard and screen-reader be
 
 test('production UI fails closed without Tauri rather than pretending to use a VPN', async () => {
   const context = createContext({
+    __bymeModules: appVmModules,
     console,
     document: { addEventListener() {}, getElementById() { return null; }, querySelectorAll() { return []; } },
     window: {},
     setTimeout, clearTimeout, setInterval, clearInterval
   });
-  runInContext(source, context);
+  runInContext(runtimeSource, context);
   await assert.rejects(runInContext("invoke('vpn_start')", context),
     /должно быть открыто через Windows-клиент/);
   await assert.rejects(runInContext("invoke('auth_login')", context),

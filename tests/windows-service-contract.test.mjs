@@ -338,7 +338,7 @@ test('the client no longer elevates and never falls back to elevation', () => {
 });
 
 test('the UI shows the service state and never invents protection', () => {
-  assert.match(app, /invoke\('kill_switch_status'\)/);
+  assert.match(protectionController, /invoke\('kill_switch_status'\)/);
   assert.match(app, /function refreshAdvancedStatus\(\)\s*\{\s*return protectionController\.refreshAdvancedStatus\(\);/);
   assert.match(app, /function setKillSwitchEnabled\(enabled\)\s*\{\s*return protectionController\.setKillSwitchEnabled\(enabled\);/);
   assert.match(protectionController, /invoke\('kill_switch_set', \{ enabled: true \}\)/);

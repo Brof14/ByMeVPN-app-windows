@@ -13,6 +13,7 @@ const parityCss = read('ui/mobile-parity.css');
 const desktopLayout = read('ui/desktop-layout.css');
 const native = read('src-tauri/src/service.rs');
 const nativeMain = read('src-tauri/src/main.rs');
+const protectionController = read('ui/features/protection/controller.js');
 
 function harness(native = async () => null, overrides = {}) {
   const calls = [];
@@ -323,16 +324,15 @@ test('startup switch reflects Windows registry instead of stale settings.json', 
 test('Android primary settings contains the everyday connection toggles and language', () => {
   const primary = html.split('id="tab-settings"')[1].split('id="tab-devices"')[0];
   const advanced = html.split('id="tab-advanced"')[1].split('<!-- MODALS')[0];
-  // «Подключение» держит повседневные переключатели: автоподключение и
-  // российские сайты напрямую. Автопереподключение — редкая настройка, поэтому
-  // оно живёт в расширенных настройках.
+  // «Подключение» keeps the everyday controls together. Auto-reconnect is
+  // available on the same screen, beside auto-connect and Russian bypass.
   for (const id of ['set-autoconnect', 'set-bypass']) {
     assert.match(primary, new RegExp('id="' + id + '"'));
     assert.doesNotMatch(advanced, new RegExp('id="' + id + '"'));
   }
-  assert.doesNotMatch(html, /id="set-autoreconnect"/);
+  assert.match(primary, /id="set-auto-reconnect"/);
+  assert.doesNotMatch(advanced, /id="set-auto-reconnect"/);
   assert.doesNotMatch(html, /id="set-background-updates"/);
-  assert.doesNotMatch(primary, /id="set-autoreconnect"/);
   for (const id of ['set-autostart', 'set-background']) {
     assert.match(advanced, new RegExp('id="' + id + '"'));
     assert.doesNotMatch(primary, new RegExp('id="' + id + '"'));
@@ -346,9 +346,9 @@ test('Android primary settings contains the everyday connection toggles and lang
   // переключатель стоит рядом с остальными настройками Windows. Он обязан быть
   // связан с командами службы, а не только менять надпись.
   assert.match(advanced, /id="set-killswitch"/);
-  assert.match(source, /invoke\('kill_switch_status'\)/);
-  assert.match(source, /invoke\('kill_switch_set', \{ enabled: true \}\)/);
-  assert.match(source, /invoke\('kill_switch_set', \{ enabled: false \}\)/);
+  assert.match(protectionController, /invoke\('kill_switch_status'\)/);
+  assert.match(protectionController, /invoke\('kill_switch_set', \{ enabled: true \}\)/);
+  assert.match(protectionController, /invoke\('kill_switch_set', \{ enabled: false \}\)/);
   // Декоративной группы блокировки рекламы по-прежнему нет.
   assert.doesNotMatch(advanced, /id="adblock-group"/);
   assert.match(primary, /id="btn-language-dialog"/);

@@ -7,6 +7,7 @@ import { createContext, runInContext } from 'node:vm';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const js = read('ui/app.js');
 const css = read('ui/styles.css');
+const protectionController = read('ui/features/protection/controller.js');
 
 function makeHarness() {
   const sandbox = createContext({
@@ -88,10 +89,12 @@ test('advanced service status uses one IPC snapshot and polls only while visible
   const app = read('ui/app.js');
   assert.match(app, /if \(tabId === 'tab-advanced'\) void refreshAdvancedStatus\(\)/);
   assert.match(app, /if \(!document\.hidden && state\.currentTab === 'tab-advanced'\)\s*\{\s*void refreshAdvancedStatus\(\)/);
-  assert.match(app, /async function refreshAdvancedStatus\(\)[\s\S]*?invoke\('service_status'\)/);
+  assert.match(app, /function refreshAdvancedStatus\(\)\s*\{\s*return protectionController\.refreshAdvancedStatus\(\);/);
+  assert.match(protectionController, /async function refreshAdvancedStatus\(\)[\s\S]*?invoke\('service_status'\)/);
   assert.doesNotMatch(app, /async function refreshKillSwitchStatus\(/);
   assert.doesNotMatch(app, /async function refreshServiceStatus\(/);
   assert.match(app, /\}, 15_000\)/);
+  assert.doesNotMatch(app, /invoke\('service_status'\)/);
 });
 
 test('stylesheet declarations stay valid after the palette migration', () => {

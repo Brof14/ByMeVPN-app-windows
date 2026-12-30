@@ -22,6 +22,10 @@ jobs:
   build-windows:
     name: Build Windows .exe installer
     runs-on: windows-latest
+    env:
+      WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
 
     steps:
       - name: Checkout repository
@@ -77,21 +81,24 @@ jobs:
         run: |
           npx --yes @tauri-apps/cli@2 build --no-bundle
 
+      # Sign the payload first so the GUI and LocalSystem service embedded
+      # inside the custom installer are themselves Authenticode-signed.
+      - name: Sign GUI and service before packaging
+        if: env.WINDOWS_CERTIFICATE_BASE64 != ''
+        shell: pwsh
+        run: ./scripts/sign-binaries.ps1 -Phase Payload
+
       - name: Build the ByMeVPN installer with its payload
         shell: pwsh
         run: ./scripts/build-setup.ps1
 
-      # Authenticode runs only when a real, publicly trusted certificate is
-      # configured. It runs after the payload is appended, because the appended
-      # archive is part of the file that gets signed. A self-signed certificate
-      # is never used as a substitute.
-      - name: Sign GUI, service and installer
+      # Sign the complete executable only after the payload archive has been
+      # appended. The package step below copies these exact signed bytes and
+      # generates SHA256SUMS.txt afterwards.
+      - name: Sign the complete installer
         if: env.WINDOWS_CERTIFICATE_BASE64 != ''
         shell: pwsh
-        env:
-          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: ./scripts/sign-binaries.ps1
+        run: ./scripts/sign-binaries.ps1 -Phase Installer
 
       - name: Install, verify runtime hashes, service, record and uninstall
         shell: pwsh

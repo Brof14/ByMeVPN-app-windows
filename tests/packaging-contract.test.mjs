@@ -79,6 +79,23 @@ test('CI and release package only the one installer and checksum', () => {
   assert.match(ci, /node --test tests\/\*\.test\.mjs/);
 });
 
+test('release signs GUI and service before embedding them and signs the final installer before checksums', () => {
+  const workflow = read('.github/workflows/release.yml');
+  const signer = read('scripts/sign-binaries.ps1');
+  const payloadSign = workflow.indexOf('scripts/sign-binaries.ps1 -Phase Payload');
+  const buildSetup = workflow.indexOf('./scripts/build-setup.ps1');
+  const installerSign = workflow.indexOf('scripts/sign-binaries.ps1 -Phase Installer');
+  const smoke = workflow.indexOf('./scripts/smoke-setup.ps1');
+  const package = workflow.indexOf('./scripts/package-installers.ps1');
+  assert.ok(payloadSign >= 0 && payloadSign < buildSetup);
+  assert.ok(buildSetup < installerSign && installerSign < smoke && smoke < package);
+  assert.match(signer, /ValidateSet\('Payload', 'Installer', 'All'\)/);
+  assert.match(signer, /service-bin\/ByMeVPNService\.exe/);
+  assert.match(signer, /src-tauri\/target\/release\/bundle\/setup/);
+  assert.match(signer, /Get-AuthenticodeSignature/);
+  assert.match(signer, /Status -ne 'Valid'/);
+});
+
 test('packaging refuses to delete or overwrite a non-empty destination', () => {
   const script = read('scripts/package-installers.ps1');
   assert.match(script, /ByMeVPN_\$\(\$config\.version\)_x64-setup\.exe/);

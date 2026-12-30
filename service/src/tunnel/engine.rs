@@ -734,12 +734,7 @@ impl Tunnel {
                     "Не удалось определить сервер для аварийной защиты.",
                 )
             })?;
-            if was_enabled
-                && requested
-                && blocking
-                && switch.state == "active"
-                && filters.verified
-            {
+            if was_enabled && requested && blocking && switch.state == "active" && filters.verified {
                 return Ok(self.report());
             }
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));

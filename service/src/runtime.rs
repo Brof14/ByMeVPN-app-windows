@@ -211,7 +211,14 @@ impl Runtime {
     /// Stops the tunnel and releases the switch for a service shutdown.
     pub fn shutdown(&self) {
         self.tunnel.shutdown();
-        self.protector.reconcile();
+        // A transient route/DNS or WFP failure gets one more full stop attempt.
+        // This path always restores the adapter before removing owned filters.
+        if self.protector.switch_status().blocking {
+            let _ = self.tunnel.stop();
+        }
+        if self.protector.switch_status().requested {
+            self.protector.reconcile();
+        }
     }
 }
 

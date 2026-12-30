@@ -146,6 +146,14 @@ test('the IPC selftest refuses to arm protection without a real tunnel', () => {
   assert.match(selftest, /arm_without_tunnel_refused/);
 });
 
+test('service shutdown retries the full ordered stop when WFP remains blocking', () => {
+  const runtime = read('service/src/runtime.rs');
+  const body = runtime.split('pub fn shutdown(&self)')[1].split('/// A runtime that may not exist yet.')[0];
+  assert.match(body, /self\.tunnel\.shutdown\(\)/);
+  assert.match(body, /if self\.protector\.switch_status\(\)\.blocking \{\s+let _ = self\.tunnel\.stop\(\)/);
+  assert.match(body, /if self\.protector\.switch_status\(\)\.requested \{\s+self\.protector\.reconcile\(\)/);
+});
+
 test('the service watchdog retries blocking filters after requested becomes false', () => {
   const runtime = read('service/src/runtime.rs');
   const body = runtime.split('pub fn reconcile(&self)')[1].split('/// Stops the tunnel and releases the switch')[0];

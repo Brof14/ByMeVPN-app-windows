@@ -844,8 +844,16 @@ pub fn enforce_invariants(config: &Value) -> Result<(), String> {
             return Err(broken());
         }
     }
-    if settings["autoSystemWfpBlockLeak"].as_array().is_none() {
-        return Err(broken());
+    let leak_protection = settings["autoSystemWfpBlockLeak"]
+        .as_array()
+        .ok_or_else(broken)?;
+    // These are mandatory safety controls, not optional performance flags:
+    // DNS must not escape the TUN and traffic rejected by a misconfigured TUN
+    // must not fall through to a physical adapter.
+    for required in ["dns", "misconfigtun"] {
+        if !leak_protection.iter().any(|entry| entry == required) {
+            return Err(broken());
+        }
     }
 
     let outbounds = config["outbounds"].as_array().ok_or_else(broken)?;
@@ -912,6 +920,24 @@ mod tests {
             result["outbounds"][0]["streamSettings"]["security"],
             "reality"
         );
+    }
+
+    #[test]
+    fn refuses_tun_configs_without_both_dns_and_misconfig_leak_protections() {
+        let config = build_tun_config(&session()).unwrap();
+        assert!(enforce_tun_invariants(&config).is_ok());
+
+        for required in ["dns", "misconfigtun"] {
+            let mut unsafe_config = config.clone();
+            let rules = unsafe_config["inbounds"][0]["settings"]["autoSystemWfpBlockLeak"]
+                .as_array_mut()
+                .unwrap();
+            rules.retain(|entry| entry != required);
+            assert!(
+                enforce_tun_invariants(&unsafe_config).is_err(),
+                "TUN config must retain the {required} WFP leak protection"
+            );
+        }
     }
 
     #[test]

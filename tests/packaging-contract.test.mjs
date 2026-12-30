@@ -100,10 +100,12 @@ test('main-branch signing happens before payload embedding and installer signing
   assert.match(smoke, /BYMEVPN_EXPECT_AUTHENTICODE_SIGNED/);
   assert.match(smoke, /Get-AuthenticodeSignature/);
 });
-test('Authenticode signing refuses partial packages and always removes the PFX', () => {
+test('Authenticode signing validates each phase and always removes the PFX', () => {
   const signer = read('scripts/sign-binaries.ps1');
-  assert.match(signer, /Expected exactly one payload-appended installer/);
-  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$installerFiles\[0\]\.FullName\)/);
+  assert.match(signer, /ValidateSet\('Payload', 'Installer'\)/);
+  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe\)/);
+  assert.match(signer, /Expected exactly one completed payload-appended installer/);
+  assert.match(signer, /\$targets = @\(\$installers\[0\]\.FullName\)/);
   assert.match(signer, /Required Authenticode target is missing/);
   assert.match(signer, /\$signature\.Status -ne 'Valid' -or -not \$signature\.SignerCertificate/);
   assert.match(signer, /finally \{[\s\S]*?Remove-Item -LiteralPath \$pfx -Force/);

@@ -28,11 +28,11 @@ if ([string]::IsNullOrWhiteSpace($timestamp)) {
 
 $gui = Join-Path $root 'src-tauri/target/release/ByMeVPN.exe'
 $serviceExe = Join-Path $root 'service-bin/ByMeVPNService.exe'
-$setupImage = Join-Path $root 'setup/target/x86_64-pc-windows-msvc/release/bymevpn-setup.exe'
+$uninstallerExe = Join-Path $root 'setup/target/x86_64-pc-windows-msvc/release/Uninstall.exe'
 $setupBundle = Join-Path $root 'src-tauri/target/release/bundle/setup'
 
 if ($Phase -eq 'Payload') {
-    $targets = @($gui, $serviceExe, $setupImage)
+    $targets = @($gui, $serviceExe, $uninstallerExe)
 } else {
     $installers = @()
     if (Test-Path -LiteralPath $setupBundle -PathType Container) {

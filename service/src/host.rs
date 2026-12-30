@@ -908,9 +908,7 @@ pub fn ipc_selftest() -> Result<Vec<String>, String> {
         .map_err(|error| format!("endpoint cleanup: {error}"))?;
     let endpoint_clean = cleared
         .as_ref()
-        .map(|status| {
-            !status.network.endpoint_configured && status.network.endpoint_addresses == 0
-        })
+        .map(|status| !status.network.endpoint_configured && status.network.endpoint_addresses == 0)
         .unwrap_or(false);
     report.push(format!("endpoint_cleared={endpoint_clean}"));
 

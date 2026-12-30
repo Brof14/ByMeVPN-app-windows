@@ -62,6 +62,7 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/diagnose-vpn.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/build-setup.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/build-setup-template.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/smoke-setup.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
@@ -218,9 +219,9 @@ jobs:
       - name: Build the desktop application
         shell: pwsh
         run: npx --yes @tauri-apps/cli@2 build --no-bundle
-      - name: Build the standalone setup image
+      - name: Build installer template and standalone uninstaller
         shell: pwsh
-        run: cargo build --release --manifest-path setup/Cargo.toml --target x86_64-pc-windows-msvc
+        run: ./scripts/build-setup-template.ps1
       # Sign the GUI, service and standalone uninstaller before ZIP embedding.
       - name: Check Authenticode signing configuration
         id: signing
@@ -309,7 +310,7 @@ jobs:
 
             Приложение запускается без прав администратора. Установщик использует UAC для установки службы. Не отключайте Defender, SmartScreen или другие средства защиты Windows.
 
-            **Authenticode:** ${{ needs.package-windows.outputs.authenticode_signed == 'true' && 'установщик, служба и приложение подписаны; перед установкой проверьте издателя в Windows.' || 'НЕ НАСТРОЕНА для этой сборки; Windows может показать неизвестного издателя. Не обходите предупреждения SmartScreen и Windows.' }}
+            **Authenticode:** ${{ needs.package-windows.outputs.authenticode_signed == 'true' && 'приложение, служба, отдельный uninstaller и установщик подписаны одним доверенным издателем; проверьте издателя в Windows.' || 'НЕ НАСТРОЕНА для этой сборки; Windows может показать неизвестного издателя. Не обходите предупреждения SmartScreen и Windows.' }}
 
             Перед стабильным выпуском обязательны аппаратные сетевые испытания и выполнение [production release gate](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/PRODUCTION_RELEASE_GATE.md). Полный список — в [release blockers](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/RELEASE_BLOCKERS.md).
           files: |

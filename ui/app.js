@@ -77,10 +77,6 @@ const AUTOMATIC_MEASUREMENT_TTL_MS = 10 * 60 * 1000;
 // Prices are strictly hydrated from the authenticated API. No local fake offers.
 const PRICING_MATRIX = { 2: {}, 5: {}, 10: {} };
 
-// Translations Dictionary (RU / EN)
-
-};
-
 // The boot screen is plain HTML in index.html, so it paints before this module
 // runs. It is removed by the first real screen, and by this deadline, so a slow
 // network can never trap the user behind it.

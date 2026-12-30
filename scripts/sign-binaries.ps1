@@ -5,8 +5,8 @@ param(
 )
 
 # Sign the exact bytes that are installed.
-# Payload signs the GUI and service BEFORE embedding; Installer signs the
-# completed self-extracting EXE AFTER its payload is appended.
+# Payload signs the GUI, service and standalone uninstaller before ZIP embedding.
+# Installer signs the completed self-extracting EXE after its payload is appended.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -28,10 +28,11 @@ if ([string]::IsNullOrWhiteSpace($timestamp)) {
 
 $gui = Join-Path $root 'src-tauri/target/release/ByMeVPN.exe'
 $serviceExe = Join-Path $root 'service-bin/ByMeVPNService.exe'
+$setupImage = Join-Path $root 'setup/target/x86_64-pc-windows-msvc/release/bymevpn-setup.exe'
 $setupBundle = Join-Path $root 'src-tauri/target/release/bundle/setup'
 
 if ($Phase -eq 'Payload') {
-    $targets = @($gui, $serviceExe)
+    $targets = @($gui, $serviceExe, $setupImage)
 } else {
     $installers = @()
     if (Test-Path -LiteralPath $setupBundle -PathType Container) {

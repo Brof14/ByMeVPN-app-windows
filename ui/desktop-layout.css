@@ -1477,3 +1477,204 @@ body:has(#view-auth:not(.hidden)) #winter-garland { display: none; }
   #tab-servers .server-item-text > span { font-size: 12px; }
   #tab-servers .mobile-server-sheet-footnote { margin-top: 20px; }
 }
+
+
+/* Windows desktop home: preserve Android's hierarchy but spend horizontal
+   space on a balanced control/status column and a compact account/server dock. */
+@media (min-width: 900px) {
+  .app-shell-layout .app-tab-pages:has(#tab-home.active) {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: clamp(20px, 3vw, 42px);
+  }
+
+  .app-shell-layout #tab-home.active {
+    display: grid;
+    grid-template-columns: minmax(270px, 1.08fr) minmax(280px, .92fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(20px, 3vw, 38px);
+    width: min(100%, 1080px);
+    min-height: 0;
+    height: auto;
+    margin: auto;
+    padding: 0;
+  }
+
+  #tab-home .home-state-box:not(.hidden) {
+    display: flex;
+    grid-column: 1;
+    align-self: stretch;
+    justify-content: center;
+    min-width: 0;
+    min-height: 0;
+    padding: clamp(12px, 2vw, 28px);
+  }
+
+  #tab-home #home-state-no-plan:not(.hidden) {
+    grid-column: 1 / -1;
+    min-height: 0;
+  }
+
+  #tab-home .mobile-no-plan {
+    width: min(100%, 720px);
+    margin-inline: auto;
+  }
+
+  #tab-home .mobile-status-layout {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+  }
+
+  #tab-home .mobile-power-space {
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 0;
+    padding: 0 0 18px;
+  }
+
+  #tab-home .pulse-power-ring,
+  #tab-home #vpn-power-ring.pulse-power-ring,
+  #tab-home #vpn-power-ring-off.pulse-power-ring {
+    width: clamp(156px, 21vw, 224px);
+    height: clamp(156px, 21vw, 224px);
+    max-width: 100%;
+  }
+
+  #tab-home .mobile-status-summary {
+    flex: 0 0 auto;
+    width: 100%;
+    gap: 7px;
+    padding: 0;
+  }
+
+  #tab-home .status-title-text {
+    font-size: clamp(22px, 2vw, 27px);
+  }
+
+  #tab-home .mobile-connection-timer {
+    margin-top: 5px;
+  }
+
+  /* Santa is a seasonal decoration, not part of the core VPN control. */
+  #tab-home .home-santa-hat { display: none; }
+
+  .app-shell-layout #tab-home .mobile-home-dock {
+    display: flex;
+    grid-column: 2;
+    align-self: center;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    gap: 14px;
+  }
+
+  #tab-home .mobile-server-card {
+    min-height: 92px;
+    padding: 16px 18px;
+    border-color: var(--border-default);
+    border-radius: 18px;
+    background: var(--bg-surface);
+  }
+
+  #tab-home .mobile-subscription-card {
+    min-height: 78px;
+    padding: 14px 18px;
+    border-color: var(--border-default);
+    border-radius: 18px;
+    background: var(--bg-surface);
+  }
+
+  #tab-home .mobile-location-title {
+    color: var(--text-kicker);
+    letter-spacing: .75px;
+  }
+
+  #tab-home .mobile-server-copy strong,
+  #tab-home .mobile-subscription-copy strong {
+    color: var(--text-primary);
+  }
+
+  #tab-home .mobile-server-copy > span,
+  #tab-home .mobile-subscription-copy > span {
+    color: var(--text-secondary);
+  }
+
+  #tab-home .mobile-subscription-manage {
+    color: var(--text-secondary);
+  }
+
+  #tab-home .mobile-subscription-clock {
+    background: var(--bg-elevated);
+    color: var(--neon-green);
+  }
+
+  #tab-home .mobile-card-chevron {
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+  }
+
+  #tab-home .winter-countdown {
+    min-height: 60px;
+    border-color: var(--border-default);
+    background: var(--bg-surface);
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1120px) {
+  .app-shell-layout .app-tab-pages:has(#tab-home.active) {
+    padding: 18px;
+  }
+
+  .app-shell-layout #tab-home.active {
+    grid-template-columns: minmax(245px, 1fr) minmax(250px, .95fr);
+    gap: 18px;
+  }
+
+  #tab-home .home-state-box:not(.hidden) {
+    padding: 8px;
+  }
+
+  #tab-home .pulse-power-ring,
+  #tab-home #vpn-power-ring.pulse-power-ring,
+  #tab-home #vpn-power-ring-off.pulse-power-ring {
+    width: clamp(148px, 18vw, 184px);
+    height: clamp(148px, 18vw, 184px);
+  }
+}
+
+@media (min-width: 900px) and (max-height: 620px) {
+  .app-shell-layout .app-tab-pages:has(#tab-home.active) {
+    padding-block: 12px;
+  }
+
+  #tab-home .pulse-power-ring,
+  #tab-home #vpn-power-ring.pulse-power-ring,
+  #tab-home #vpn-power-ring-off.pulse-power-ring {
+    width: 142px;
+    height: 142px;
+  }
+
+  #tab-home .mobile-power-space {
+    padding-bottom: 10px;
+  }
+
+  #tab-home .mobile-server-card,
+  #tab-home .mobile-subscription-card {
+    min-height: 68px;
+    padding-block: 10px;
+  }
+}

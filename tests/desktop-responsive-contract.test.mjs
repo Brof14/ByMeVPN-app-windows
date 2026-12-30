@@ -58,3 +58,14 @@ test('no-plan shield keeps the Android 130dp compact and 210dp full-size rules',
   assert.match(mobile, /#tab-home \.no-plan-shield-circle\s*\{[^}]*width:\s*clamp\(130px,\s*30dvh,\s*210px\)/s);
   assert.match(mobile, /@media\s*\(max-height:\s*600px\)[\s\S]*?\.no-plan-shield-circle\s*\{\s*width:\s*130px;\s*height:\s*130px/s);
 });
+
+
+test('desktop home uses an Android-aligned two-column hierarchy and collapses for compact windows', () => {
+  const desktop = read('ui/desktop-layout.css');
+  assert.match(desktop, /#tab-home \.home-state-box:not\(\.hidden\)\s*\{[\s\S]*?grid-column:\s*1/);
+  assert.match(desktop, /\.app-shell-layout #tab-home \.mobile-home-dock\s*\{[\s\S]*?grid-column:\s*2/);
+  assert.match(desktop, /grid-template-columns:\s*minmax\(270px, 1\.08fr\) minmax\(280px, \.92fr\)/);
+  assert.match(desktop, /#tab-home \.home-santa-hat \{ display: none; \}/);
+  assert.match(desktop, /@media \(min-width: 900px\) and \(max-width: 1120px\)/);
+  assert.match(desktop, /@media \(min-width: 900px\) and \(max-height: 620px\)/);
+});

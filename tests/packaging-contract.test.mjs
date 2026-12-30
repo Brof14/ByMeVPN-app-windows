@@ -96,6 +96,15 @@ test('release signs GUI and service before embedding them and signs the final in
   assert.match(signer, /Status -ne 'Valid'/);
 });
 
+test('installer smoke verifies Authenticode on the installer, GUI and service when signing is configured', () => {
+  const script = read('scripts/smoke-setup.ps1');
+  assert.match(script, /\$signatureRequired = -not \[string\]::IsNullOrWhiteSpace\(\$env:WINDOWS_CERTIFICATE_BASE64\)/);
+  assert.match(script, /function Assert-AuthenticodeSignature/);
+  assert.match(script, /if \(\$signatureRequired\) \{ Assert-AuthenticodeSignature \$installer \}/);
+  assert.match(script, /Assert-AuthenticodeSignature \$app/);
+  assert.match(script, /Assert-AuthenticodeSignature \$service/);
+});
+
 test('packaging refuses to delete or overwrite a non-empty destination', () => {
   const script = read('scripts/package-installers.ps1');
   assert.match(script, /ByMeVPN_\$\(\$config\.version\)_x64-setup\.exe/);

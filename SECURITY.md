@@ -24,7 +24,7 @@ Contact **support@bymevpn.space** with the affected app version and a reproducib
 
 ## Known limitations — do not infer guarantees
 
-- **No Authenticode signature:** the current installer and service are unsigned. A SHA-256 checksum detects accidental/tampered content only when compared with a trusted checksum; it does not establish a trusted publisher identity. SmartScreen warnings may appear. Do not disable Windows security controls.
+- **Authenticode is conditional:** when a trusted PFX is configured in GitHub Secrets, the workflow signs the GUI and service before packaging, then signs the completed installer after the payload is appended. Without that secret, artifacts remain unsigned. A SHA-256 checksum does not establish publisher identity. Do not disable Windows security controls.
 - **No full physical-machine acceptance evidence:** Windows 10/11 Wi-Fi/Ethernet, DNS UDP/TCP, IPv4/IPv6 egress, sleep/resume, adapter handover, forced process termination, install/uninstall and sustained-load scenarios remain required.
 - **Kill Switch has not been certified on real machines:** CI validates WFP/IPC mechanisms, not every possible Windows route transition or power state.
 - **Performance is not yet benchmarked against a defined reference PC:** startup p95, idle CPU/RAM, frame pacing, throughput, packet loss and long-running resource counts need recorded measurements.

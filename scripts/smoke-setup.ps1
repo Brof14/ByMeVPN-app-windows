@@ -27,6 +27,16 @@ if ([string]::IsNullOrWhiteSpace($runnerTemp) -or -not (Test-Path -LiteralPath $
 $runnerTemp = (Resolve-Path -LiteralPath $runnerTemp).Path
 $installRoot = Join-Path $runnerTemp ('ByMeVPN-setup-' + [guid]::NewGuid().ToString('N'))
 $installer = Join-Path $bundle "ByMeVPN_${version}_x64-setup.exe"
+$signatureRequired = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_BASE64)
+
+function Assert-AuthenticodeSignature([string]$Path) {
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($signature.Status -ne 'Valid') {
+        throw "Expected a valid Authenticode signature on $Path; status=$($signature.Status) $($signature.StatusMessage)"
+    }
+    Write-Host ("Authenticode valid: {0} ({1})" -f (Split-Path -Leaf $Path), $signature.SignerCertificate.Subject)
+}
+
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
     $found = if (Test-Path -LiteralPath $bundle) {
         (Get-ChildItem -LiteralPath $bundle | ForEach-Object { $_.Name }) -join ', '
@@ -45,6 +55,7 @@ function Stop-OurService {
 $log = Join-Path $env:TEMP 'bymevpn-setup.log'
 if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log -Force }
 $installerSize = (Get-Item -LiteralPath $installer).Length
+if ($signatureRequired) { Assert-AuthenticodeSignature $installer }
 Write-Host "Installer: $installer ($installerSize bytes); installing into $installRoot"
 
 try {
@@ -60,6 +71,10 @@ try {
     if (-not (Test-Path -LiteralPath $app -PathType Leaf)) { throw 'The installer did not write ByMeVPN.exe.' }
     $service = Join-Path $installRoot 'service/ByMeVPNService.exe'
     if (-not (Test-Path -LiteralPath $service -PathType Leaf)) { throw 'The installer did not write the service.' }
+    if ($signatureRequired) {
+        Assert-AuthenticodeSignature $app
+        Assert-AuthenticodeSignature $service
+    }
     $uninstaller = Join-Path $installRoot 'Uninstall.exe'
     if (-not (Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw 'The installer did not create its uninstaller.' }
     if (Test-Path -LiteralPath (Join-Path $installRoot '.setup-staging')) {

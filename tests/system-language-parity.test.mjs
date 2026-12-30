@@ -8,7 +8,7 @@ const js = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
 const localization = readFileSync(new URL('../ui/core/localization.mjs', import.meta.url), 'utf8');
 const runtimeJs = loadAppVmSource();
 const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
-const rust = readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8');
+const rust = readFileSync(new URL('../src-tauri/src/settings.rs', import.meta.url), 'utf8');
 
 function localeHarness(language) {
   const document = {

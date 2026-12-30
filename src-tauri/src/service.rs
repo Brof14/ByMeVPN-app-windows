@@ -3345,8 +3345,15 @@ mod tests {
             "https://payments.yookassa.ru/checkout/test"
         ));
         assert!(!payment_url_is_allowed("http://yookassa.ru/checkout"));
-            StatusCode::TOO_MANY_REQUESTS
-        ));
+    }
+
+    #[test]
+    fn refresh_only_invalidates_session_for_rejected_credentials() {
+        assert!(refresh_status_invalidates_session(StatusCode::UNAUTHORIZED));
+        // A temporary 403 must not sign the user out.
+        assert!(!refresh_status_invalidates_session(StatusCode::FORBIDDEN));
+        assert!(!refresh_status_invalidates_session(StatusCode::INTERNAL_SERVER_ERROR));
+        assert!(!refresh_status_invalidates_session(StatusCode::TOO_MANY_REQUESTS));
         assert!(!refresh_status_invalidates_session(StatusCode::BAD_REQUEST));
     }
 }

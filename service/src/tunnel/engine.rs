@@ -734,12 +734,7 @@ impl Tunnel {
                     "Не удалось определить сервер для аварийной защиты.",
                 )
             })?;
-            if was_enabled
-                && requested
-                && blocking
-                && switch.state == "active"
-                && filters.verified
-            {
+            if was_enabled && requested && blocking && switch.state == "active" && filters.verified {
                 return Ok(self.report());
             }
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));
@@ -773,7 +768,10 @@ impl Tunnel {
     /// A different endpoint cannot replace the one used by a live tunnel:
     /// changing an active WFP allowlist behind the running Xray process could
     /// strand its remote connection.
-    pub fn set_endpoint(&self, endpoint: crate::protocol::Endpoint) -> Result<TunnelReport, Failure> {
+    pub fn set_endpoint(
+        &self,
+        endpoint: crate::protocol::Endpoint,
+    ) -> Result<TunnelReport, Failure> {
         let _guard = self
             .op
             .lock()

@@ -1,6 +1,6 @@
 # Upgrade smoke test on the disposable Windows runner:
-# install the previously published release, then apply the newly built
-# installer over it exactly as the in-app updater does (`--silent --update`),
+# install the previously published release, then invoke the installer's real
+# update hand-off (`--silent --update <handoff-request.json>`),
 # and verify the installed payload really changed before removing everything.
 #
 # Baseline version comes from BYMEVPN_BASELINE_VERSION when explicitly set;
@@ -160,13 +160,36 @@ try {
     $before = Get-ExecutableDescription (Get-InstalledExecutable $installRoot)
     Write-Host "installed before: version='$($before.product_version)' size=$($before.size) sha256=$($before.sha256)"
 
-    Write-Stage "Applying the new $newVersion installer over it"
-    # The same silent mode the in-app updater uses: no window, no questions.
-    $upgrade = Start-Process -FilePath $newInstaller[0].FullName `
-        -ArgumentList @("--silent", "--dir", $installRoot, "--no-launch") -Wait -PassThru
-    if ($upgrade.ExitCode -ne 0) {
-        throw "Update install failed with exit code $($upgrade.ExitCode)."
+    Write-Stage "Applying the new $newVersion installer through the updater hand-off"
+    # The app normally creates this request after downloading and verifying the
+    # published installer, then starts this helper with --silent --update.
+    # parent_pid=0 is deliberate in CI: there is no running desktop process to
+    # wait for, but the helper still uses the exact run_update/install path.
+    $updateDirectory = Join-Path $work "update-state"
+    New-Item -ItemType Directory -Path $updateDirectory -Force | Out-Null
+    $requestPath = Join-Path $updateDirectory "handoff-request.json"
+    $request = [ordered]@{
+        version = $newVersion
+        correlation = [guid]::NewGuid().ToString("N")
+        update_dir = $updateDirectory
+        install_dir = $installRoot
+        parent_pid = 0
     }
+    [System.IO.File]::WriteAllText(
+        $requestPath,
+        ($request | ConvertTo-Json -Depth 4),
+        [System.Text.UTF8Encoding]::new($false)
+    )
+    $quotedRequest = '"' + $requestPath + '"'
+    $upgrade = Start-Process -FilePath $newInstaller[0].FullName `
+        -ArgumentList @("--silent", "--update", $quotedRequest) -Wait -PassThru
+    if ($upgrade.ExitCode -ne 0) {
+        throw "Update hand-off failed with exit code $($upgrade.ExitCode)."
+    }
+    # The update helper launches the new app after installation. Stop it before
+    # comparing the installed files and before the uninstall cleanup below.
+    & taskkill /F /IM ByMeVPN.exe /T 2>$null | Out-Null
+    Start-Sleep -Milliseconds 500
     $after = Get-ExecutableDescription (Get-InstalledExecutable $installRoot)
     Write-Host "installed after:  version='$($after.product_version)' size=$($after.size) sha256=$($after.sha256)"
 

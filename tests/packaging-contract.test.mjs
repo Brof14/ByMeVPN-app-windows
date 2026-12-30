@@ -100,3 +100,14 @@ test('main-branch preview signs the payload installer before checksum packaging 
   assert.match(ci, /hasCertificate -ne \$hasPassword/);
   assert.match(signer, /src-tauri\/target\/release\/bundle\/setup/);
 });
+
+test('upgrade smoke uses the same --update handoff as the in-app updater', () => {
+  const script = read('scripts/update-upgrade-smoke.ps1');
+  const setup = read('setup/src/main.rs');
+  assert.match(script, /handoff-request\.json/);
+  assert.match(script, /parent_pid = 0/);
+  assert.match(script, /--update/);
+  assert.match(script, /payload_replaced/);
+  assert.match(setup, /"--update"[\s\S]{0,240}options\.update/);
+  assert.doesNotMatch(script, /ArgumentList @\("--silent", "--dir", \$installRoot/);
+});

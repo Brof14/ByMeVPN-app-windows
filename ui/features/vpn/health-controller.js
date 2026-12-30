@@ -30,8 +30,8 @@
           state.vpnPhase = 'connected';
           state.connectedSeconds = status.connected_seconds || 0;
           state.metrics = status;
-          startLiveTimer();
-          startStatusPolling();
+          if (!state.timerInterval) startLiveTimer();
+          if (!state.pollInterval) startStatusPolling();
         } else {
           // A single "not connected" report can be the service repairing
           // routes. Require two consecutive misses before declaring a drop.
@@ -123,7 +123,7 @@
               if (state.vpnConnected) {
                 state.vpnPhase = 'connected';
                 state.connectionError = null;
-                startLiveTimer();
+                if (!state.timerInterval) startLiveTimer();
                 updateVpnUi();
               } else if (wasConnected) {
                 updateVpnUi();
@@ -175,8 +175,14 @@
           state.timerInterval = null;
         }
       } else {
-        if (state.vpnConnected && !state.pollInterval) startStatusPolling();
-        if (state.vpnConnected && !state.timerInterval) startLiveTimer();
+        if (state.vpnConnected) {
+          if (!state.pollInterval) startStatusPolling();
+          if (!state.timerInterval) startLiveTimer();
+          // The local timer is paused while the window is hidden. Refresh the
+          // authoritative service uptime instead of trying to count hidden
+          // seconds with a JavaScript interval.
+          void checkVpnStatus();
+        }
         if (state.user) void refreshAccountSnapshot();
       }
     });

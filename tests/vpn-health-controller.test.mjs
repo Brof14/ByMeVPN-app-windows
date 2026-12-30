@@ -99,6 +99,35 @@ test('visibility lifecycle pauses polling/timer and restores both for a live ses
   assert.equal(h.effects.accountRefresh, 1);
 });
 
+test('connected status polling does not recreate the one-second timer', async () => {
+  const h = createHarness({ connected: true, replies: [{ connected: true, verified: true, connected_seconds: 31 }] });
+  h.controller.startLiveTimer();
+  const timer = h.state.timerInterval;
+  h.controller.startStatusPolling();
+  const poll = h.state.pollInterval;
+  await poll.callback();
+  assert.equal(h.state.timerInterval, timer);
+  assert.equal(h.state.connectedSeconds, 31);
+  assert.equal(h.intervals.filter(item => item.delay === 1000).length, 1);
+});
+
+test('returning from a hidden window refreshes authoritative connection uptime', async () => {
+  const h = createHarness({ connected: true, hidden: true, replies: [{ connected: true, verified: true, connected_seconds: 987 }] });
+  h.state.pollInterval = { id: 90 };
+  h.state.timerInterval = { id: 91 };
+  h.listeners.visibilitychange();
+  assert.equal(h.state.pollInterval, null);
+  assert.equal(h.state.timerInterval, null);
+
+  h.document.hidden = false;
+  h.listeners.visibilitychange();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(h.state.pollInterval.delay, 5000);
+  assert.equal(h.state.timerInterval.delay, 1000);
+  assert.equal(h.state.connectedSeconds, 987);
+});
+
 test('the live timer advances elapsed seconds and formats stable hh:mm:ss text', () => {
   const h = createHarness({ connected: true });
   h.controller.startLiveTimer();

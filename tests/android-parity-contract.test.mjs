@@ -6,7 +6,7 @@ const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8'
 
 test('auto-reconnect controller loads before the app module', () => {
   const html = read('ui/index.html');
-  const reconnect = html.indexOf('<script src="./features/auto-reconnect.js"></script>');
+  const reconnect = html.indexOf('<script src="./features/vpn/auto-reconnect.js"></script>');
   const app = html.indexOf('<script type="module" src="./app.js"></script>');
   assert.ok(reconnect >= 0, 'auto-reconnect controller is included');
   assert.ok(app >= 0, 'app module is included');
@@ -14,7 +14,7 @@ test('auto-reconnect controller loads before the app module', () => {
 });
 
 test('Windows theme uses the current Android palette tokens', () => {
-  const css = read('ui/styles.css');
+  const css = read('ui/styles/tokens.css');
   for (const token of [
     '--bg-deep: #0A0F16',
     '--bg-surface: #121C26',

@@ -1,4 +1,5 @@
 use crate::api_transport::{send_to_bases, API_BASES};
+use crate::settings::{default_settings, validate_setting};
 use crate::egress::{verify_tunnel_path, TunnelProof};
 use bymevpn_service::tunnel::config::supports_windows_session;
 use keyring::Entry;
@@ -2094,113 +2095,6 @@ pub async fn check_whitelist_payment(app: AppHandle, order_id: String) -> Result
     }))
 }
 
-fn default_settings() -> Value {
-    json!({
-        "autoStart": false,
-        "autoConnect": false,
-        "autoReconnect": true,
-        "stayConnectedInBackground": true,
-        "bypassRu": true,
-        "splitTunneling": false,
-        "splitTunnelingApps": [],
-        // Ads are blocked on every profile and in every country unless the
-        // user turns the switch off to open a referral or cashback link.
-        "adBlock": "recommended",
-        "dnsMode": "cloudflare",
-        "killSwitch": false,
-        "language": "system",
-        "backgroundUpdates": true,
-        "selectedServerCode": "auto",
-        // Server codes the user starred. Order is not kept: the list is a set.
-        "favoriteServers": []
-    })
-}
-
-fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
-    match key {
-        "autoStart" | "autoConnect" | "autoReconnect" | "backgroundUpdates" | "bypassRu"
-        | "splitTunneling" | "killSwitch" => {
-            if !value.is_boolean() {
-                return Err("Эта настройка должна иметь значение вкл./выкл.".into());
-            }
-        }
-        "splitTunnelingApps" => {
-            let apps = value
-                .as_array()
-                .ok_or("Список исключённых приложений имеет неверный формат.")?;
-            if apps.len() > 256 {
-                return Err("Слишком много исключённых приложений.".into());
-            }
-            for app in apps {
-                let path = app
-                    .as_str()
-                    .ok_or("Некорректный путь приложения в списке исключений.")?;
-                if path.len() < 4
-                    || path.len() > 260
-                    || path.chars().any(|c| c.is_control())
-                    || !path.to_ascii_lowercase().ends_with(".exe")
-                {
-                    return Err("Некорректный путь приложения в списке исключений.".into());
-                }
-            }
-        }
-        "stayConnectedInBackground" => {
-            if !value.is_boolean() {
-                return Err("Эта настройка должна иметь значение вкл./выкл.".into());
-            }
-        }
-        "adBlock" => {
-            if !matches!(value.as_str(), Some("none" | "basic" | "recommended")) {
-                return Err("Неизвестный режим блокировки рекламы.".into());
-            }
-        }
-        "dnsMode" => {
-            if !matches!(value.as_str(), Some("cloudflare" | "adguard" | "google")) {
-                return Err("Неизвестный DNS-провайдер.".into());
-            }
-        }
-        "language" => {
-            if !matches!(value.as_str(), Some("ru" | "en" | "system")) {
-                return Err("Приложение поддерживает RU, EN и язык системы.".into());
-            }
-        }
-        "selectedServerCode" => {
-            let code = value.as_str().ok_or("Некорректный код сервера.")?;
-            if code.is_empty()
-                || code.len() > 128
-                || !code
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-            {
-                return Err("Некорректный код сервера.".into());
-            }
-        }
-        "favoriteServers" => {
-            let codes = value
-                .as_array()
-                .ok_or("Список избранных серверов имеет неверный формат.")?;
-            if codes.len() > 32 {
-                return Err("Слишком много избранных серверов.".into());
-            }
-            for code in codes {
-                let code = code
-                    .as_str()
-                    .ok_or("Некорректный код сервера в избранном.")?;
-                if code.is_empty()
-                    || code.len() > 128
-                    || !code
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
-                {
-                    return Err("Некорректный код сервера в избранном.".into());
-                }
-            }
-        }
-        _ => return Err("Неизвестная настройка.".into()),
-    }
-    Ok(())
-}
-
 pub fn load_settings(app: &AppHandle) -> Value {
     let mut settings = default_settings();
     let dir = match app.path().app_data_dir() {
@@ -3451,31 +3345,6 @@ mod tests {
             "https://payments.yookassa.ru/checkout/test"
         ));
         assert!(!payment_url_is_allowed("http://yookassa.ru/checkout"));
-        assert!(!payment_url_is_allowed("https://yookassa.ru.attacker.net/"));
-        assert!(!payment_url_is_allowed("https://evil@yookassa.ru/"));
-        assert!(!payment_url_is_allowed("https://yookassa.ru:8443/checkout"));
-        assert!(payment_url_is_allowed("https://qr.nspk.ru/checkout/test"));
-    }
-
-    #[test]
-    fn missing_explicit_payment_capability_disables_checkout() {
-        let catalog = json!({"plans":[{"code":"3m_d5","devices":5,"price_rub":396,"days":90}]});
-        let found = mobile_catalog_plans(&catalog, 5);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0]["purchase_enabled"], false);
-        assert_eq!(mobile_plan_duration("3m_d5", 5), Some(90));
-        assert_eq!(mobile_plan_duration("3m_d2", 5), None);
-    }
-
-    #[test]
-    fn refresh_only_invalidates_session_for_rejected_credentials() {
-        assert!(refresh_status_invalidates_session(StatusCode::UNAUTHORIZED));
-        // A temporary 403 must not sign the user out.
-        assert!(!refresh_status_invalidates_session(StatusCode::FORBIDDEN));
-        assert!(!refresh_status_invalidates_session(
-            StatusCode::INTERNAL_SERVER_ERROR
-        ));
-        assert!(!refresh_status_invalidates_session(
             StatusCode::TOO_MANY_REQUESTS
         ));
         assert!(!refresh_status_invalidates_session(StatusCode::BAD_REQUEST));

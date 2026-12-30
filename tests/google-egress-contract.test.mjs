@@ -46,7 +46,7 @@ test('VPN UI only claims protection when native egress verification passed', () 
   assert.match(rust, /pub verified: bool/);
   assert.match(ui, /state\.vpnVerified = metrics\?\.verified === true/);
   assert.match(health, /state\.vpnVerified = status\.verified === true/);
-  assert.match(ui, /status\?\.connected === true && status\?\.verified === true/);
+  assert.match(health, /status\?\.connected === true && status\?\.verified === true/);
   assert.match(ui, /uiText\('VPN подключён', 'VPN connected'\)/);
   // Клиент никогда не видит внутренних проверок: заголовок и галочка просто
   // называют состояние подключения. Единственное исключение — туннель, через

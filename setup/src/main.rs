@@ -267,8 +267,8 @@ fn run_silent(options: &Options) -> i32 {
 }
 
 fn run_uninstall(options: &Options) -> i32 {
-    // The installed uninstaller knows its folder; a bare copy of the installer
-    // falls back to --dir and then to the default location.
+    // The installed standalone uninstaller knows its own folder.
+    // Explicit --dir remains available to maintenance tools.
     let directory = options
         .directory
         .clone()
@@ -351,8 +351,8 @@ fn run_work(app: AppHandle, options: Options, mode: Mode) {
     let mut report = |stage: install::Stage, text: String, percent: u8| {
         reporter.emit(stage, text, percent);
     };
-    // The uninstaller is this executable without its payload, so removal must
-    // never need one: it only deletes what an earlier install wrote.
+    // The standalone uninstaller is a separate signed payload file.
+    // Uninstall mode never parses the installer's footer or embedded archive.
     let outcome = match mode {
         Mode::Uninstall => install::uninstall(&directory, &mut report),
         Mode::Install => match payload::read_own() {

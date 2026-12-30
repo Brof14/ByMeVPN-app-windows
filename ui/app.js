@@ -2801,8 +2801,8 @@ async function cancelVpnConnect() {
   await invoke('vpn_cancel_connect').catch(() => {});
 }
 
-// VPN starts and stops only from a user action. A failed attempt is shown as
-// an error; it is never retried in the background.
+// Manual connection actions remain user-driven. A confirmed tunnel drop may
+// start the opt-in auto-reconnect policy; retry attempts stay silent.
 async function toggleVpn(allowServerSwitch = false, options = {}) {
   if (options.autoReconnect !== true) autoReconnectController.cancel();
   if (state.connectionBusy) {

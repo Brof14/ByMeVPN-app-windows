@@ -1,11 +1,9 @@
-//! Integrity checks for every binary the service is willing to execute.
+//! Integrity checks for executables and routing databases used by the service.
 //!
-//! Two properties matter and both are checked here, never in the client:
-//!
-//! * the VPN core and the TUN library are the pinned official builds;
-//! * the desktop client that may talk to the service is the exact image the
-//!   installer recorded, so an unprivileged process cannot replace
-//!   `ByMeVPN.exe` and inherit the service's privileges.
+//! The service verifies the pinned Xray and Wintun binaries, the installed
+//! desktop image recorded by the installer, and the separately pinned GeoIP
+//! and GeoSite databases. These checks happen in the privileged process, not
+//! in the UI, and never trust a caller-supplied path.
 //!
 //! Nothing in this module launches a process or trusts a caller-supplied path.
 
@@ -46,13 +44,11 @@ pub fn hash_file(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-/// True when both engine binaries exist with their pinned hashes and the
-/// routing databases the core needs are present beside them.
+/// Verifies the pinned engine binaries and the independently pinned routing
+/// databases the core needs beside them.
 ///
-/// The databases are not hash-pinned, but they are not optional either: the
-/// generated configuration names `geoip:*` and `geosite:*`, so a directory
-/// without them makes the core refuse to load any configuration at all. That
-/// used to surface as "this server does not fit" for every server.
+/// The generated configuration names `geoip:*` and `geosite:*`, so missing,
+/// truncated or modified databases block startup before Xray is launched.
 pub fn verify_engine_dir(directory: &Path) -> Result<(), String> {
     verify_pinned(&directory.join(XRAY_FILE), XRAY_SHA256)?;
     verify_pinned(&directory.join(WINTUN_FILE), WINTUN_SHA256)?;

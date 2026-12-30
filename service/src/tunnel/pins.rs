@@ -1,8 +1,9 @@
-//! SHA-256 pins for the VPN engine binaries.
+//! SHA-256 pins for VPN engine binaries and routing databases.
 //!
-//! This is the only place the expected hashes are written down. The desktop
-//! crate's `build.rs` reads the value from this file, so a build cannot ship a
-//! client that trusts an engine the service would refuse.
+//! Expected hashes and the GeoIP/GeoSite data release are recorded here. The
+//! desktop crate's `build.rs` reads the binary pins so a build cannot ship a
+//! client that trusts an engine the service would refuse. Routing-data pins
+//! are also read by the runtime setup script and verified again by the service.
 //!
 //! `xray.exe` is the official Xray 26.10.31 Windows executable; `wintun.dll`
 //! is the official Wintun release that ships with it. Both are downloaded by

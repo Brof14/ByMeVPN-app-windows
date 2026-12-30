@@ -213,6 +213,29 @@ jobs:
       - name: Build the ByMeVPN installer with its payload
         shell: pwsh
         run: ./scripts/build-setup.ps1
+      # Main-branch preview releases are signed only when a complete, publicly
+      # trusted certificate pair is configured. PR builds never receive secrets.
+      - name: Check Authenticode signing configuration
+        id: signing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $hasCertificate = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_BASE64)
+          $hasPassword = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)
+          if ($hasCertificate -ne $hasPassword) {
+              throw "Authenticode signing is partially configured. Both certificate and password secrets are required."
+          }
+          "enabled=$($hasCertificate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Sign GUI, service and installer
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: ./scripts/sign-binaries.ps1
       - name: Install, verify runtime hashes, service, record and uninstall
         shell: pwsh
         run: ./scripts/smoke-setup.ps1

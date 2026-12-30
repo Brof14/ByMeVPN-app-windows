@@ -24,7 +24,7 @@
 - Backend Rust unit tests: verified by CI.
 - Installer build and install/uninstall smoke test: pending the current package job.
 - Real Windows 10/11 network acceptance: not completed.
-- Publicly trusted Authenticode signing: not configured.
+- Stable release approval: not granted.
 - Stable release approval: not granted.
 
 ## Required before stable release

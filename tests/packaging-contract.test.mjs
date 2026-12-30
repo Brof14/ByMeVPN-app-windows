@@ -87,3 +87,16 @@ test('packaging refuses to delete or overwrite a non-empty destination', () => {
   assert.match(script, /Refusing to overwrite non-empty output directory/);
   assert.doesNotMatch(script, /Remove-Item\s+\$dist\s+-Recurse/);
 });
+
+test('main-branch preview signs the payload installer before checksum packaging when configured', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const signer = read('scripts/sign-binaries.ps1');
+  const check = ci.indexOf('name: Check Authenticode signing configuration');
+  const sign = ci.indexOf('name: Sign GUI, service and installer');
+  const packageStep = ci.indexOf('name: Package the installer and checksum only');
+  assert.ok(check >= 0 && sign > check && packageStep > sign);
+  assert.match(ci, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(ci, /steps\.signing\.outputs\.enabled == 'true'/);
+  assert.match(ci, /hasCertificate -ne \$hasPassword/);
+  assert.match(signer, /src-tauri\/target\/release\/bundle\/setup/);
+});

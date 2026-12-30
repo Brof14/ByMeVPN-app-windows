@@ -85,8 +85,8 @@ test('disconnected Kill Switch preference persists without requiring a live serv
   assert.equal(h.calls.some(call => call.command === 'kill_switch_set'), false);
   assert.equal(h.calls.some(call => call.command === 'save_setting' && call.args.value === true), true);
   assert.equal(h.input.checked, true);
-  assert.match(h.label.textContent, /недоступна/);
-  assert.equal(h.input.disabled, true);
+  assert.match(h.label.textContent, /включится при следующем подключении/);
+  assert.equal(h.input.disabled, false);
 });
 
 test('enabling while connected changes WFP before persisting the preference', async () => {

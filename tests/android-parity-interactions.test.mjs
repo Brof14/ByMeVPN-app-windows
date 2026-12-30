@@ -190,10 +190,8 @@ test('a confirmed drop starts bounded automatic recovery and retains the selecte
   assert.equal(retryTimers[0].delay, 1500);
   assert.match(app.eval('state.connectionError'), /прервано|interrupted|lost/i);
   assert.equal(app.eval('state.recoverySkippedServer'), undefined);
-  // Аварийная защита может честно сообщать «Восстанавливаем защиту…»: это
-  // состояние ядра, а не выдуманное состояние VPN. Запрет касается только
-  // ложного восстановления соединения.
-  assert.doesNotMatch(source, /Восстанавливаем (соединение|подключение|VPN)/);
+  assert.match(source, /Восстанавливаем соединение…/);
+  assert.match(source, /connectionError\.classList\.toggle\('reconnecting', reconnecting\)/);
 });
 
 test('manual server selection cancels a pending automatic reconnect', async () => {

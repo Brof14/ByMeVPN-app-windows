@@ -11,6 +11,7 @@ const cargo = read('src-tauri/Cargo.toml');
 const ci = read('.github/workflows/ci.yml');
 const transport = read('src-tauri/src/api_transport.rs');
 const frontend = read('ui/app.js');
+const latencyPresentation = read('ui/features/servers/latency-presentation.js');
 
 test('the VPN core is owned by a kill-on-close Job Object in the service', () => {
   assert.match(job, /JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE/);
@@ -143,7 +144,7 @@ test('catalogue latency is painted from the catalogue response itself', () => {
   // JSON and renders synchronously.
   assert.doesNotMatch(frontend, /setupServerLatencyListener/);
   assert.doesNotMatch(frontend, /server-latency-update/);
-  assert.match(frontend, /const rtt = Number\(server\?\.rtt_ms\) \|\| 0;/);
+  assert.match(latencyPresentation, /const rtt = Number\(server\?\.rtt_ms\) \|\| 0;/);
   assert.match(frontend, /serverLatencyPresentation/);
 });
 

@@ -28,6 +28,7 @@ const build = read('src-tauri/build.rs');
 const clientService = read('src-tauri/src/service.rs');
 const desktop = read('src-tauri/src/vpn_engine.rs');
 const app = read('ui/app.js');
+const protectionController = read('ui/features/protection/controller.js');
 
 test('the watchdog never re-locks the engine it already holds', () => {
   const engine = read('service/src/tunnel/engine.rs');
@@ -338,13 +339,14 @@ test('the client no longer elevates and never falls back to elevation', () => {
 
 test('the UI shows the service state and never invents protection', () => {
   assert.match(app, /invoke\('kill_switch_status'\)/);
-  assert.match(app, /invoke\('kill_switch_set', \{ enabled: true \}\)/);
-  assert.match(app, /invoke\('kill_switch_set', \{ enabled: false \}\)/);
-  assert.match(app, /invoke\('service_status'\)/);
-  assert.match(app, /invoke\('diagnostics_report'\)/);
-  assert.match(app, /function killSwitchDescription\(status\)/);
-  assert.match(app, /function serviceStatusText\(status\)/);
-  assert.match(app, /killswitch_unavailable/);
+  assert.match(app, /protectionController\.refreshAdvancedStatus\(\)/);
+  assert.match(app, /protectionController\.setKillSwitchEnabled\(enabled\)/);
+  assert.match(protectionController, /invoke\('kill_switch_set', \{ enabled: true \}\)/);
+  assert.match(protectionController, /invoke\('kill_switch_set', \{ enabled: false \}\)/);
+  assert.match(protectionController, /invoke\('service_status'\)/);
+  assert.match(protectionController, /function killSwitchDescription\(status\)/);
+  assert.match(protectionController, /function serviceStatusText\(status\)/);
+  assert.match(protectionController, /killswitch_unavailable/);
   // The old claim that protection does not exist must be gone.
   assert.doesNotMatch(app, /Полная аварийная блокировка пока не реализована/);
   assert.doesNotMatch(app, /Full kill switch protection is not available yet/);

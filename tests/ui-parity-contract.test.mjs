@@ -7,6 +7,7 @@ import { createContext, runInContext } from 'node:vm';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const js = read('ui/app.js');
 const i18n = read('ui/core/i18n.js');
+const accessPresentation = read('ui/features/access/presentation.js');
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const tokens = read('ui/styles/tokens.css');
@@ -29,7 +30,7 @@ test('unknown or unavailable entitlement never renders active VPN controls', () 
   assert.match(js, /const hasPlan = sub && \['active', 'trial', 'grace'\]\.includes\(sub\.status\)/);
   assert.match(js, /else if \(showNoPlan\) \{/);
   assert.match(js, /noPlanBox\?\.classList\.remove\('hidden'\)/);
-  assert.match(js, /Retry to refresh your account details/);
+  assert.match(accessPresentation, /Retry to refresh your account details/);
   assert.match(js, /ring\?\.setAttribute\('aria-disabled', String\(accessUnknown && !isConn\)\)/);
   // A connect attempt must stay pressable so the user can cancel it.
   assert.match(js, /ring\.disabled = \(state\.connectionBusy && !cancelable\) \|\| \(accessUnknown && !isConn\)/);

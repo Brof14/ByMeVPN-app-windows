@@ -6,11 +6,27 @@ Windows uses Tauri 2, Rust, WebView2 and a separate LocalSystem service. Android
 
 ```text
 WebView (ui/)
-  ├─ core/state.js          shared frontend state
-  ├─ core/i18n.js           RU / EN product copy
-  ├─ core/bridge.js         one Tauri invoke boundary
-  ├─ features/vpn/          reconnect policy
-  └─ app.js                 screen orchestration and feature handlers
+  ├─ core/
+  │    state.js             shared frontend state
+  │    i18n.js              RU / EN product copy
+  │    bridge.js            one Tauri invoke boundary
+  ├─ features/
+  │  ├─ account/
+  │  │    snapshot-controller.js  coalesced account/device refreshes
+  │  ├─ protection/
+  │  │    controller.js           Kill Switch preference and live WFP state
+  │  ├─ settings/
+  │  │    controller.js           validated preference persistence
+  │  ├─ servers/
+  │  │    latency-presentation.js server latency states
+  │  ├─ access/
+  │  │    presentation.js         subscription/trial presentation
+  │  ├─ vpn/
+  │  │    auto-reconnect.js        cancellable bounded-backoff recovery
+  │  │    health-controller.js     lifecycle, hidden-window recovery
+  │  └─ winter/
+  │       winter.js                isolated seasonal layer
+  └─ app.js                 screen orchestration and remaining handlers
         │ typed Tauri commands
         ▼
 ByMeVPN.exe (standard user, asInvoker)
@@ -38,13 +54,17 @@ The WebView never receives a generic elevation primitive. The service accepts a 
 
 ## Frontend loading order
 
-The actual WebView loads the shared core before the application entrypoint:
+The actual WebView and the Node test harness load the same ordered classic-script modules:
 
 1. `ui/core/state.js` — `window.ByMeVPNState`.
 2. `ui/core/i18n.js` — `window.ByMeVPNI18N`.
 3. `ui/core/bridge.js` — `window.ByMeVPNInvoke`; refuses to simulate VPN/auth when Tauri is unavailable.
-4. `ui/features/vpn/auto-reconnect.js` — cancellable bounded-backoff controller.
-5. `ui/app.js` — screen orchestration and user actions.
+4. `ui/features/servers/latency-presentation.js` and `features/access/presentation.js` — pure product presentation.
+5. `ui/features/protection/controller.js` and `features/settings/controller.js` — settings and Kill Switch boundaries.
+6. `ui/features/account/snapshot-controller.js` — coalesced account refresh with session/device-generation guards.
+7. `ui/features/vpn/health-controller.js` and `features/vpn/auto-reconnect.js` — foreground/background health and bounded recovery.
+8. `ui/features/winter/winter.js` — isolated seasonal behavior.
+9. `ui/app.js` — screen orchestration and remaining user actions.
 
 `ui/styles/tokens.css` holds Android V2 design tokens. `styles.css`, `mobile-parity.css` and `desktop-layout.css` consume them. Seasonal decoration remains a separate layer and must not become a dependency of core layout or connection state.
 

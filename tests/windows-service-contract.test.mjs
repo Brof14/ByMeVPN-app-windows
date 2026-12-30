@@ -99,6 +99,13 @@ test('the kill switch is armed before traffic and released after cleanup', () =>
   assert.ok(cleanupIndex > 0 && disarmIndex > cleanupIndex, 'disarm must come after cleanup');
 });
 
+test('every restart cleanup is checked before a new Xray core is launched', () => {
+  const restart = engine.split('fn restart(')[1].split('/// Stops everything for a service shutdown.')[0];
+  assert.match(restart, /let cleanup = netcheck::cleanup_adapter\(\);[\s\S]*?cleanup_failure\(&cleanup, gone\)[\s\S]*?return;/);
+  assert.match(restart, /if let Err\(problem\) = self\.launch\(&prepared\)[\s\S]*?let cleanup = netcheck::cleanup_adapter\(\);[\s\S]*?cleanup_failure\(&cleanup, gone\)/);
+  assert.doesNotMatch(restart, /let _ = netcheck::cleanup_adapter\(\)/);
+});
+
 test('route or DNS restoration failure keeps Kill Switch armed until cleanup succeeds', () => {
   const netcheck = read('service/src/tunnel/netcheck.rs');
   const engine = read('service/src/tunnel/engine.rs');

@@ -535,13 +535,19 @@ impl Tunnel {
         if spec.kill_switch {
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));
             if let Err(error) = self.protector.arm() {
-                self.reset_after_failure();
-                let problem = Problem::with_message(Code::KillSwitchFailed, error);
+                let cleanup = netcheck::cleanup_adapter();
+                let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+                let cleanup_problem = cleanup_failure(&cleanup, gone);
+                self.reset_after_failure(cleanup_problem.is_none());
+                let problem = cleanup_problem
+                    .unwrap_or_else(|| Problem::with_message(Code::KillSwitchFailed, error));
                 self.update(|report| {
                     report.phase = Phase::Failed;
-                    report.detail = Phase::Failed.detail().to_string();
+                    report.detail = problem.message.clone();
                     report.last_error = Some(problem.message.clone());
                     report.problem = Some(problem.clone());
+                    report.kill_switch = report.kill_switch
+                        || self.protector.switch_status().requested;
                 });
                 return Err(problem);
             }
@@ -1013,7 +1019,19 @@ impl Tunnel {
             ),
         );
         self.release_core();
-        let _ = netcheck::cleanup_adapter();
+        let cleanup = netcheck::cleanup_adapter();
+        let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+        if let Some(problem) = cleanup_failure(&cleanup, gone) {
+            self.update(|report| {
+                report.phase = Phase::Repairing;
+                report.detail = Phase::Repairing.detail().to_string();
+                report.last_error = Some(problem.message.clone());
+                report.problem = Some(problem);
+                report.kill_switch = report.kill_switch
+                    || self.protector.switch_status().requested;
+            });
+            return;
+        }
         if let Err(problem) = self.launch(&prepared) {
             logging::record_code(
                 "engine",
@@ -1023,14 +1041,18 @@ impl Tunnel {
                 problem.detail.as_deref().unwrap_or(""),
             );
             self.release_core();
-            let _ = netcheck::cleanup_adapter();
-            // Stay in the repair phase: the next watchdog tick tries again.
-            // The tunnel is never declared dead while the user has it on.
+            let cleanup = netcheck::cleanup_adapter();
+            let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+            let visible_problem = cleanup_failure(&cleanup, gone).unwrap_or(problem);
+            // Stay in the repair phase: the next watchdog tick retries both
+            // network restoration and core launch. Never release WFP here.
             self.update(|report| {
                 report.phase = Phase::Repairing;
                 report.detail = Phase::Repairing.detail().to_string();
-                report.last_error = Some(problem.message.clone());
-                report.problem = Some(problem);
+                report.last_error = Some(visible_problem.message.clone());
+                report.problem = Some(visible_problem);
+                report.kill_switch = report.kill_switch
+                    || self.protector.switch_status().requested;
             });
             return;
         }

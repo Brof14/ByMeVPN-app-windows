@@ -3,19 +3,7 @@
  * Product behavior and visual baseline: ByMeVPN Android V2
  */
 
-// Safe Tauri IPC Bridge
-const invoke = async (cmd, args = {}) => {
-  const invoker =
-    window.__TAURI__?.core?.invoke ||
-    window.__TAURI__?.invoke ||
-    window.__TAURI_INTERNALS__?.invoke;
-  if (invoker) {
-    return await invoker(cmd, args);
-  }
-  // Production must never silently simulate auth, settings or VPN connection.
-  // The dedicated qa-preview/ build has its own fixtures and does not ship.
-  throw new Error('Приложение ByMeVPN должно быть открыто через Windows-клиент.');
-};
+const invoke = window.ByMeVPNInvoke;
 
 // State Store
 const state = window.ByMeVPNState;

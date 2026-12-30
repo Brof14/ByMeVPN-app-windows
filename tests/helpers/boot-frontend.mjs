@@ -11,5 +11,6 @@ const readUiFile = path => readFileSync(new URL(path, uiRoot), 'utf8');
 export function bootFrontend(context, runInContext) {
   runInContext(readUiFile('core/state.js'), context);
   runInContext(readUiFile('core/i18n.js'), context);
+  runInContext(readUiFile('core/bridge.js'), context);
   runInContext(readUiFile('app.js'), context);
 }

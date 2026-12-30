@@ -44,8 +44,11 @@ function harness(getPlans = async () => canonical, overrides = {}) {
 }
 
 test('all external links pass through the validated native Tauri broker', () => {
+  const bridge = readFileSync(new URL('../ui/core/bridge.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /window\.open\s*\(/);
   assert.match(source, /invoke\('open_external_url'/);
+  assert.match(bridge, /window\.__TAURI__\?\.core\?\.invoke/);
+  assert.match(bridge, /Приложение ByMeVPN должно быть открыто через Windows-клиент/);
 });
 
 test('session recovery retries only a transient API outage once', () => {

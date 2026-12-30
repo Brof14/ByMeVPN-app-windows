@@ -1,13 +1,16 @@
 //! The installation files, carried inside the installer executable.
 //!
-//! The build appends one ZIP archive to the end of `ByMeVPN-Setup.exe` and a
-//! fixed footer that points at it. A plain appended archive keeps the "one
-//! file" promise, needs no temporary extraction, and lets the uninstaller be
-//! copied out of the same executable without its payload:
+//! The build appends one ZIP archive and a fixed footer to an unsigned PE
+//! bootstrap image. The final self-extracting installer may then receive an
+//! Authenticode WIN_CERTIFICATE table after the footer:
 //!
 //! ```text
-//! [ PE image ][ ZIP archive ][ footer ]
+//! [ PE image ][ ZIP archive ][ footer ][ alignment ][ Authenticode table ]
 //! ```
+//!
+//! The archive contains separately signed GUI, service and standalone
+//! uninstaller binaries. The uninstaller is never reconstructed by truncating
+//! the outer self-extracting installer.
 //!
 //! The footer carries the length of each part and the SHA-256 of the archive,
 //! so a truncated or altered download is refused before a single file is
@@ -25,7 +28,7 @@ pub const FOOTER_LEN: u64 = 16 + 8 + 8 + 32 + 16;
 
 /// Where the payload is and what it must hash to.
 pub struct Payload {
-    /// Length of the executable itself: the bytes an uninstaller copy needs.
+    /// Length of the unsigned bootstrap PE image at the start of the installer.
     pub image_len: u64,
     /// Length of the appended archive.
     pub len: u64,

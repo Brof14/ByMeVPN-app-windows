@@ -105,8 +105,8 @@ test('the native watchdog signals a hidden window after a disconnected status', 
 });
 
 test('the Windows preference defaults to Android autoReconnect=true', () => {
-  const app = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+  const state = readFileSync(new URL('../ui/core/state.js', import.meta.url), 'utf8');
   const native = readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8');
-  assert.match(app, /autoReconnect: true/);
+  assert.match(state, /autoReconnect: true/);
   assert.match(native, /"autoReconnect": true/);
 });

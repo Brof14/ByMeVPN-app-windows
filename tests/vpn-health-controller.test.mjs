@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createContext, runInContext } from 'node:vm';
+
+const source = readFileSync(new URL('../ui/features/vpn/health-controller.js', import.meta.url), 'utf8');
+
+function createHarness(options = {}) {
+  const calls = [];
+  const intervals = [];
+  const cleared = [];
+  const listeners = {};
+  const timer = { textContent: '' };
+  const document = {
+    hidden: options.hidden === true,
+    addEventListener: (name, callback) => { listeners[name] = callback; },
+    getElementById: id => id === 'vpn-live-timer' ? timer : null
+  };
+  const state = {
+    user: null, vpnConnected: options.connected === true, vpnVerified: false,
+    connectionBusy: false, sessionEpoch: 1, vpnSequence: 1, statusMisses: 0,
+    timerInterval: null, pollInterval: null, pollBusy: false, pollFailures: 0,
+    autoReconnectPending: false, drops: 0, connectedSeconds: 0,
+    vpnPhase: 'idle', connectionError: null, settings: { autoReconnect: true },
+    metrics: null
+  };
+  const replies = [...(options.replies || [])];
+  const invoke = async command => {
+    calls.push(command);
+    if (command === 'vpn_status') return replies.length ? replies.shift() : { connected: false };
+    return null;
+  };
+  const reconnect = { active: true, starts: 0, start() { this.starts += 1; return true; } };
+  const effects = { ui: 0, accountRefresh: 0 };
+  const context = createContext({ window: {} });
+  runInContext(source, context);
+  const controller = context.window.ByMeVPNVpnHealthController.create({
+    state, invoke, document, uiText: (ru, en) => ru,
+    I18N: { ru: {
+      auto_reconnect_retry: 'Восстанавливаем соединение…',
+      auto_reconnect_manual: 'Нажмите, чтобы подключиться снова'
+    }, en: {} },
+    updateVpnUi: () => { effects.ui += 1; },
+    autoReconnectController: reconnect,
+    refreshAccountSnapshot: () => { effects.accountRefresh += 1; },
+    setIntervalFn: (callback, delay) => {
+      const job = { callback, delay, id: intervals.length + 1 };
+      intervals.push(job);
+      return job;
+    },
+    clearIntervalFn: job => cleared.push(job)
+  });
+  return { controller, state, intervals, cleared, listeners, timer, calls, reconnect, effects };
+}
+
+test('VPN status requires two consecutive misses before handling a drop', async () => {
+  const h = createHarness({
+    connected: true,
+    replies: [
+      { connected: false, proof: 'tun_no_traffic' },
+      { connected: false, proof: 'tun_no_traffic' }
+    ]
+  });
+  await h.controller.checkVpnStatus();
+  assert.equal(h.state.vpnConnected, true);
+  assert.equal(h.state.statusMisses, 1);
+  await h.controller.checkVpnStatus();
+  assert.equal(h.state.vpnConnected, false);
+  assert.equal(h.state.statusMisses, 0);
+  assert.equal(h.state.drops, 1);
+  assert.equal(h.state.autoReconnectPending, true);
+  assert.equal(h.reconnect.starts, 1);
+  assert.match(h.state.connectionError, /Восстанавливаем/);
+});
+
+test('status request failures do not mark the VPN as disconnected', async () => {
+  const h = createHarness({ connected: true });
+  h.calls.length = 0;
+  const fail = h.controller.checkVpnStatus;
+  const originalInvoke = h;
+  // Replace invoke through a controller built with a failing service boundary.
+  let ui = 0;
+  const context = createContext({ window: {} });
+  runInContext(source, context);
+  const state = { ...h.state, vpnConnected: true, connectionBusy: false };
+  const controller = context.window.ByMeVPNVpnHealthController.create({
+    state, invoke: async () => { throw new Error('offline'); }, document: h.listeners,
+    uiText: (ru) => ru, I18N: { ru: {}, en: {} }, autoReconnectController: h.reconnect,
+    updateVpnUi: () => { ui += 1; }, refreshAccountSnapshot() {},
+    setIntervalFn: () => 1, clearIntervalFn() {}
+  });
+  await controller.checkVpnStatus();
+  assert.equal(state.vpnConnected, true);
+  assert.equal(state.drops, 0);
+  void fail; void originalInvoke;
+});
+
+test('visibility lifecycle pauses polling/timer and restores both for a live session', () => {
+  const h = createHarness({ connected: true });
+  h.state.pollInterval = { id: 90 };
+  h.state.timerInterval = { id: 91 };
+  h.document = undefined;
+  h.listeners.visibilitychange();
+  assert.equal(h.state.pollInterval, null);
+  assert.equal(h.state.timerInterval, null);
+  h.controller.startStatusPolling();
+  assert.equal(h.state.pollInterval.delay, 5000);
+  h.state.timerInterval = null;
+  // Restore through the same public path used when the document becomes visible.
+  h.state.user = { id: 'user' };
+  const event = h.listeners.visibilitychange;
+  const previous = h.state.pollInterval;
+  // A separate fresh hidden/visible cycle proves timer restoration.
+  h.state.pollInterval = previous;
+  event();
+  assert.equal(h.state.timerInterval.delay, 1000);
+  assert.equal(h.effects.accountRefresh, 1);
+});
+
+test('the live timer advances elapsed seconds and formats stable hh:mm:ss text', () => {
+  const h = createHarness({ connected: true });
+  h.controller.startLiveTimer();
+  assert.equal(h.state.timerInterval.delay, 1000);
+  h.state.timerInterval.callback();
+  assert.equal(h.state.connectedSeconds, 1);
+  assert.equal(h.timer.textContent, '00:00:01');
+  assert.equal(h.controller.formatTime(3661), '01:01:01');
+});

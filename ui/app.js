@@ -1921,181 +1921,35 @@ async function toggleVpn(allowServerSwitch = false, automaticReconnect = false) 
   }
 }
 
-async function checkVpnStatus() {
-  if (state.connectionBusy) return;
-  const epoch = state.sessionEpoch;
-  const sequence = state.vpnSequence;
-  try {
-    const status = await invoke('vpn_status');
-    if (epoch !== state.sessionEpoch || sequence !== state.vpnSequence || state.connectionBusy) return;
-    const wasConnected = state.vpnConnected;
-    if (status && status.connected) {
-      state.vpnVerified = status.verified === true;
-      state.vpnConnected = true;
-      state.vpnPhase = 'connected';
-      state.connectedSeconds = status.connected_seconds || 0;
-      state.metrics = status;
-      startLiveTimer();
-      startStatusPolling();
-    } else {
-      // Служба может отдать «не подключено» на время своей починки или
-      // перестройки маршрутов. Одно такое чтение — ещё не потеря туннеля;
-      // только два подряд означают, что подключаться надо заново.
-      if (wasConnected) {
-        state.statusMisses += 1;
-        if (state.statusMisses < 2) {
-          state.vpnVerified = false;
-          updateVpnUi();
-          return;
-        }
-      }
-      state.statusMisses = 0;
-      state.vpnVerified = false;
-      state.vpnConnected = false;
-      if (state.timerInterval) {
-        clearInterval(state.timerInterval);
-        state.timerInterval = null;
-      }
-      if (state.pollInterval) {
-        clearInterval(state.pollInterval);
-        state.pollInterval = null;
-      }
-      if (wasConnected) void handleServerDrop(status?.proof);
-    }
-    updateVpnUi();
-  } catch (err) {
-    // Ignore offline error
-  }
+const vpnHealthController = window.ByMeVPNVpnHealthController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  I18N,
+  updateVpnUi,
+  autoReconnectController,
+  refreshAccountSnapshot
+});
+
+function checkVpnStatus() {
+  return vpnHealthController.checkVpnStatus();
 }
 
-// A confirmed drop starts the Android-aligned bounded-backoff reconnect policy.
-// It never overrides an explicit user disconnect or a disabled preference.
 function handleServerDrop(proof) {
-  state.drops += 1;
-  if (state.timerInterval) {
-    clearInterval(state.timerInterval);
-    state.timerInterval = null;
-  }
-  if (state.pollInterval) {
-    clearInterval(state.pollInterval);
-    state.pollInterval = null;
-  }
-  state.vpnConnected = false;
-  state.vpnVerified = false;
-  state.vpnPhase = 'idle';
-  state.autoReconnectPending = state.settings.autoReconnect === true;
-  const retrying = state.autoReconnectPending && autoReconnectController.start();
-  if (!retrying) state.autoReconnectPending = false;
-  state.connectionError = retrying
-    ? uiText(I18N.ru.auto_reconnect_retry, I18N.en.auto_reconnect_retry)
-    : proof === 'network_recovery_required'
-      ? uiText('Сеть восстановлена. Нажмите, чтобы подключиться снова.',
-        'The network is back. Click to connect again.')
-      : uiText(I18N.ru.auto_reconnect_manual, I18N.en.auto_reconnect_manual);
-  updateVpnUi();
+  return vpnHealthController.handleServerDrop(proof);
 }
 
 function startStatusPolling() {
-  if (state.pollInterval) clearInterval(state.pollInterval);
-  const epoch = state.sessionEpoch;
-  const interval = setInterval(async () => {
-    if (epoch !== state.sessionEpoch || state.pollInterval !== interval) {
-      clearInterval(interval);
-      if (state.pollInterval === interval) state.pollInterval = null;
-      return;
-    }
-    if (state.vpnConnected && !state.connectionBusy &&
-        !document.hidden && !state.pollBusy) {
-      const sequence = state.vpnSequence;
-      state.pollBusy = true;
-      try {
-        const status = await invoke('vpn_status');
-        if (epoch !== state.sessionEpoch || sequence !== state.vpnSequence ||
-            state.connectionBusy || state.pollInterval !== interval) return;
-        state.pollFailures = 0;
-        state.vpnVerified = status?.connected === true && status?.verified === true;
-        if (status) {
-          const wasConnected = state.vpnConnected;
-          const connected = status.connected === true;
-          // One "not connected" reading is not a lost tunnel: the service
-          // reports it while it repairs the adapter or moves routes. Two in a
-          // row mean the VPN is really down. The reason in `proof` no longer
-          // shortens this, because a single busy probe used to trigger a
-          // reconnect while the tunnel was already coming back.
-          if (connected) {
-            state.statusMisses = 0;
-          } else if (wasConnected) {
-            state.statusMisses += 1;
-          }
-          if (!connected && wasConnected && state.statusMisses < 2) {
-            state.metrics = status;
-            return;
-          }
-          state.vpnConnected = connected;
-          state.metrics = status;
-          state.connectedSeconds = status.connected_seconds || 0;
-          if (state.vpnConnected) {
-            state.vpnPhase = 'connected';
-            state.connectionError = null;
-            startLiveTimer();
-            updateVpnUi();
-          } else if (wasConnected) {
-            updateVpnUi();
-            void handleServerDrop(status?.proof);
-          }
-        }
-      } catch (err) {
-        if (epoch === state.sessionEpoch && sequence === state.vpnSequence &&
-            state.pollInterval === interval && !state.connectionBusy) {
-          state.pollFailures += 1;
-          if (state.pollFailures >= 3) {
-            state.vpnVerified = false;
-            updateVpnUi();
-          }
-        }
-      } finally {
-        state.pollBusy = false;
-      }
-    }
-  }, 5000);
-  state.pollInterval = interval;
+  return vpnHealthController.startStatusPolling();
 }
 
-// Pause heavy polling when app window is hidden/minimized
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    if (state.pollInterval) {
-      clearInterval(state.pollInterval);
-      state.pollInterval = null;
-    }
-    if (state.timerInterval) {
-      clearInterval(state.timerInterval);
-      state.timerInterval = null;
-    }
-  } else {
-    if (state.vpnConnected && !state.pollInterval) startStatusPolling();
-    if (state.vpnConnected && !state.timerInterval) startLiveTimer();
-    if (state.user) void refreshAccountSnapshot();
-  }
-});
-
 function startLiveTimer() {
-  if (state.timerInterval) clearInterval(state.timerInterval);
-  state.timerInterval = setInterval(() => {
-    state.connectedSeconds++;
-    const timerEl = document.getElementById('vpn-live-timer');
-    if (timerEl) {
-      timerEl.textContent = formatTime(state.connectedSeconds);
-    }
-  }, 1000);
+  return vpnHealthController.startLiveTimer();
 }
 
 function formatTime(seconds) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+  return vpnHealthController.formatTime(seconds);
 }
 
 // Follow Android's System/RU/EN preference. Unsupported OS locales fall back to RU.

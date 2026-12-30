@@ -79,10 +79,11 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 let _ = crate::updater::startup_recovery(&recovery).await;
             });
-            // Keep the tray icon and the network-change hint current without
-            // waking the process constantly. The service repairs a running
-            // tunnel on its own; the desktop never reconnects or disconnects
-            // the VPN by itself.
+            // Keep tray state and physical-network evidence current without
+            // waking the process constantly. The service repairs an active
+            // tunnel; after a confirmed drop the WebView runs the user's
+            // bounded auto-reconnect preference. The watchdog never changes
+            // servers or overrides a manual disconnect.
             let watchdog = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
@@ -94,7 +95,7 @@ fn main() {
                     let event = crate::net_watch::classify(physical_link, link);
                     physical_link = link;
                     if crate::net_watch::requires_immediate_probe(event) {
-                        service::on_physical_network_change(&watchdog, link.is_some());
+                        service::on_physical_network_change(&watchdog);
                     }
                     let status = service::vpn_status(
                         watchdog.clone(),

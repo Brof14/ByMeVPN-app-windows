@@ -109,6 +109,7 @@ test('busy connection operations are deferred without consuming a retry attempt'
 test('the native watchdog signals a hidden window after a disconnected status', () => {
   const main = readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url), 'utf8');
   const app = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+  assert.match(main, /bounded auto-reconnect preference/);
   assert.match(main, /if !connected \{\s+let _ = watchdog\.emit\("vpn-watchdog-disconnected", \(\)\);/);
   assert.match(app, /listen\('vpn-watchdog-disconnected'/);
   assert.match(app, /if \(document\.hidden && state\.vpnConnected && !state\.connectionBusy\)/);

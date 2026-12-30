@@ -2902,15 +2902,11 @@ pub async fn vpn_status(
 /// physical interface now carries public traffic (Wi-Fi → Ethernet, a new
 /// Wi-Fi network) or that the link disappeared and came back.
 ///
-/// The Android client re-probes routes the moment ConnectivityManager reports
-/// a network change; without this, a desktop tunnel kept serving the previous
-/// adapter's proof for up to 20 seconds and then waited out a reconnect
-/// backoff earned by a network that no longer existed.
-///
-/// `link_available` is false while the machine is offline: the pending probe is
-/// still forced (so a dead tunnel is noticed), but the reconnect timer is only
-/// reset once there is a path to try it on.
-pub fn on_physical_network_change(app: &AppHandle, link_available: bool) {
+/// The Android client re-probes routes when ConnectivityManager reports a
+/// network change. Windows samples the default physical interface and forces
+/// fresh egress evidence on each transition so a proof from the previous
+/// adapter is never reused. The WebView owns reconnect backoff separately.
+pub fn on_physical_network_change(app: &AppHandle) {
     let state = app.state::<AppState>();
     if let Ok(mut tunnel) = state.tunnel.lock() {
         if let Some(active) = tunnel.as_mut() {
@@ -2920,7 +2916,6 @@ pub fn on_physical_network_change(app: &AppHandle, link_available: bool) {
             active.failed_health_probes = 0;
         }
     }
-    let _ = link_available;
 }
 
 /// Read-only checks for the diagnostics dialog. Never returns a subscription

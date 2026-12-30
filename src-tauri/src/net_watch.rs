@@ -4,7 +4,7 @@
 // or cellular link triggers an immediate route probe instead of waiting for the
 // next scheduled ping. Windows has no equivalent listener here, so the client
 // samples the interface Windows would use for the public internet with a
-// single cheap `GetBestInterface` call on every watchdog tick (2 s). The
+// single cheap `GetBestInterface` call on every watchdog tick (5 s). The
 // interface index changes when the user switches from Wi-Fi to Ethernet,
 // connects to a different Wi-Fi network, or loses the link entirely.
 //

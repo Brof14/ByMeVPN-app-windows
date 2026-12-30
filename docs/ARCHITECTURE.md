@@ -29,7 +29,8 @@
 ### Tauri / Rust
 
 - src-tauri/src/main.rs — запуск приложения, регистрация Tauri-команд, tray и native watchdog.
-- src-tauri/src/service.rs — API, аккаунт, настройки и координация VPN lifecycle. Файл остаётся крупным и требует дальнейшего разделения.
+- src-tauri/src/service.rs — API, аккаунт, подписки, платежи и координация VPN lifecycle. Файл остаётся крупным и требует дальнейшего разделения.
+- src-tauri/src/settings.rs — типизированные значения по умолчанию и валидация пользовательских настроек; модуль не зависит от Tauri runtime.
 - src-tauri/src/protection.rs — typed client для защищённой службы, включая Kill Switch.
 - src-tauri/src/net_watch.rs — read-only наблюдение за публичным маршрутом и команда best-effort проверки маршрута.
 - src-tauri/src/tun_health.rs — диагностика маршрутов, DNS и состояния TUN.

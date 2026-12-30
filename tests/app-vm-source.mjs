@@ -22,7 +22,7 @@ export function loadAppVmSource() {
     'const { VERIFIED_PLAN_TYPES, priceNoteForOffer: priceNoteForOfferModel, androidBestValuePlan, pricingCatalogPresentation: pricingCatalogPresentationModel } = __bymeModules.pricing;',
     'function priceNoteForOffer(code, offer, translate = uiText) { return priceNoteForOfferModel(code, offer, translate); }',
     'function pricingCatalogPresentation(appState, offers, translate = uiText) { return pricingCatalogPresentationModel(appState, offers, translate); }',
-    'const { MOBILE_PROFILE, COUNTRY_PROFILES, isMobileNode, desktopServers, profileSelection, rankCandidates: rankServerCandidates, mobileCandidates: selectMobileCandidates } = __bymeModules.servers;'
+    'const { MOBILE_PROFILE, COUNTRY_PROFILES, isMobileNode, desktopServers, profileSelection, rankCandidates: rankServerCandidates, mobileCandidates: selectMobileCandidates } = __bymeModules.servers;',
     'const { subscriptionRemaining: subscriptionRemainingModel, subscriptionExpired: subscriptionExpiredModel, homeNoPlanPresentation: homeNoPlanPresentationModel, trialPagePresentation: trialPagePresentationModel, renewalStatusPresentation: renewalStatusPresentationModel, renewalPagePresentation: renewalPagePresentationModel } = __bymeModules.subscriptions;'
   ].join(String.fromCharCode(10));
 

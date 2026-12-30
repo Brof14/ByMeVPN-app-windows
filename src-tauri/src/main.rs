@@ -88,6 +88,7 @@ fn main() {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
                 interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 let mut physical_link = crate::net_watch::current_interface_index();
+                let mut previously_connected = false;
                 loop {
                     interval.tick().await;
                     let link = crate::net_watch::current_interface_index();
@@ -96,16 +97,23 @@ fn main() {
                     if crate::net_watch::requires_immediate_probe(event) {
                         service::on_physical_network_change(&watchdog, link.is_some());
                     }
-                    let status = service::vpn_status(
+                    // A failed status read is not a disconnect. Preserve the
+                    // last confirmed tray/UI state until the service answers.
+                    let Ok(metrics) = service::vpn_status(
                         watchdog.clone(),
                         watchdog.state::<service::AppState>(),
                     )
-                    .await;
-                    let connected = status
-                        .as_ref()
-                        .map(|metrics| metrics.connected)
-                        .unwrap_or(false);
+                    .await else {
+                        continue;
+                    };
+                    let connected = metrics.connected;
                     tray::set_connected(&watchdog, connected);
+                    // The WebView owns bounded retry policy; tell it only about
+                    // an authoritative connected -> disconnected transition.
+                    if previously_connected && !connected {
+                        let _ = watchdog.emit("vpn-watchdog-disconnected", ());
+                    }
+                    previously_connected = connected;
                 }
             });
             Ok(())

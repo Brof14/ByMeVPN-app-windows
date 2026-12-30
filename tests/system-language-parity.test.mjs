@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
 const js = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const runtimeJs = loadAppVmSource();
 const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
 const rust = readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8');
 
@@ -16,10 +18,11 @@ function localeHarness(language) {
     querySelectorAll() { return []; }
   };
   const sandbox = createContext({
+    __bymeModules: appVmModules,
     console, document, navigator: { language },
     window: {}, setTimeout, clearTimeout, setInterval, clearInterval
   });
-  runInContext(js, sandbox);
+  runInContext(runtimeJs, sandbox);
   return { eval: expression => runInContext(expression, sandbox), document };
 }
 

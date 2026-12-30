@@ -13,8 +13,8 @@
 - RU direct-routing policy updated with Android financial-service domains.
 - Persisted Kill Switch preference separated from live WFP status; preference is applied before the next tunnel start.
 - Optional automatic reconnect, independent from launch-time auto-connect, with 1.5 / 3 / 6 / 12 / 20 second backoff and route-presence gating.
-- Android-aligned base design tokens and a shared RU/EN localization module.
-- Frontend modules now include state, localization, pricing, server-profile selection, subscription/trial/renewal presentation and reconnect policy. `ui/app.js` remains the primary application orchestrator; the refactor is partial, not complete.
+- Android-aligned design tokens in `ui/styles/tokens.css`, consumed by shared base, parity and desktop styles.
+- Frontend boundaries now include an IPC bridge, state store, RU/EN/system localization, account snapshot, settings, protection, server latency, VPN health and automatic reconnect controllers. `ui/app.js` remains the application orchestrator; the refactor is partial, not complete.
 - CI contracts cover frontend behavior, settings validation, routing-data pins, installer packaging, service IPC and WFP self-tests.
 
 ## Current acceptance state

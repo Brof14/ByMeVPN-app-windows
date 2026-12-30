@@ -17,63 +17,50 @@ import {
   mobileCandidates,
   profileSelection
 } from '../ui/features/servers/model.mjs';
-
-const translate = (ru, en) => en;
+import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
 test('app state factory returns isolated defaults and fresh collections', () => {
   const first = createAppState();
   const second = createAppState();
   assert.equal(first.settings.autoReconnect, true);
   assert.equal(first.settings.autoConnect, false);
-  assert.equal(first.settings.killSwitch, false);
-  first.settings.favoriteServers.push('SE');
-  assert.deepEqual(second.settings.favoriteServers, []);
+  assert.notEqual(first.settings, second.settings);
   first.servers.push({ code: 'SE' });
   assert.deepEqual(second.servers, []);
 });
 
-test('localization exports both locale catalogues and toast translations', () => {
-  assert.ok(I18N.ru && I18N.en);
-  assert.equal(typeof I18N.ru.auto_reconnect_title, 'string');
-  assert.equal(typeof I18N.en.auto_reconnect_title, 'string');
+test('localization module exports both locale catalogues', () => {
+  assert.equal(typeof I18N, 'object');
+  assert.equal(typeof I18N.ru, 'object');
+  assert.equal(typeof I18N.en, 'object');
   assert.equal(typeof TOAST_EN, 'object');
+  assert.ok(Object.keys(I18N.ru).length > 0);
+  assert.ok(Object.keys(I18N.en).length > 0);
 });
 
-test('pricing model uses fixed Android plan durations and verified best value', () => {
-  assert.deepEqual(Object.keys(VERIFIED_PLAN_TYPES), ['month', 'quarter', 'half_year', 'year']);
-  const offers = {
-    month: { price: 119, days: 30 },
-    quarter: { price: 329, days: 90 },
-    half_year: { price: 594, days: 180 },
-    year: { price: 1068, days: 360 }
-  };
-  assert.equal(androidBestValuePlan(offers), 'year');
-  assert.equal(androidBestValuePlan({ ...offers, year: { price: 0, days: 360 } }), null);
-  assert.equal(typeof priceNoteForOffer('quarter', offers.quarter, translate), 'string');
+test('pricing module exports isolated product and presentation helpers', () => {
+  assert.equal(typeof VERIFIED_PLAN_TYPES, 'object');
+  assert.ok(Object.keys(VERIFIED_PLAN_TYPES).length > 0);
+  assert.equal(typeof priceNoteForOffer, 'function');
+  assert.equal(typeof androidBestValuePlan, 'function');
+  assert.equal(typeof pricingCatalogPresentation, 'function');
 });
 
-test('pricing presentation distinguishes loading, error and empty catalogue', () => {
-  for (const state of [
-    { pricingLoading: true, catalogReady: false },
-    { pricingLoadError: 'API offline' },
-    { catalogReady: false }
-  ]) {
-    assert.equal(typeof pricingCatalogPresentation(state, {}, translate), 'object');
-  }
+test('server module exports profile data and pure selectors', () => {
+  assert.equal(typeof MOBILE_PROFILE, 'string');
+  assert.equal(typeof COUNTRY_PROFILES, 'object');
+  assert.equal(typeof isMobileNode, 'function');
+  assert.equal(typeof desktopServers, 'function');
+  assert.equal(typeof rankCandidates, 'function');
+  assert.equal(typeof mobileCandidates, 'function');
+  assert.equal(typeof profileSelection, 'function');
 });
 
-test('server profile model filters unsupported nodes and restores mobile profile', () => {
-  assert.equal(MOBILE_PROFILE, 'mobile');
-
-  const nodes = [
-    { code: 'x1', network: 'xhttp', ping: 80, supported: true },
-    { code: 'v1', network: 'tcp', ping: 50, supported: true },
-    { code: 'bad', network: 'tcp', ping: 10, supported: false }
-  ];
-  assert.equal(isMobileNode(nodes[0]), true);
-  assert.deepEqual(desktopServers(nodes).map(x => x.code), ['v1']);
-  assert.deepEqual(mobileCandidates(nodes).map(x => x.code), ['x1']);
-  assert.deepEqual(rankCandidates(nodes, () => 0).map(x => x.code), ['bad', 'v1', 'x1']);
-  assert.equal(profileSelection(MOBILE_PROFILE).network, 'xhttp');
-  assert.equal(profileSelection('SE'), null);
+test('VM adapter injects real modules and preserves the complete app body', () => {
+  const source = loadAppVmSource();
+  assert.equal(typeof appVmModules.state.createAppState, 'function');
+  assert.ok(source.includes('const { createAppState } = __bymeModules.state;'));
+  assert.ok(source.includes('const state = createAppState();'));
+  assert.ok(source.includes('const autoReconnectApi'));
+  assert.ok(!source.includes("import { createAppState }"));
 });

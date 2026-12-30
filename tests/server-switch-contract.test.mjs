@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
@@ -44,7 +45,7 @@ function makeClient(native) {
     setTimeout,
     clearTimeout
   });
-  runInContext(source, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { calls, connectButton, eval: expression => runInContext(expression, sandbox) };
 }
 

@@ -1,0 +1,15 @@
+import { readFileSync } from 'node:fs';
+
+const uiRoot = new URL('../../ui/', import.meta.url);
+const readUiFile = path => readFileSync(new URL(path, uiRoot), 'utf8');
+
+/**
+ * Boot the same ordered classic-script core used by the Tauri WebView.
+ * Keep this in one place so contract tests do not silently test an incomplete
+ * app.js-only environment.
+ */
+export function bootFrontend(context, runInContext) {
+  runInContext(readUiFile('core/state.js'), context);
+  runInContext(readUiFile('core/i18n.js'), context);
+  runInContext(readUiFile('app.js'), context);
+}

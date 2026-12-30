@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -38,7 +39,7 @@ function harness(getPlans = async () => canonical, overrides = {}) {
     setInterval, clearInterval
   };
   const sandbox = createContext(context);
-  runInContext(source, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { eval: code => runInContext(code, sandbox) };
 }
 
@@ -198,7 +199,7 @@ test('production UI fails closed without Tauri rather than pretending to use a V
     window: {},
     setTimeout, clearTimeout, setInterval, clearInterval
   });
-  runInContext(source, context);
+  bootFrontend(context, runInContext);
   await assert.rejects(runInContext("invoke('vpn_start')", context),
     /должно быть открыто через Windows-клиент/);
   await assert.rejects(runInContext("invoke('auth_login')", context),

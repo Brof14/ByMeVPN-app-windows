@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
@@ -35,7 +36,7 @@ function harness(native = async () => null, overrides = {}) {
     setTimeout, clearTimeout, setInterval: overrides.setInterval || (() => 37),
     clearInterval: overrides.clearInterval || (() => {})
   });
-  runInContext(source, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { eval: code => runInContext(code, sandbox), calls, document, controls };
 }
 

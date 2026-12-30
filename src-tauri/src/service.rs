@@ -2098,6 +2098,7 @@ fn default_settings() -> Value {
     json!({
         "autoStart": false,
         "autoConnect": false,
+        "autoReconnect": true,
         "stayConnectedInBackground": true,
         "bypassRu": true,
         "splitTunneling": false,
@@ -2117,7 +2118,7 @@ fn default_settings() -> Value {
 
 fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
     match key {
-        "autoStart" | "autoConnect" | "backgroundUpdates" | "bypassRu" | "splitTunneling" | "killSwitch" => {
+        "autoStart" | "autoConnect" | "autoReconnect" | "backgroundUpdates" | "bypassRu" | "splitTunneling" | "killSwitch" => {
             if !value.is_boolean() {
                 return Err("Эта настройка должна иметь значение вкл./выкл.".into());
             }
@@ -3346,6 +3347,9 @@ mod tests {
     fn settings_are_type_safe_and_unsupported_features_stay_disabled() {
         assert!(validate_setting("bypassRu", &json!(true)).is_ok());
         assert!(validate_setting("bypassRu", &json!("true")).is_err());
+        assert!(validate_setting("autoReconnect", &json!(true)).is_ok());
+        assert!(validate_setting("autoReconnect", &json!("true")).is_err());
+        assert_eq!(default_settings()["autoReconnect"], true);
         assert!(validate_setting("stayConnectedInBackground", &json!(true)).is_ok());
         assert!(validate_setting("stayConnectedInBackground", &json!("yes")).is_err());
         assert!(validate_setting("selectedServerCode", &json!("node_de-1")).is_ok());

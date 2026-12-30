@@ -107,7 +107,6 @@ pub(crate) fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
     Ok(())
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -62,7 +62,7 @@ the hardware acceptance script and are **not yet executed**.
 
 | Requirement | Status |
 | --- | --- |
-| Microsoft Authenticode signature | Verify the GUI, service and payload installer on the final artifact. CI signs the main-branch preview only when both trusted-certificate secrets are configured; otherwise it remains unsigned. |
+| Microsoft Authenticode signature | Verify the GUI, service, standalone uninstaller and payload installer on the final artifact. CI signs all four with the same trusted certificate only when both signing secrets are configured; otherwise the preview remains unsigned. |
 | Clean-machine install/rollback without disabling SmartScreen/UAC/Defender | Required. |
 | Staged rollout and rollback path | Required. |
 | Named release-owner approval with evidence | Required. |

@@ -16,6 +16,9 @@ $wintunDll = Join-Path $runtimeDir "wintun.dll"
 # Official GitHub release asset SHA256, pinned from the XTLS release metadata.
 $expectedXrayArchiveHash = "2e04a9995a6f2ad1b28c0bb25c708ecb2695e43a1c9c7889c4b6ac2b48cf7a6a"
 $expectedWintunHash = "e5da8447dc2c320edc0fc52fa01885c103de8c118481f683643cacc3220dafce"
+$routingDataRelease = "202612290344"
+$expectedGeoipHash = "ee2eef2e340ee28729eb2a81929e20fc4662a98151f893f1a04bf4b275606ffc"
+$expectedGeositeHash = "ec84273c9e8512618f0d0afd3b582034b35748b64d903990ba48eb7e9af694dd"
 
 function Verify-FileHash($path, $expected) {
     if (-not (Test-Path $path)) { return $false }
@@ -73,6 +76,37 @@ if ($needWintun) {
     Remove-Item $tempExtract -Recurse -Force
 }
 
+function Install-PinnedRoutingData([string]$fileName, [string]$expectedHash) {
+    $target = Join-Path $runtimeDir $fileName
+    if (Verify-FileHash $target $expectedHash) {
+        Write-Host "$fileName already matches the Android routing-data pin."
+        return
+    }
+
+    $temporary = Join-Path $downloadsDir "$fileName.download"
+    $sources = @(
+        "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/$routingDataRelease/$fileName",
+        "https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@$routingDataRelease/$fileName"
+    )
+    $lastError = $null
+    foreach ($source in $sources) {
+        try {
+            if (Test-Path $temporary) { Remove-Item $temporary -Force }
+            Invoke-WebRequest -Uri $source -OutFile $temporary -UseBasicParsing
+            if (-not (Verify-FileHash $temporary $expectedHash)) {
+                throw "$fileName SHA256 does not match the Android release pin."
+            }
+            Move-Item -LiteralPath $temporary -Destination $target -Force
+            Write-Host "Installed Android-aligned $fileName ($expectedHash)."
+            return
+        } catch {
+            $lastError = $_
+            if (Test-Path $temporary) { Remove-Item $temporary -Force }
+        }
+    }
+    throw "Could not install pinned $fileName from routing-data release $routingDataRelease. $lastError"
+}
+
 if (-not (Test-Path $xrayExe)) {
     throw "Official Xray release did not contain xray.exe!"
 }
@@ -80,4 +114,15 @@ if (-not (Verify-FileHash $wintunDll $expectedWintunHash)) {
     throw "wintun.dll SHA256 checksum verification failed!"
 }
 
-Write-Host "Runtime verification passed successfully."
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 -bor [Net.SecurityProtocolType]::Tls13
+Install-PinnedRoutingData "geoip.dat" $expectedGeoipHash
+Install-PinnedRoutingData "geosite.dat" $expectedGeositeHash
+
+if (-not (Verify-FileHash (Join-Path $runtimeDir "geoip.dat") $expectedGeoipHash)) {
+    throw "geoip.dat SHA256 checksum verification failed!"
+}
+if (-not (Verify-FileHash (Join-Path $runtimeDir "geosite.dat") $expectedGeositeHash)) {
+    throw "geosite.dat SHA256 checksum verification failed!"
+}
+
+Write-Host "Runtime and Android-aligned routing data verification passed successfully."

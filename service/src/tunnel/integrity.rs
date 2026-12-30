@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::pins::{
-    GEOIP_FILE, GEOSITE_FILE, MIN_DATA_BYTES, WINTUN_FILE, WINTUN_SHA256, XRAY_FILE, XRAY_SHA256,
+    GEOIP_FILE, GEOIP_SHA256, GEOSITE_FILE, GEOSITE_SHA256, MIN_DATA_BYTES, WINTUN_FILE,
+    WINTUN_SHA256, XRAY_FILE, XRAY_SHA256,
 };
 
 /// Read-only, no write sharing: a file another process is rewriting cannot be
@@ -53,10 +54,10 @@ pub fn hash_file(path: &Path) -> Result<String, String> {
 /// without them makes the core refuse to load any configuration at all. That
 /// used to surface as "this server does not fit" for every server.
 pub fn verify_engine_dir(directory: &Path) -> Result<(), String> {
-    verify_pinned(&directory.join(XRAY_FILE), XRAY_SHA256)?;
-    verify_pinned(&directory.join(WINTUN_FILE), WINTUN_SHA256)?;
-    verify_data_file(&directory.join(GEOIP_FILE))?;
-    verify_data_file(&directory.join(GEOSITE_FILE))
+    verify_pinned_file(&directory.join(XRAY_FILE), XRAY_SHA256)?;
+    verify_pinned_file(&directory.join(WINTUN_FILE), WINTUN_SHA256)?;
+    verify_pinned_file(&directory.join(GEOIP_FILE), GEOIP_SHA256)?;
+    verify_pinned_file(&directory.join(GEOSITE_FILE), GEOSITE_SHA256)
 }
 
 /// Checks that a routing database exists and looks like the real file.
@@ -69,7 +70,7 @@ pub fn verify_data_file(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn verify_pinned(path: &Path, expected: &str) -> Result<(), String> {
+pub fn verify_pinned_file(path: &Path, expected: &str) -> Result<(), String> {
     if !path.is_file() {
         return Err("Компонент VPN не установлен. Переустановите приложение.".to_string());
     }

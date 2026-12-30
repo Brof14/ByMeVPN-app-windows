@@ -199,10 +199,7 @@ impl Runtime {
             // filters. Retry through the tunnel lifecycle so cleanup is
             // completed before those filters are removed.
             if let Err(problem) = self.tunnel.set_kill_switch(false) {
-                crate::audit::line(&format!(
-                    "kill switch cleanup pending: {}",
-                    problem.code
-                ));
+                crate::audit::line(&format!("kill switch cleanup pending: {}", problem.code));
             }
         }
         self.tunnel.health_tick();

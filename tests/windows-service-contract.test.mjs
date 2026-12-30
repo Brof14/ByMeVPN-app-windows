@@ -150,21 +150,21 @@ test('service shutdown retries the full ordered stop when WFP remains blocking',
   const runtime = read('service/src/runtime.rs');
   const body = runtime.split('pub fn shutdown(&self)')[1].split('/// A runtime that may not exist yet.')[0];
   assert.match(body, /self\.tunnel\.shutdown\(\)/);
-  assert.match(body, /if self\.protector\.switch_status\(\)\.blocking \{\s+let _ = self\.tunnel\.stop\(\)/);
-  assert.match(body, /if self\.protector\.switch_status\(\)\.requested \{\s+self\.protector\.reconcile\(\)/);
+  assert.match(body, /self\.tunnel\.reconcile_protection\(\)/);
+  assert.doesNotMatch(body, /self\.protector\.reconcile\(\)/);
 });
 
 test('the service watchdog retries blocking filters after requested becomes false', () => {
   const runtime = read('service/src/runtime.rs');
   const body = runtime.split('pub fn reconcile(&self)')[1].split('/// Stops the tunnel and releases the switch')[0];
-  assert.match(body, /let switch = self\.protector\.switch_status\(\)/);
-  assert.match(body, /if switch\.requested \{\s+self\.protector\.reconcile\(\);\s+\} else if switch\.blocking \{[\s\S]*?self\.tunnel\.set_kill_switch\(false\)/);
+  assert.match(body, /self\.tunnel\.reconcile_protection\(\)/);
+  assert.doesNotMatch(body, /self\.protector\.reconcile\(\)/);
   assert.match(body, /self\.tunnel\.health_tick\(\)/);
 });
 
 test('KillSwitchReconcile retries stale blocking filters when requested is already false', () => {
   const runtime = read('service/src/runtime.rs');
-  assert.match(runtime, /Command::KillSwitchReconcile => \{\s+let switch = self\.protector\.switch_status\(\);[\s\S]*?if switch\.requested \{\s+self\.protector\.reconcile\(\);\s+\} else if switch\.blocking \{[\s\S]*?self\.tunnel\.set_kill_switch\(false\)\?/);
+  assert.match(runtime, /Command::KillSwitchReconcile => \{\s+self\.tunnel\.reconcile_protection\(\)\?/);
 });
 
 test('EndpointClear cannot disarm WFP outside the tunnel lifecycle', () => {
@@ -174,9 +174,9 @@ test('EndpointClear cannot disarm WFP outside the tunnel lifecycle', () => {
 });
 
 test('disabling Kill Switch in Failed/Idle state must clean the network before removing WFP', () => {
-  const lifecycle = engine.split('pub fn set_kill_switch(')[1].split('/// Stops the tunnel and returns the machine')[0];
-  assert.match(lifecycle, /else if matches!\(phase, Phase::Connected \| Phase::Repairing\)/);
-  assert.match(lifecycle, /else if phase != Phase::Idle \|\| was_enabled \|\| requested \{\s*self\.stop_owned\(\)\?/);
+  const lifecycle = engine.split('pub fn set_kill_switch(')[1].split('/// Reconciles user intent')[0];
+  assert.match(lifecycle, /else if phase == Phase::Connected && network_ready/);
+  assert.match(lifecycle, /else if phase != Phase::Idle \|\| was_enabled \|\| requested \|\| blocking \{\s*self\.stop_owned\(\)\?/);
   assert.doesNotMatch(lifecycle, /else \{\s*if was_enabled \|\| requested \{\s*self\.protector\.disarm\(\)/);
 });
 

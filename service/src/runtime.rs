@@ -84,15 +84,7 @@ impl Runtime {
                 Ok(Some(self.status()))
             }
             Command::KillSwitchReconcile => {
-                let switch = self.protector.switch_status();
-                if switch.requested {
-                    self.protector.reconcile();
-                } else if switch.blocking {
-                    // A previous disarm can leave filters installed while the
-                    // user preference is already false. Retry the full tunnel
-                    // cleanup path instead of treating requested=false as safe.
-                    self.tunnel.set_kill_switch(false)?;
-                }
+                self.tunnel.reconcile_protection()?;
                 Ok(Some(self.status()))
             }
             Command::EndpointSet { host, port } => {
@@ -110,9 +102,7 @@ impl Runtime {
                         "Не удалось определить адрес VPN-сервера.",
                     ));
                 }
-                if self.protector.switch_status().requested {
-                    self.protector.reconcile();
-                }
+                self.tunnel.reconcile_protection()?;
                 Ok(Some(self.status()))
             }
             Command::EndpointClear => {
@@ -191,16 +181,8 @@ impl Runtime {
 
     /// Watchdog tick: repair the switch plan and the tunnel.
     pub fn reconcile(&self) {
-        let switch = self.protector.switch_status();
-        if switch.requested {
-            self.protector.reconcile();
-        } else if switch.blocking {
-            // A failed disarm clears user intent but may leave owned WFP
-            // filters. Retry through the tunnel lifecycle so cleanup is
-            // completed before those filters are removed.
-            if let Err(problem) = self.tunnel.set_kill_switch(false) {
-                crate::audit::line(&format!("kill switch cleanup pending: {}", problem.code));
-            }
+        if let Err(problem) = self.tunnel.reconcile_protection() {
+            crate::audit::line(&format!("kill switch reconcile pending: {}", problem.code));
         }
         self.tunnel.health_tick();
     }
@@ -208,13 +190,8 @@ impl Runtime {
     /// Stops the tunnel and releases the switch for a service shutdown.
     pub fn shutdown(&self) {
         self.tunnel.shutdown();
-        // A transient route/DNS or WFP failure gets one more full stop attempt.
-        // This path always restores the adapter before removing owned filters.
-        if self.protector.switch_status().blocking {
-            let _ = self.tunnel.stop();
-        }
-        if self.protector.switch_status().requested {
-            self.protector.reconcile();
+        if let Err(problem) = self.tunnel.reconcile_protection() {
+            crate::audit::line(&format!("shutdown cleanup pending: {}", problem.code));
         }
     }
 }

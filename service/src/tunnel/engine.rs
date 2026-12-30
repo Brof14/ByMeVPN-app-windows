@@ -512,7 +512,8 @@ impl Tunnel {
         // A different server, an interrupted/failed start, or a stale WFP
         // policy must pass through the same verified cleanup path. Never
         // overwrite a Failed report and start Xray over un-restored routes.
-        if phase != Phase::Idle || self.protector.switch_status().blocking {
+        let switch = self.protector.switch_status();
+        if phase != Phase::Idle || switch.blocking || switch.requested {
             self.stop_owned()?;
         }
         self.ensure_engine()?;
@@ -703,7 +704,7 @@ impl Tunnel {
             .op
             .lock()
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
-        let (phase, prepared, was_enabled) = self
+        let (phase, prepared, was_enabled, network_ready) = self
             .report
             .lock()
             .map(|report| {
@@ -711,6 +712,7 @@ impl Tunnel {
                     report.phase,
                     report.prepared.as_ref().map(Arc::clone),
                     report.kill_switch,
+                    report.routes_v4 && report.adapter.usable(),
                 )
             })
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
@@ -732,7 +734,12 @@ impl Tunnel {
                     "Не удалось определить сервер для аварийной защиты.",
                 )
             })?;
-            if was_enabled && requested && blocking && switch.state == "active" && filters.verified {
+            if was_enabled
+                && requested
+                && blocking
+                && switch.state == "active"
+                && filters.verified
+            {
                 return Ok(self.report());
             }
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));
@@ -743,22 +750,69 @@ impl Tunnel {
                 return Err(Problem::with_message(Code::KillSwitchFailed, message));
             }
             self.update(|report| report.kill_switch = true);
-        } else if matches!(phase, Phase::Connected | Phase::Repairing) {
-            // While a tunnel is active, disabling the switch is an explicit
-            // user choice. During Failed/Idle cleanup, however, WFP must stay
-            // armed until the adapter's routes and DNS have been restored.
-            if was_enabled || blocking {
+        } else if phase == Phase::Connected && network_ready {
+            // Only a verified active route permits a live user-requested
+            // disable. Repairing/Failed states first restore routes and DNS.
+            if was_enabled || blocking || requested {
                 self.protector
                     .disarm()
                     .map_err(|message| Problem::with_message(Code::KillSwitchFailed, message))?;
             }
             self.update(|report| report.kill_switch = false);
-        } else if phase != Phase::Idle || was_enabled || requested {
+        } else if phase != Phase::Idle || was_enabled || requested || blocking {
             self.stop_owned()?;
         } else {
             self.update(|report| report.kill_switch = false);
         }
         Ok(self.report())
+    }
+
+    /// Reconciles user intent, WFP state and tunnel state atomically.
+    ///
+    /// The operation mutex serializes this with manual settings changes,
+    /// connect, stop and repair. A snapshot taken before acquiring this lock
+    /// could otherwise disarm a switch that the user had just enabled.
+    pub fn reconcile_protection(&self) -> Result<(), Failure> {
+        let _guard = self
+            .op
+            .lock()
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
+        let (phase, tracked_switch, network_ready) = self
+            .report
+            .lock()
+            .map(|report| {
+                (
+                    report.phase,
+                    report.kill_switch,
+                    report.routes_v4 && report.adapter.usable(),
+                )
+            })
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
+        let switch = self.protector.switch_status();
+
+        if matches!(phase, Phase::Connected | Phase::Repairing) && switch.requested {
+            self.protector.reconcile();
+            let blocking = self.protector.switch_status().blocking;
+            self.update(|report| report.kill_switch = blocking);
+            return Ok(());
+        }
+
+        if phase == Phase::Connected && network_ready && !switch.requested && switch.blocking {
+            if let Err(message) = self.protector.disarm() {
+                let still_blocking = self.protector.switch_status().blocking;
+                self.update(|report| report.kill_switch = still_blocking);
+                return Err(Problem::with_message(Code::KillSwitchFailed, message));
+            }
+            self.update(|report| report.kill_switch = false);
+            return Ok(());
+        }
+
+        if phase != Phase::Idle || tracked_switch || switch.blocking || switch.requested {
+            self.stop_owned()?;
+        } else {
+            self.update(|report| report.kill_switch = false);
+        }
+        Ok(())
     }
 
     /// Stops the tunnel and returns the machine to normal networking.
@@ -779,8 +833,12 @@ impl Tunnel {
             .lock()
             .map(|report| (report.phase, report.kill_switch))
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
-        let kernel_switch = self.protector.switch_status().blocking;
-        if phase == Phase::Idle && !tracked_switch && !kernel_switch {
+        let kernel_switch = self.protector.switch_status();
+        if phase == Phase::Idle
+            && !tracked_switch
+            && !kernel_switch.blocking
+            && !kernel_switch.requested
+        {
             return Ok(());
         }
         self.update(|report| {
@@ -837,7 +895,10 @@ impl Tunnel {
             .lock()
             .map(|report| report.kill_switch)
             .unwrap_or(false)
-            || self.protector.switch_status().blocking;
+            || {
+                let switch = self.protector.switch_status();
+                switch.blocking || switch.requested
+            };
         if was_armed {
             if let Err(error) = self.protector.disarm() {
                 let problem = Problem::with_message(Code::KillSwitchFailed, error);

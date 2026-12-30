@@ -32,6 +32,14 @@ test('the selected server is proven without a TUN before the tunnel is built', (
   assert.match(start, /Маршруты Windows не менялись/);
 });
 
+test('Kill Switch reconciliation shares the tunnel operation mutex', () => {
+  const method = engine.split('pub fn reconcile_protection(')[1].split('/// Stops the tunnel and returns the machine')[0];
+  assert.match(method, /self\.op\s*\.lock\(\)/);
+  assert.match(method, /let switch = self\.protector\.switch_status\(\)/);
+  assert.match(method, /phase == Phase::Connected && network_ready && !switch\.requested && switch\.blocking/);
+  assert.match(method, /self\.stop_owned\(\)\?/);
+});
+
 test('a new connection retries cleanup of a previous failed or interrupted tunnel first', () => {
   const start = engine.slice(
     engine.indexOf('pub fn start('),

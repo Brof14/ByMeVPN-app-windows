@@ -8,7 +8,12 @@
     function killSwitchDescription(status) {
       const value = status && status.kill_switch ? status.kill_switch.state : '';
       const connected = status?.vpn?.connected === true;
+      const phase = String(status?.vpn?.state || status?.vpn?.phase || '').toLowerCase();
+      const connecting = ['starting', 'repairing'].includes(phase);
       if (value === 'active') return uiText(I18N.ru.killswitch_active, I18N.en.killswitch_active);
+      if (state.settings.killSwitch === true && !connected && connecting) {
+        return uiText(I18N.ru.killswitch_arming, I18N.en.killswitch_arming);
+      }
       if (state.settings.killSwitch === true && !connected) {
         return uiText(I18N.ru.killswitch_next_connect, I18N.en.killswitch_next_connect);
       }
@@ -66,6 +71,13 @@
       ].join(' · ');
     }
 
+    function hasLiveOrStartingTunnel(status) {
+      const phase = String(status?.vpn?.state || status?.vpn?.phase || '').toLowerCase();
+      return state.vpnConnected === true ||
+        status?.vpn?.connected === true ||
+        ['starting', 'repairing'].includes(phase);
+    }
+
     async function refreshAdvancedStatus() {
       const input = document.getElementById('set-killswitch');
       const label = document.getElementById('killswitch-status');
@@ -100,7 +112,11 @@
           // is unavailable. When either the local state or service snapshot
           // says the tunnel is live, change the WFP policy immediately.
           const current = await invoke('kill_switch_status').catch(() => null);
-          if (state.vpnConnected === true || current?.vpn?.connected === true) {
+          // A tunnel that is already starting owns the engine operation lock.
+          // Send the change through the same serialized service path so it is
+          // applied immediately after start instead of waiting for the next
+          // manual connection.
+          if (hasLiveOrStartingTunnel(current)) {
             await invoke('kill_switch_set', { enabled: true });
             changedInService = true;
           }

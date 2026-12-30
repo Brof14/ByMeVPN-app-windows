@@ -89,6 +89,21 @@ test('disconnected Kill Switch preference persists without requiring a live serv
   assert.equal(h.input.disabled, false);
 });
 
+test('enabling while the service is starting is applied to that same tunnel', async () => {
+  const status = {
+    vpn: { connected: false, state: 'starting', routes_v4: false, ipv6_protected: false, dns_servers: 0 },
+    kill_switch: { state: 'disabled', requested: false, blocking: false },
+    filters: { installed: 0, expected: 0, verified: true }
+  };
+  const h = createHarness({ status });
+  await h.controller.setKillSwitchEnabled(true);
+  const setIndex = h.calls.findIndex(call => call.command === 'kill_switch_set' && call.args.enabled === true);
+  const saveIndex = h.calls.findIndex(call => call.command === 'save_setting');
+  assert.ok(setIndex >= 0);
+  assert.ok(saveIndex > setIndex);
+  assert.equal(h.state.settings.killSwitch, true);
+});
+
 test('enabling while connected changes WFP before persisting the preference', async () => {
   const h = createHarness({ connected: true });
   await h.controller.setKillSwitchEnabled(true);

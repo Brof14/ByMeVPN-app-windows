@@ -11,7 +11,8 @@ test('the installer payload carries the whole VPN runtime', () => {
   assert.deepEqual(config.bundle.targets, []);
   const script = read('scripts/build-setup.ps1');
   assert.match(script, /'ByMeVPN\.exe'/);
-  assert.match(script, /Copy-Item -LiteralPath \$setup -Destination \(Join-Path \$payload 'Uninstall\.exe'\)/);
+  assert.match(script, /Copy-Item -LiteralPath \$uninstallerTemplate -Destination \(Join-Path \$payload 'Uninstall\.exe'\)/);
+  assert.match(read('scripts/build-setup-template.ps1'), /Copy-Item -LiteralPath \$built -Destination \$uninstaller/);
   assert.match(script, /'service\/ByMeVPNService\.exe'/);
   assert.match(script, /'vendor\/runtime\/windows-x64'/);
   for (const name of ['xray.exe', 'wintun.dll', 'geoip.dat', 'geosite.dat']) {

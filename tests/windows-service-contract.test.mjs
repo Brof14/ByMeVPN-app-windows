@@ -177,6 +177,8 @@ test('EndpointSet and EndpointClear are serialized by the tunnel lifecycle', () 
   assert.match(setEndpoint, /self\s*\.op\s*\.lock\(\)/);
   assert.match(setEndpoint, /current\.endpoint != endpoint/);
   assert.match(setEndpoint, /endpoint_ready\(\)/);
+  assert.match(setEndpoint, /if matches!\(phase, Phase::Connected \| Phase::Repairing\) && switch\.requested/);
+  assert.match(setEndpoint, /state\.state != "active" \|\| !state\.blocking \|\| !filters\.verified/);
   assert.match(clearEndpoint, /self\s*\.op\s*\.lock\(\)/);
   assert.match(clearEndpoint, /self\.stop_owned\(\)\?/);
   assert.match(clearEndpoint, /self\.protector\.set_endpoint\(None\)/);

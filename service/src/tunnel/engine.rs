@@ -810,10 +810,26 @@ impl Tunnel {
 
         self.protector.set_endpoint(Some(endpoint));
         if !self.protector.endpoint_ready() {
+            if !matches!(phase, Phase::Connected | Phase::Repairing) {
+                self.protector.set_endpoint(None);
+            }
             return Err(Problem::with_message(
                 Code::EndpointUnreachable,
                 "Не удалось определить адрес VPN-сервера.",
             ));
+        }
+
+        if matches!(phase, Phase::Connected | Phase::Repairing) && switch.requested {
+            self.protector.reconcile();
+            let state = self.protector.switch_status();
+            let filters = self.protector.filters();
+            if state.state != "active" || !state.blocking || !filters.verified {
+                return Err(Problem::with_message(
+                    Code::KillSwitchFailed,
+                    "Не удалось подтвердить защиту сети после обновления адреса.",
+                ));
+            }
+            self.update(|report| report.kill_switch = true);
         }
         Ok(self.report())
     }

@@ -83,7 +83,7 @@ test('retries use Android backoff and cap at twenty seconds', async () => {
   assert.equal([...app.jobs.values()][0].delay, 20_000);
 });
 
-test('missing network waits without consuming a retry attempt', async () => {
+test('missing public route waits without consuming a retry attempt', async () => {
   const app = harness();
   app.network = false;
   app.controller.start();

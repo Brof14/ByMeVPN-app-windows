@@ -141,7 +141,7 @@ const autoReconnectController = autoReconnectApi?.create({
   isConnected: () => state.vpnConnected === true,
   isBusy: () => state.connectionBusy || state.serverSwitchBusy,
   getSessionKey: () => state.sessionEpoch,
-  hasNetwork: () => invoke('physical_network_available'),
+  hasNetwork: () => invoke('public_route_available'),
   connect: () => toggleVpn(false, { autoReconnect: true, silent: true })
 }) || { start: () => false, cancel: () => {} };
 
@@ -2983,9 +2983,8 @@ async function checkVpnStatus() {
   }
 }
 
-// A dropped tunnel is reported once and waits for the user. The service still
-// repairs a running tunnel on its own; the window never reconnects or switches
-// servers without a click.
+// A confirmed tunnel drop starts the user-configured reconnect policy. The
+// native watchdog observes network changes but never creates a new VPN session.
 function handleServerDrop(proof) {
   state.drops += 1;
   if (state.timerInterval) {

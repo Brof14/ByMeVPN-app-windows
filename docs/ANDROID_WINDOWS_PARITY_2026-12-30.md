@@ -26,7 +26,7 @@ The schedule matches Android ReconnectPolicy.RETRY_BACKOFF_MS:
 | 4 | 12 s |
 | 5+ | 20 s |
 
-Windows also waits for a physical internet route before attempting a connection. Periods without a route do not consume a retry attempt. Manual actions, disabling the preference and changing account session cancel pending retries.
+Windows checks for a public IPv4 route with GetBestInterface before attempting a connection. This is a route-presence hint, not proof of internet reachability; periods without a route do not consume a retry attempt. Manual actions, disabling the preference and changing account session cancel pending retries.
 
 ### Direct routing
 

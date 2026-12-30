@@ -79,7 +79,7 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 let _ = crate::updater::startup_recovery(&recovery).await;
             });
-            // Keep the tray icon and physical-network observation current.
+            // Keep tray state and public-route observations current.
             // The native watchdog never creates a new VPN session; a confirmed
             // drop is retried by the user-configured UI policy.
             let watchdog = app.handle().clone();
@@ -162,7 +162,7 @@ fn main() {
             protection::service_health,
             protection::service_logs,
             protection::kill_switch_set,
-            net_watch::physical_network_available,
+            net_watch::public_route_available,
             protection::service_status,
             protection::diagnostics_report,
             repair::vpn_repair,

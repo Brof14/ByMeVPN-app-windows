@@ -71,7 +71,7 @@ are **not yet executed**.
 
 ## 5. Current automated coverage
 
-- Frontend source/behaviour contracts: 172 tests.
+- Frontend source/behaviour contracts: 269 tests (latest measured Node test-runner total; the current PR run must remain green).
 - Service crate: protocol, state machine, filter plan and path-pinning tests
   plus the WFP/IPC integration job described above.
 - Rust unit tests: configuration generation, routing classification, update

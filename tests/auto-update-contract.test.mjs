@@ -10,6 +10,7 @@ const updater = read('src-tauri/src/updater.rs');
 const state = read('src-tauri/src/update_state.rs');
 const main = read('src-tauri/src/main.rs');
 const service = read('src-tauri/src/service.rs');
+const settings = read('src-tauri/src/settings.rs');
 const html = read('ui/index.html');
 const app = read('ui/app.js');
 const config = JSON.parse(read('src-tauri/tauri.conf.json'));
@@ -152,7 +153,7 @@ test('an update runs inside the application, never in a second window', () => {
 });
 
 test('background updates always run and have no redundant switch', () => {
-  assert.match(service, /"backgroundUpdates": true,/);
+  assert.match(settings, /"backgroundUpdates": true,/);
   assert.doesNotMatch(html, /id="set-background-updates"/);
   assert.doesNotMatch(html, /data-i18n="background_updates_title"/);
   assert.doesNotMatch(app, /handleSettingChange\('backgroundUpdates'/);

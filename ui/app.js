@@ -2178,66 +2178,12 @@ function localizedToast(text) {
 }
 
 function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false) {
-  const reason = String(sub?.trial_unavailable_reason ?? sub?.trialUnavailableReason ?? '');
-  if (!sub || sub.status === 'unknown') {
-    return {
-      heading: subscriptionBusy
-        ? uiText('Проверяем подписку…', 'Checking subscription…')
-        : uiText('Не удалось проверить подписку', 'Could not check subscription'),
-      description: subscriptionBusy
-        ? uiText('Загружаем данные аккаунта.', 'Loading account details.')
-        : uiText('Повторите проверку, чтобы обновить данные аккаунта.', 'Retry to refresh your account details.'),
-      button: subscriptionBusy
-        ? uiText('Проверяем…', 'Checking…')
-        : uiText('Повторить проверку', 'Retry status check'),
-      action: 'refresh', disabled: subscriptionBusy
-    };
-  }
-  if (trialBusy) {
-    return {
-      heading: uiText('7 дней за 10 ₽', '7 days for 10 RUB'),
-      description: uiText('7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.',
-        '7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.'),
-      button: uiText('Создаём счёт…', 'Preparing payment…'), action: 'trial', disabled: true
-    };
-  }
-  if (reason === 'trial_already_used') {
-    return {
-      heading: uiText('Пробный период использован', 'Trial period used'),
-      description: uiText('Пробный период уже использован. Выберите тариф, чтобы продолжить пользоваться VPN.',
-        'Your introductory period has been used. Choose a plan to continue using VPN.'),
-      button: uiText('Посмотреть тарифы', 'View plans'),
-      action: 'plans', disabled: false
-    };
-  }
-  if (reason === 'trial_activation_pending') {
-    return {
-      heading: uiText('Проверяем активацию', 'Checking activation'),
-      description: uiText('Обновите статус через некоторое время.', 'Refresh your status in a little while.'),
-      button: uiText('Обновить статус', 'Refresh status'), action: 'refresh', disabled: false
-    };
-  }
-  if (['eligibility_check_unavailable', 'device_confirmation_required', 'subscription_check_unavailable'].includes(reason)) {
-    return {
-      heading: uiText('Подписка не активна', 'Subscription inactive'),
-      description: uiText('Не удалось проверить доступность предложения. Попробуйте ещё раз.',
-        'Could not verify offer eligibility. Please try again.'),
-      button: uiText('Обновить статус', 'Refresh status'), action: 'refresh', disabled: false
-    };
-  }
-  if (sub.trial_available === true) {
-    return {
-      heading: uiText('7 дней за 10 ₽', '7 days for 10 RUB'),
-      description: uiText('7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.',
-        '7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.'),
-      button: uiText('Оформить за 10 ₽', 'Get started · 10 RUB'), action: 'trial', disabled: false
-    };
-  }
-  return {
-    heading: uiText('Доступ не активен', 'Access inactive'),
-    description: uiText('Выберите подходящий тариф.', 'Choose a plan that works for you.'),
-    button: uiText('Посмотреть тарифы', 'View plans'), action: 'plans', disabled: false
-  };
+  return window.ByMeVPNAccessPresentation.homeNoPlan(
+    sub,
+    trialBusy,
+    subscriptionBusy,
+    uiText
+  );
 }
 
 function updateNoPlanPresentation() {
@@ -2282,35 +2228,15 @@ function handleHomeNoPlanAction() {
 }
 
 function trialPagePresentation(sub, checking = false, activating = false, signedIn = true, offer = null) {
-  const reason = String(sub?.trial_unavailable_reason ?? sub?.trialUnavailableReason ?? '');
-  const unknown = !sub || sub.status === 'unknown' || subscriptionExpired(sub);
-  const hasAccess = ['active', 'trial', 'grace'].includes(sub?.status) && !subscriptionExpired(sub);
-  const alreadyUsed = reason === 'trial_already_used';
-  const offerTrial = Boolean(sub && !hasAccess && !unknown && sub.trial_available === true);
-  const checkoutEnabled = offer?.checkout_enabled === true && offer?.available === true;
-  const canPay = Boolean(signedIn && offerTrial && checkoutEnabled && !checking && !activating);
-  const heading = hasAccess ? uiText('Подписка активна', 'Subscription active')
-    : alreadyUsed ? uiText('Пробный период использован', 'Introductory offer used')
-      : offerTrial ? uiText('7 дней за 10 ₽', '7 days for 10 RUB')
-        : checking ? uiText('Проверяем предложение', 'Checking offer')
-          : uiText('Пробный период недоступен', 'Offer unavailable');
-  const description = hasAccess
-    ? uiText('Доступ уже активен. Управляйте подпиской на главном экране.', 'Access is already active. Manage your subscription from the home screen.')
-    : alreadyUsed
-      ? uiText('Предложение можно использовать один раз. Выберите основной тариф, чтобы продолжить пользоваться ByMeVPN.', 'The introductory offer is available once. Choose a regular plan to continue using ByMeVPN.')
-      : offerTrial
-        ? uiText('Полный доступ на 7 дней для 2 устройств. Оплата проходит напрямую через защищённую страницу ЮKassa — Telegram для покупки не нужен.', 'Full access for 7 days on 2 devices. Payment opens directly through YooKassa secure checkout; Telegram is not required.')
-        : checking
-          ? uiText('Проверяем доступность предложения для вашего аккаунта.', 'Checking offer availability for your account.')
-          : uiText('Для продолжения выберите основной тариф или обновите статус аккаунта.', 'Choose a regular plan or refresh your account status to continue.');
-  return {
-    heading, description, offerTrial, checkoutEnabled, canPay, alreadyUsed, hasAccess,
-    showCheckout: Boolean(canPay),
-    payDisabled: !canPay || activating,
-    payLabel: activating ? uiText('Создаём счёт…', 'Preparing payment…') : uiText('Оплатить 10 ₽', 'Pay 10 RUB'),
-    showCheck: Boolean(offerTrial && checkoutEnabled),
-    showPlans: true
-  };
+  return window.ByMeVPNAccessPresentation.trialPage(
+    sub,
+    checking,
+    activating,
+    signedIn,
+    offer,
+    subscriptionExpired,
+    uiText
+  );
 }
 
 function updateTrialScreen() {
@@ -3351,37 +3277,7 @@ function automaticServerSubtitle() {
 }
 
 function serverLatencyPresentation(server) {
-  const measured = Number(server?.ping) || 0;
-  const rtt = Number(server?.rtt_ms) || 0;
-  const latency = measured > 0 ? measured : rtt > 0 ? rtt : measured;
-  const tone = latency > 0 ? (latency <= 200 ? 'measured' : latency <= 350 ? 'medium' : 'slow')
-    : latency === -2 ? 'failed'
-      : latency === -3 ? 'checking'
-        : latency === -4 ? 'queued' : 'unknown';
-  const label = latency > 0 ? `${latency} ms`
-    : latency === -2 ? uiText('Не удалось измерить', 'Could not measure')
-      : latency === -3 ? uiText('Проверяем…', 'Checking…')
-        : latency === -4 ? uiText('В очереди', 'Queued')
-          : uiText('Не проверен', 'Not tested');
-  // The value is the median of several handshakes, never the luckiest one. The
-  // range and the share of failed attempts travel with it, so a jumpy
-  // connection is visible instead of being hidden behind one number.
-  const min = Number(server?.rtt_min_ms) || 0;
-  const max = Number(server?.rtt_max_ms) || 0;
-  const loss = Number(server?.rtt_loss_percent) || 0;
-  const viaVpn = server?.ping_method === 'vpn_https';
-  const range = min > 0 && max > min ? uiText(`, от ${min} до ${max} ms`, `, ${min} to ${max} ms`) : '';
-  const unstable = loss > 0
-    ? uiText(`, не ответило ${loss}% попыток`, `, ${loss}% of attempts did not answer`)
-    : '';
-  const title = latency > 0
-    ? (viaVpn
-      ? uiText(`Задержка через VPN: медиана ${latency} ms${range}${unstable}`,
-        `Latency through the VPN: median ${latency} ms${range}${unstable}`)
-      : uiText(`Сетевая задержка до сервера (TCP): медиана ${latency} ms${range}${unstable}`,
-        `Round trip to the server (TCP): median ${latency} ms${range}${unstable}`))
-    : label;
-  return { latency, tone, label, title, aria: latency > 0 ? `${title}` : label };
+  return window.ByMeVPNServerLatencyPresentation(server, uiText);
 }
 
 // Windows draws no colour flag emoji, so a flag is painted in CSS from the ISO

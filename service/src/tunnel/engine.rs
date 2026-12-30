@@ -785,19 +785,30 @@ impl Tunnel {
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
         let switch = self.protector.switch_status();
 
-        if matches!(phase, Phase::Connected | Phase::Repairing) && switch.requested {
-            self.protector.reconcile();
-            let blocking = self.protector.switch_status().blocking;
-            self.update(|report| report.kill_switch = blocking);
-            return Ok(());
-        }
-
-        if phase == Phase::Connected && network_ready && !switch.requested && switch.blocking {
-            if let Err(message) = self.protector.disarm() {
-                let still_blocking = self.protector.switch_status().blocking;
-                self.update(|report| report.kill_switch = still_blocking);
-                return Err(Problem::with_message(Code::KillSwitchFailed, message));
+        if matches!(phase, Phase::Connected | Phase::Repairing) {
+            if switch.requested {
+                self.protector.reconcile();
+                let blocking = self.protector.switch_status().blocking;
+                self.update(|report| report.kill_switch = blocking);
+                return Ok(());
             }
+
+            if switch.blocking {
+                if phase == Phase::Connected && network_ready {
+                    if let Err(message) = self.protector.disarm() {
+                        let still_blocking = self.protector.switch_status().blocking;
+                        self.update(|report| report.kill_switch = still_blocking);
+                        return Err(Problem::with_message(Code::KillSwitchFailed, message));
+                    }
+                    self.update(|report| report.kill_switch = false);
+                    return Ok(());
+                }
+                self.stop_owned()?;
+                return Ok(());
+            }
+
+            // A connected or repairing tunnel without requested/blocking WFP
+            // state is valid; never stop it merely because the watchdog ran.
             self.update(|report| report.kill_switch = false);
             return Ok(());
         }

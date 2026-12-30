@@ -60,6 +60,15 @@ test('no-plan shield keeps the Android 130dp compact and 210dp full-size rules',
 });
 
 
+test('auto-reconnect is a primary connection setting rather than an advanced Windows option', () => {
+  const html = read('ui/index.html');
+  const settings = html.split('id="tab-settings"')[1].split('id="tab-devices"')[0];
+  const advanced = html.split('id="tab-advanced"')[1].split('id="tab-split-tunnel"')[0];
+  assert.match(settings, /id="set-auto-reconnect"/);
+  assert.doesNotMatch(advanced, /id="set-auto-reconnect"/);
+  assert.match(html, /autoconnect_title.*Автоподключение при входе/);
+});
+
 test('desktop home uses an Android-aligned two-column hierarchy and collapses for compact windows', () => {
   const desktop = read('ui/desktop-layout.css');
   assert.match(desktop, /#tab-home \.home-state-box:not\(\.hidden\)\s*\{[\s\S]*?grid-column:\s*1/);

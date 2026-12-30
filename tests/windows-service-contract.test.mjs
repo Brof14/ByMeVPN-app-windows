@@ -152,6 +152,13 @@ test('EndpointClear cannot disarm WFP outside the tunnel lifecycle', () => {
   assert.doesNotMatch(runtime, /Command::EndpointClear => \{\s*if self\.protector\.switch_status\(\)\.requested/);
 });
 
+test('disabling Kill Switch in Failed/Idle state must clean the network before removing WFP', () => {
+  const lifecycle = engine.split('pub fn set_kill_switch(')[1].split('/// Stops the tunnel and returns the machine')[0];
+  assert.match(lifecycle, /else if matches!\(phase, Phase::Connected \| Phase::Repairing\)/);
+  assert.match(lifecycle, /else if phase != Phase::Idle \|\| was_enabled \|\| requested \{\s*self\.stop_owned\(\)\?/);
+  assert.doesNotMatch(lifecycle, /else \{\s*if was_enabled \|\| requested \{\s*self\.protector\.disarm\(\)/);
+});
+
 test('manual Kill Switch changes update the tunnel lifecycle before stop', () => {
   assert.match(engine, /pub fn set_kill_switch\(&self, enabled: bool\)/);
   assert.match(engine, /self\.protector\.arm\(\)[\s\S]*?report\.kill_switch = true/);

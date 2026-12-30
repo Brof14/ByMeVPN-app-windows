@@ -59,8 +59,8 @@ test('GeoIP and GeoSite are pinned to Android routing-data release and verified 
 });
 
 test('Kill Switch and auto-reconnect preferences are validated as booleans', () => {
-  const service = read('src-tauri/src/service.rs');
-  assert.ok(service.includes('"autoReconnect" | "backgroundUpdates"'));
-  assert.ok(service.includes('assert!(validate_setting("killSwitch", &json!(true)).is_ok());'));
-  assert.ok(service.includes('"autoReconnect": true'));
+  const settings = read('src-tauri/src/settings.rs');
+  assert.ok(settings.includes('"autoReconnect" | "backgroundUpdates"'));
+  assert.ok(settings.includes('assert!(validate_setting("killSwitch", &json!(true)).is_ok());'));
+  assert.ok(settings.includes('"autoReconnect": true'));
 });

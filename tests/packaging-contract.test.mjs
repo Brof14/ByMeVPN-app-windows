@@ -95,6 +95,15 @@ test('main-branch preview exposes whether Authenticode was actually applied', ()
   assert.match(ci, /NOT CONFIGURED for this build/);
   assert.match(ci, /Do not bypass SmartScreen or other security warnings/);
 });
+
+test('Authenticode signing refuses partial packages and always removes the PFX', () => {
+  const signer = read('scripts/sign-binaries.ps1');
+  assert.match(signer, /Expected exactly one payload-appended installer/);
+  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$installerFiles\[0\]\.FullName\)/);
+  assert.match(signer, /Required Authenticode target is missing/);
+  assert.match(signer, /\$signature\.Status -ne 'Valid' -or -not \$signature\.SignerCertificate/);
+  assert.match(signer, /finally \{[\s\S]*?Remove-Item -LiteralPath \$pfx -Force/);
+});
 test('upgrade smoke uses the same --update handoff as the in-app updater', () => {
   const script = read('scripts/update-upgrade-smoke.ps1');
   const setup = read('setup/src/main.rs');

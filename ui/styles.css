@@ -3332,7 +3332,7 @@ button:disabled, input:disabled {
 .server-favorite-star {
   margin-inline-start: auto;
   padding: 6px 8px;
-  color: #7f93b3;
+  color: var(--text-muted);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -3355,7 +3355,7 @@ button:disabled, input:disabled {
 .support-report-panel.hidden { display: none; }
 .support-report-hint {
   margin: 0;
-  color: #9db0cc;
+  color: var(--text-secondary);
   font-size: 13px;
   line-height: 1.45;
 }
@@ -3367,7 +3367,7 @@ button:disabled, input:disabled {
   border-radius: 10px;
   border: 1px solid rgba(120, 160, 220, .28);
   background: rgba(7, 15, 30, .72);
-  color: #dbe8ff;
+  color: var(--text-primary);
   font: 12px/1.5 ui-monospace, Consolas, monospace;
 }
 .support-report-actions {
@@ -3380,7 +3380,7 @@ button:disabled, input:disabled {
   border-radius: 10px;
   border: 1px solid rgba(120, 160, 220, .35);
   background: transparent;
-  color: #dbe8ff;
+  color: var(--text-primary);
   cursor: pointer;
 }
 #vpn-power-ring:focus-visible, #vpn-power-ring-off:focus-visible {

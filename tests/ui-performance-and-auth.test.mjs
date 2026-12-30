@@ -73,6 +73,17 @@ test('auth field icons are bounded and feedback styles exist', () => {
   assert.match(css, /\.auth-field-error,\s*\n\.auth-form-error\s*\{[^}]*color:\s*#ff8f96/s);
 });
 
+test('the desktop and mobile styles no longer carry the retired sapphire palette', () => {
+  for (const file of ['ui/styles.css', 'ui/mobile-parity.css', 'ui/desktop-layout.css', 'ui/winter.css']) {
+    const sheet = read(file);
+    assert.doesNotMatch(
+      sheet,
+      /#(?:030a1a|040c1e|07122a|0a1836|0c1d40|0e2046|10244a|13264c|152b55|16294c|172734|1a2b4c|1b3664|1d3359|243a63|2b4d82|35548a|4a4f4d|6d86ab|7186a7|7f93b3|8296b5|8598b6|8da2c0|9db0cc|a8bacf|b5c6df|cfe1f7|dbe8ff|f2f7ff|f3f8ff|f5f9ff)\\b/i,
+      file
+    );
+  }
+});
+
 test('advanced service status uses one IPC snapshot and polls only while visible', () => {
   const app = read('ui/app.js');
   assert.match(app, /if \(tabId === 'tab-advanced'\) void refreshAdvancedStatus\(\)/);

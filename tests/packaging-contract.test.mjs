@@ -102,7 +102,6 @@ test('main-branch signing happens before payload embedding and installer signing
     releasePayloadSign < releaseBuildSetup && releaseBuildSetup < releaseInstallerSign);
   assert.ok(setupBuild >= 0 && setupBuild < check && check >= 0 && payloadSign > check && buildSetup > payloadSign &&
     installerSign > buildSetup && smokeStep > installerSign && packageStep > smokeStep);
-    installerSign > buildSetup && smokeStep > installerSign && packageStep > smokeStep);
   assert.match(ci, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Payload/);
   assert.match(ci, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Installer/);
   assert.match(signer, /ValidateSet\('Payload', 'Installer'\)/);

@@ -33,6 +33,7 @@ const state = {
     ping: 0
   },
   autoSelectedServer: null,
+  autoReconnectPending: false,
   selectedDevicesCount: 2,
   selectedPlanCode: 'month',
   vpnConnected: false,
@@ -144,6 +145,7 @@ const autoReconnectController = typeof window.ByMeVpnAutoReconnect === 'function
       updateVpnUi();
     },
     onStopped: () => {
+      state.autoReconnectPending = false;
       if (state.vpnConnected) {
         state.connectionError = null;
         updateVpnUi();
@@ -2818,7 +2820,10 @@ async function cancelVpnConnect() {
 // VPN starts and stops only from a user action. A failed attempt is shown as
 // an error; it is never retried in the background.
 async function toggleVpn(allowServerSwitch = false, automaticReconnect = false) {
-  if (!automaticReconnect) autoReconnectController.cancel('user-action');
+  if (!automaticReconnect) {
+    autoReconnectController.cancel('user-action');
+    state.autoReconnectPending = false;
+  }
   if (state.connectionBusy) {
     if (canCancelConnect()) await cancelVpnConnect();
     return;
@@ -3013,7 +3018,9 @@ function handleServerDrop(proof) {
   state.vpnConnected = false;
   state.vpnVerified = false;
   state.vpnPhase = 'idle';
-  const retrying = state.settings.autoReconnect === true && autoReconnectController.start();
+  state.autoReconnectPending = state.settings.autoReconnect === true;
+  const retrying = state.autoReconnectPending && autoReconnectController.start();
+  if (!retrying) state.autoReconnectPending = false;
   state.connectionError = retrying
     ? uiText(I18N.ru.auto_reconnect_retry, I18N.en.auto_reconnect_retry)
     : proof === 'network_recovery_required'
@@ -5583,11 +5590,12 @@ async function handleSettingChange(key, value) {
     if (key === 'autoReconnect') {
       if (!value) {
         autoReconnectController.cancel('disabled');
+        state.autoReconnectPending = false;
         if (!state.vpnConnected) {
           state.connectionError = uiText(I18N.ru.auto_reconnect_manual, I18N.en.auto_reconnect_manual);
           updateVpnUi();
         }
-      } else if (!state.vpnConnected && state.drops > 0) {
+      } else if (!state.vpnConnected && state.autoReconnectPending) {
         autoReconnectController.start();
       }
     }

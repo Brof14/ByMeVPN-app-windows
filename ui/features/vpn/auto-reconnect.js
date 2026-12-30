@@ -44,7 +44,7 @@
       if (!this.active || generation !== this.generation) return;
       this.timer = this.schedule(() => {
         this.timer = null;
-        void this.run(generation);
+        return this.run(generation);
       }, delay);
     }
 

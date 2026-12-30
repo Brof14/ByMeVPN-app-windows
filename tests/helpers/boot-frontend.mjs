@@ -19,5 +19,6 @@ export function bootFrontend(context, runInContext) {
   runInContext(readUiFile('core/i18n.js'), context);
   runInContext(readUiFile('core/bridge.js'), context);
   runInContext(readUiFile('features/vpn/auto-reconnect.js'), context);
+  runInContext(readUiFile('features/winter/winter.js'), context);
   runInContext(readUiFile('app.js'), context);
 }

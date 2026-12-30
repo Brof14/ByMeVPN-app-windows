@@ -4020,71 +4020,18 @@ function handleWhitelistAgain() {
   updateWhitelistScreen();
 }
 
-// ---------- Winter experience (snowfall, countdown, flyby, New Year) ----------
-let winterCountdownTimer = null;
-
+// The winter layer is isolated from connection, account and payment state.
 function initWinterExperience() {
-  const snow = document.getElementById('winter-snow');
-  if (snow && !snow.childElementCount) {
-    const crystals = ['❄', '✻', '❅', '❆', '❄', '•', '❄', '✻'];
-    for (let i = 0; i < 14; i += 1) {
-      const flake = document.createElement('span');
-      flake.className = 'winter-snowflake' + (i % 4 === 0 ? ' crystal' : '');
-      flake.textContent = crystals[i % crystals.length];
-      const size = 2 + (i * 5) % 6;
-      flake.style.left = `${(i * 37 + 13) % 100}%`;
-      flake.style.fontSize = `${size}px`;
-      flake.style.opacity = String(0.28 + ((i * 11) % 48) / 100);
-      flake.style.animationDuration = `${9 + (i * 7) % 17}s, ${6 + (i * 5) % 11}s`;
-      flake.style.animationDelay = `${-((i * 19) % 26)}s, ${-((i * 13) % 14)}s`;
-      flake.style.setProperty('--drift', `${-42 + (i * 23) % 84}px`);
-      snow.appendChild(flake);
-    }
-  }
-  const pause = () => document.documentElement.classList.toggle('winter-paused', document.hidden);
-  document.addEventListener('visibilitychange', pause);
-  pause();
-  updateWinterClock();
-  if (!winterCountdownTimer) winterCountdownTimer = setInterval(updateWinterClock, 60000);
-
+  window.ByMeVPNWinter?.init(uiText);
 }
 
 function winterCalendar(now) {
-  const isNewYearDay = now.getMonth() === 0 && now.getDate() === 1;
-  const celebrationWindow = isNewYearDay && now.getHours() < 6;
-  return { isNewYearDay, celebrationWindow };
+  return window.ByMeVPNWinter?.winterCalendar(now) ||
+    { isNewYearDay: false, celebrationWindow: false };
 }
 
 function updateWinterClock() {
-  const now = new Date();
-  const { isNewYearDay, celebrationWindow } = winterCalendar(now);
-  const countdown = document.getElementById('winter-countdown');
-  const celebration = document.getElementById('winter-celebration');
-  const atmosphere = document.getElementById('winter-atmosphere');
-  atmosphere?.classList.toggle('active', isNewYearDay);
-  if (isNewYearDay) {
-    countdown?.classList.add('hidden');
-    celebration?.classList.remove('hidden');
-    const note = document.getElementById('winter-celebration-note');
-    if (note) note.textContent = celebrationWindow
-      ? uiText('Пусть этот год начнётся ярко.', 'Let the year begin with a little magic.')
-      : uiText('Спасибо, что вы с ByMeVPN.', 'Thank you for being with ByMeVPN.');
-    return;
-  }
-  celebration?.classList.add('hidden');
-  countdown?.classList.remove('hidden');
-  const next = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0, 0);
-  const left = Math.max(0, next.getTime() - now.getTime());
-  const days = Math.floor(left / 86400000);
-  const hours = Math.floor(left / 3600000) % 24;
-  const minutes = Math.floor(left / 60000) % 60;
-  const pad = n => String(n).padStart(2, '0');
-  const d = document.getElementById('winter-days');
-  const h = document.getElementById('winter-hours');
-  const m = document.getElementById('winter-minutes');
-  if (d) d.textContent = pad(days);
-  if (h) h.textContent = pad(hours);
-  if (m) m.textContent = pad(minutes);
+  window.ByMeVPNWinter?.updateClock(uiText);
 }
 
 async function handlePayYooKassa() {

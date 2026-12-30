@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const js = read('ui/app.js');
+const runtimeJs = loadAppVmSource();
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 
@@ -62,6 +64,7 @@ test('no invented German server or unsupported no-advertising promise on the hom
 
 test('automatic selection shows the server actually assigned by the backend', () => {
   const context = createContext({
+    __bymeModules: appVmModules,
     document: {
       documentElement: { lang: 'ru' },
       getElementById: () => null,
@@ -77,7 +80,7 @@ test('automatic selection shows the server actually assigned by the backend', ()
     setInterval,
     clearInterval
   });
-  runInContext(js, context);
+  runInContext(runtimeJs, context);
   runInContext("state.vpnConnected = true; state.selectedServer.code = 'auto'; state.metrics.server_name = 'deGermany';", context);
   assert.equal(runInContext('automaticServerSubtitle()', context), 'Выбран сервер: deGermany');
   runInContext("state.settings.language = 'en';", context);

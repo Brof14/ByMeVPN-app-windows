@@ -46,7 +46,6 @@ const invoke = async (cmd, args = {}) => {
 
 // State Store
 const state = createAppState();
-};
 
 const autoReconnectApi = typeof window !== 'undefined' ? window.ByMeVPNAutoReconnect : null;
 const autoReconnectController = autoReconnectApi?.create({

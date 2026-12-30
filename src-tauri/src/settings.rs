@@ -112,28 +112,29 @@ pub(crate) fn validate_setting(key: &str, value: &Value) -> Result<(), String> {
 mod tests {
     use super::*;
 
-        fn settings_are_type_safe_and_unsupported_features_stay_disabled() {
-            assert!(validate_setting("bypassRu", &json!(true)).is_ok());
-            assert!(validate_setting("bypassRu", &json!("true")).is_err());
-            assert!(validate_setting("stayConnectedInBackground", &json!(true)).is_ok());
-            assert!(validate_setting("stayConnectedInBackground", &json!("yes")).is_err());
-            assert!(validate_setting("selectedServerCode", &json!("node_de-1")).is_ok());
-            assert!(validate_setting("selectedServerCode", &json!("../settings")).is_err());
-            assert!(validate_setting("killSwitch", &json!(true)).is_ok());
-            assert!(validate_setting("killSwitch", &json!(false)).is_ok());
-            assert!(validate_setting("killSwitch", &json!("true")).is_err());
-            assert!(validate_setting("autoReconnect", &json!(true)).is_ok());
-            assert!(validate_setting("autoReconnect", &json!(false)).is_ok());
-            assert!(validate_setting("autoReconnect", &json!("true")).is_err());
-            assert!(validate_setting("adBlock", &json!("unknown")).is_err());
-            assert!(validate_setting("language", &json!("fr")).is_err());
-            assert!(validate_setting("language", &json!("system")).is_ok());
-            assert_eq!(default_settings()["language"], "system");
-            assert!(validate_setting("dnsMode", &json!("adguard")).is_ok());
-            assert!(validate_setting("dnsMode", &json!("fake")).is_err());
-            assert_eq!(default_settings()["bypassRu"], true);
-            assert_eq!(default_settings()["autoReconnect"], true);
-            assert_eq!(default_settings()["stayConnectedInBackground"], true);
-            assert_eq!(default_settings()["adBlock"], "recommended");
-        }
+    #[test]
+    fn settings_are_type_safe_and_unsupported_features_stay_disabled() {
+        assert!(validate_setting("bypassRu", &json!(true)).is_ok());
+        assert!(validate_setting("bypassRu", &json!("true")).is_err());
+        assert!(validate_setting("stayConnectedInBackground", &json!(true)).is_ok());
+        assert!(validate_setting("stayConnectedInBackground", &json!("yes")).is_err());
+        assert!(validate_setting("selectedServerCode", &json!("node_de-1")).is_ok());
+        assert!(validate_setting("selectedServerCode", &json!("../settings")).is_err());
+        assert!(validate_setting("killSwitch", &json!(true)).is_ok());
+        assert!(validate_setting("killSwitch", &json!(false)).is_ok());
+        assert!(validate_setting("killSwitch", &json!("true")).is_err());
+        assert!(validate_setting("autoReconnect", &json!(true)).is_ok());
+        assert!(validate_setting("autoReconnect", &json!(false)).is_ok());
+        assert!(validate_setting("autoReconnect", &json!("true")).is_err());
+        assert!(validate_setting("adBlock", &json!("unknown")).is_err());
+        assert!(validate_setting("language", &json!("fr")).is_err());
+        assert!(validate_setting("language", &json!("system")).is_ok());
+        assert_eq!(default_settings()["language"], "system");
+        assert!(validate_setting("dnsMode", &json!("adguard")).is_ok());
+        assert!(validate_setting("dnsMode", &json!("fake")).is_err());
+        assert_eq!(default_settings()["bypassRu"], true);
+        assert_eq!(default_settings()["autoReconnect"], true);
+        assert_eq!(default_settings()["stayConnectedInBackground"], true);
+        assert_eq!(default_settings()["adBlock"], "recommended");
+    }
 }

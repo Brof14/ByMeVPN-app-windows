@@ -119,6 +119,14 @@ test('Authenticode signing is enabled only with a complete certificate pair', ()
   assert.match(release, /WINDOWS_CERTIFICATE_BASE64: \$\{\{ secrets\.WINDOWS_CERTIFICATE_BASE64 \}\}/);
 });
 
+test('the payload-appended setup installer is signed before final checksums are generated', () => {
+  const signer = read('scripts/sign-binaries.ps1');
+  const release = read('.github/workflows/release.yml');
+  assert.match(signer, /src-tauri\/target\/release\/bundle\/setup/);
+  assert.match(signer, /Get-AuthenticodeSignature/);
+  assert.ok(release.indexOf('Sign GUI, service and installer') < release.indexOf('Package .exe installer, checksums and update manifest'));
+});
+
 test('Telegram login ticket is never sent in a URL on server errors', () => {
   const check = native.split('pub async fn telegram_check_session(')[1]
     .split('#[tauri::command]')[0];

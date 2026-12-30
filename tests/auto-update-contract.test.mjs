@@ -17,6 +17,7 @@ const setupConfig = JSON.parse(read('setup/tauri.conf.json'));
 const installer = read('setup/src/install.rs');
 const setupMain = read('setup/src/main.rs');
 const payload = read('setup/src/payload.rs');
+const buildSetup = read('scripts/build-setup.ps1');
 const setupPage = read('setup-ui/index.html');
 
 test('the download path stays private, verified and resumable', () => {
@@ -69,8 +70,11 @@ test('the installer replaces the files itself and confirms the handoff', () => {
   // a mixture of old and new binaries.
   assert.match(installer, /\.setup-staging/);
   assert.match(installer, /fn move_into_place\(staging: &Path, destination: &Path\)/);
-  // The uninstaller is the installer without its payload.
-  assert.match(payload, /pub fn copy_image_without_payload/);
+  // The uninstaller is an independent signed setup executable in the ZIP.
+  // Its uninstall path exits before parsing the self-extractor payload footer.
+  assert.match(buildSetup, /Copy-Item -LiteralPath \\$setup -Destination \\(Join-Path \\$payload 'Uninstall\\.exe'\\)/);
+  assert.match(installer, /let uninstaller = directory\\.join\\(UNINSTALLER\\)/);
+  assert.match(setupMain, /Uninstall mode never parses the installer's footer or embedded archive/);
   // Whatever happened, the user ends up with a running application.
   assert.match(setupMain, /install::launch\(&directory\);/);
 });

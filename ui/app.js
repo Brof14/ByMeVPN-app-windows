@@ -22,12 +22,15 @@ const autoReconnectController = typeof window.ByMeVpnAutoReconnect === 'function
       state.connectionError = uiText(I18N.ru.auto_reconnect_retry, I18N.en.auto_reconnect_retry);
       updateVpnUi();
     },
-    onStopped: () => {
+    onStopped: reason => {
       state.autoReconnectPending = false;
       if (state.vpnConnected) {
         state.connectionError = null;
-        updateVpnUi();
+      } else if (reason === 'ineligible' &&
+          state.connectionError === I18N.ru.auto_reconnect_retry) {
+        state.connectionError = uiText(I18N.ru.auto_reconnect_manual, I18N.en.auto_reconnect_manual);
       }
+      updateVpnUi();
     }
   })
   : { start: () => false, cancel: () => false };
@@ -1779,8 +1782,8 @@ async function cancelVpnConnect() {
   await invoke('vpn_cancel_connect').catch(() => {});
 }
 
-// VPN starts and stops only from a user action. A failed attempt is shown as
-// an error; it is never retried in the background.
+// Manual VPN actions are user-driven. A confirmed unexpected disconnect may
+// start the separate, cancellable Android-aligned recovery controller.
 async function toggleVpn(allowServerSwitch = false, automaticReconnect = false) {
   if (!automaticReconnect) {
     autoReconnectController.cancel('user-action');
@@ -2430,6 +2433,8 @@ function updateVpnUi() {
         ? (state.cancelRequested
           ? uiText('Отмена…', 'Canceling…')
           : uiText('Подключение…', 'Connecting…'))
+      : state.autoReconnectPending
+        ? uiText('Восстанавливаем соединение…', 'Restoring connection…')
       : state.connectionError
         ? uiText('Не удалось подключиться', 'Could not connect')
       : uiText('VPN выключен', 'VPN off');
@@ -2449,11 +2454,14 @@ function updateVpnUi() {
         uiText('Останавливаем соединение…', 'Stopping the connection…') :
       state.vpnPhase === 'connecting' ?
         uiText('Нажмите ещё раз, чтобы отменить', 'Tap again to cancel') :
-        uiText('Нажмите, чтобы подключиться', 'Click to connect');
+      state.autoReconnectPending
+        ? uiText('Восстанавливаем подключение автоматически', 'Automatically restoring the connection')
+        : uiText('Нажмите, чтобы подключиться', 'Click to connect');
     if (btn) btn.textContent = state.vpnPhase === 'connecting' ?
         uiText('Подключаемся...', 'Connecting...') : state.vpnPhase === 'disconnecting' ?
-          uiText('Отключаем...', 'Disconnecting...') : state.connectionError ?
-            uiText('Повторить', 'Try again') : uiText('Подключиться', 'Connect');
+          uiText('Отключаем...', 'Disconnecting...') : state.autoReconnectPending
+            ? uiText('Повторить сейчас', 'Retry now') : state.connectionError ?
+              uiText('Повторить', 'Try again') : uiText('Подключиться', 'Connect');
     ringOff?.classList.remove('ring-off');
     ringOff?.classList.add('ring-ready');
     promoBox?.classList.add('hidden');
@@ -2469,10 +2477,11 @@ function updateVpnUi() {
   const connectionError = document.getElementById('home-connection-error');
   if (connectionError) {
     const showError = !isConn && hasPlan && !accessUnknown && !!state.connectionError;
+    const reconnecting = showError && state.autoReconnectPending && state.settings.autoReconnect === true;
     connectionError.textContent = showError ? state.connectionError : '';
     connectionError.classList.toggle('hidden', !showError);
-    connectionError.classList.remove('reconnecting');
-    connectionError.setAttribute('role', 'alert');
+    connectionError.classList.toggle('reconnecting', reconnecting);
+    connectionError.setAttribute('role', reconnecting ? 'status' : 'alert');
   }
 
   // Android's error state offers the same support entry as its Support tab.

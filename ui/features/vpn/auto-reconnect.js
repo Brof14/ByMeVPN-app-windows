@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const BACKOFF_MS = [1500, 3000, 6000, 12000, 20000, 30000];
+  const BACKOFF_MS = [1500, 3000, 6000, 12000, 20000];
 
   class ByMeVpnAutoReconnect {
     constructor(options) {

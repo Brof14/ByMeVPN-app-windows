@@ -51,6 +51,17 @@ test('reconnect begins after the first short backoff and grows after failures', 
   controller.cancel('test');
 });
 
+test('retry delays match Android and remain capped at 20 seconds', async () => {
+  const { controller, jobs } = createController();
+  controller.start();
+  for (const delay of [1500, 3000, 6000, 12000, 20000, 20000, 20000]) {
+    const next = jobs[jobs.length - 1];
+    assert.equal(next.delay, delay);
+    await next.callback();
+  }
+  controller.cancel('test');
+});
+
 test('a successful connection stops the retry loop', async () => {
   let connected = false;
   const jobs = [];

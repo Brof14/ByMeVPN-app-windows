@@ -282,15 +282,25 @@ jobs:
           draft: true
           fail_on_unmatched_files: true
           body: |
-            ## Windows preview — checked CI build
-            Download the ByMeVPN `.exe` installer. It includes the verified Xray/Wintun runtime and routing databases; a SHA-256 file is provided for verification.
+            ## ByMeVPN для Windows 0.0.17 — тестовая предварительная сборка
 
-            WARNING: This is an experimental preview, not an independently verified leak-proof VPN. Real Windows 10/11 network tests, DNS/IPv6 checks, true Kill Switch, sleep/reconnect and clean-machine acceptance remain incomplete.
-            The desktop app starts as a standard user; the installer uses UAC to install the privileged service. Never disable Windows security controls.
+            Установщик включает приложение, привилегированную службу, Xray, Wintun и закреплённые базы GeoIP/GeoSite. SHA-256 установщика находится в `SHA256SUMS.txt`.
 
-            Authenticode: ${{ needs.package-windows.outputs.authenticode_signed == 'true' && 'signed with the configured certificate; verify the publisher in Windows before installation.' || 'NOT CONFIGURED for this build; Windows may show an unknown publisher. Do not bypass SmartScreen or other security warnings.' }}
+            **Изменения**
+            - Отдельная служба управляет VPN-движком, маршрутами, DNS и WFP.
+            - Автоматическое переподключение с ограниченной задержкой повторов.
+            - Настройка Kill Switch отделена от фактического состояния фильтров WFP.
+            - Обновлены правила прямой маршрутизации российских доменов и дизайн.
 
-            See [release blockers](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/RELEASE_BLOCKERS.md).
+            **Проверки CI:** frontend, Rust/backend, Windows service/IPC/WFP, сборка установщика, установка, проверка runtime-хешей и удаление прошли в CI.
+
+            **Ограничения:** это экспериментальная сборка, не production-релиз. DNS/IPv4/IPv6 утечки, реальная работа Kill Switch при обрывах, сон/пробуждение и длительная стабильность ещё не проверены на пользовательских Windows 10/11. Не считайте VPN защиту от утечек подтверждённой.
+
+            Приложение запускается без прав администратора. Установщик использует UAC для установки службы. Не отключайте Defender, SmartScreen или другие средства защиты Windows.
+
+            **Authenticode:** ${{ needs.package-windows.outputs.authenticode_signed == 'true' && 'установщик, служба и приложение подписаны; перед установкой проверьте издателя в Windows.' || 'НЕ НАСТРОЕНА для этой сборки; Windows может показать неизвестного издателя. Не обходите предупреждения SmartScreen и Windows.' }}
+
+            Перед стабильным выпуском обязательны аппаратные сетевые испытания и выполнение [production release gate](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/PRODUCTION_RELEASE_GATE.md). Полный список — в [release blockers](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/RELEASE_BLOCKERS.md).
           files: |
             dist/*.exe
             dist/SHA256SUMS.txt

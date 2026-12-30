@@ -92,8 +92,10 @@ test('main-branch preview exposes whether Authenticode was actually applied', ()
   const ci = read('.github/workflows/ci.yml');
   assert.match(ci, /authenticode_signed: \$\{\{ steps\.signing\.outputs\.enabled \}\}/);
   assert.match(ci, /needs\.package-windows\.outputs\.authenticode_signed == 'true'/);
-  assert.match(ci, /NOT CONFIGURED for this build/);
-  assert.match(ci, /Do not bypass SmartScreen or other security warnings/);
+  assert.match(ci, /НЕ НАСТРОЕНА для этой сборки/);
+  assert.match(ci, /Не обходите предупреждения SmartScreen и Windows/);
+  assert.match(ci, /не production-релиз/);
+  assert.match(ci, /DNS\/IPv4\/IPv6 утечки/);
 });
 
 test('Authenticode signing refuses partial packages and always removes the PFX', () => {

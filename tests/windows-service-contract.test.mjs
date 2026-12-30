@@ -106,6 +106,12 @@ test('every restart cleanup is checked before a new Xray core is launched', () =
   assert.doesNotMatch(restart, /let _ = netcheck::cleanup_adapter\(\)/);
 });
 
+test('an Idle report does not bypass cleanup when WFP still has an owned policy', () => {
+  assert.match(engine, /let \(phase, tracked_switch\) = self\s*\.report\s*\.lock\(\)/);
+  assert.match(engine, /let kernel_switch = self\.protector\.switch_status\(\)\.requested/);
+  assert.match(engine, /phase == Phase::Idle && !tracked_switch && !kernel_switch/);
+});
+
 test('route or DNS restoration failure keeps Kill Switch armed until cleanup succeeds', () => {
   const netcheck = read('service/src/tunnel/netcheck.rs');
   const engine = read('service/src/tunnel/engine.rs');

@@ -32,6 +32,16 @@ test('the selected server is proven without a TUN before the tunnel is built', (
   assert.match(start, /Маршруты Windows не менялись/);
 });
 
+test('a new connection retries cleanup of a previous failed or interrupted tunnel first', () => {
+  const start = engine.slice(
+    engine.indexOf('pub fn start('),
+    engine.indexOf('/// Starts the core and waits for the adapter', engine.indexOf('pub fn start(')),
+  );
+  assert.match(start, /let phase = self\.phase\(\)/);
+  assert.match(start, /if phase != Phase::Idle \|\| self\.protector\.switch_status\(\)\.requested \{\s+self\.stop_owned\(\)\?/);
+  assert.match(start, /self\.stop_owned\(\)\?;[\s\S]*?self\.ensure_engine\(\)\?/);
+});
+
 test('the service starts the core only after the kill switch is armed', () => {
   const start = engine.indexOf('pub fn start(');
   const body = engine.slice(start, engine.indexOf('fn launch(', start));

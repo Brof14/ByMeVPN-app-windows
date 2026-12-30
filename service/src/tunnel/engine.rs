@@ -496,7 +496,8 @@ impl Tunnel {
             .lock()
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
         let fingerprint = Self::spec_fingerprint(spec);
-        if self.phase() == Phase::Connected {
+        let phase = self.phase();
+        if phase == Phase::Connected {
             // The same server and options are already up: answer with the
             // running state instead of asking the user to disconnect first.
             let current = self
@@ -507,8 +508,11 @@ impl Tunnel {
             if current.as_deref() == Some(fingerprint.as_str()) {
                 return Ok(self.report());
             }
-            // A different server replaces the running tunnel in one operation,
-            // so the switch is never released between the two connections.
+        }
+        // A different server, an interrupted/failed start, or a stale WFP
+        // policy must pass through the same verified cleanup path. Never
+        // overwrite a Failed report and start Xray over un-restored routes.
+        if phase != Phase::Idle || self.protector.switch_status().requested {
             self.stop_owned()?;
         }
         self.ensure_engine()?;
@@ -538,13 +542,13 @@ impl Tunnel {
                 self.reset_after_failure(cleanup_problem.is_none());
                 let problem = cleanup_problem
                     .unwrap_or_else(|| Problem::with_message(Code::KillSwitchFailed, error));
+                let still_armed = self.protector.switch_status().requested;
                 self.update(|report| {
                     report.phase = Phase::Failed;
                     report.detail = problem.message.clone();
                     report.last_error = Some(problem.message.clone());
                     report.problem = Some(problem.clone());
-                    report.kill_switch = report.kill_switch
-                        || self.protector.switch_status().requested;
+                    report.kill_switch = report.kill_switch || still_armed;
                 });
                 return Err(problem);
             }
@@ -759,8 +763,13 @@ impl Tunnel {
     /// while it already holds the operation lock, and `std::sync::Mutex` is not
     /// reentrant, so taking it twice would deadlock the service.
     fn stop_owned(&self) -> Result<(), Failure> {
-        let phase = self.report.lock().map(|r| r.phase).unwrap_or(Phase::Idle);
-        if phase == Phase::Idle {
+        let (phase, tracked_switch) = self
+            .report
+            .lock()
+            .map(|report| (report.phase, report.kill_switch))
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
+        let kernel_switch = self.protector.switch_status().requested;
+        if phase == Phase::Idle && !tracked_switch && !kernel_switch {
             return Ok(());
         }
         self.update(|report| {
@@ -1021,13 +1030,13 @@ impl Tunnel {
         let cleanup = netcheck::cleanup_adapter();
         let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
         if let Some(problem) = cleanup_failure(&cleanup, gone) {
+            let still_armed = self.protector.switch_status().requested;
             self.update(|report| {
                 report.phase = Phase::Repairing;
                 report.detail = Phase::Repairing.detail().to_string();
                 report.last_error = Some(problem.message.clone());
                 report.problem = Some(problem);
-                report.kill_switch = report.kill_switch
-                    || self.protector.switch_status().requested;
+                report.kill_switch = report.kill_switch || still_armed;
             });
             return;
         }
@@ -1045,13 +1054,13 @@ impl Tunnel {
             let visible_problem = cleanup_failure(&cleanup, gone).unwrap_or(problem);
             // Stay in the repair phase: the next watchdog tick retries both
             // network restoration and core launch. Never release WFP here.
+            let still_armed = self.protector.switch_status().requested;
             self.update(|report| {
                 report.phase = Phase::Repairing;
                 report.detail = Phase::Repairing.detail().to_string();
                 report.last_error = Some(visible_problem.message.clone());
                 report.problem = Some(visible_problem);
-                report.kill_switch = report.kill_switch
-                    || self.protector.switch_status().requested;
+                report.kill_switch = report.kill_switch || still_armed;
             });
             return;
         }

@@ -105,6 +105,7 @@ const state = {
   settings: {
     autoStart: false,
     autoConnect: false,
+    autoReconnect: true,
     stayConnectedInBackground: true,
     bypassRu: true,
     splitTunneling: false,
@@ -127,6 +128,21 @@ const state = {
   timerInterval: null,
   pollInterval: null
 };
+
+const autoReconnectController = window.ByMeVPNAutoReconnect?.create({
+  isEnabled: () => state.settings.autoReconnect === true,
+  isEligible: () => {
+    const subscription = state.subscription;
+    return !!subscription &&
+      ['active', 'trial', 'grace'].includes(subscription.status) &&
+      !subscriptionExpired(subscription);
+  },
+  isConnected: () => state.vpnConnected === true,
+  isBusy: () => state.connectionBusy || state.serverSwitchBusy,
+  getSessionKey: () => state.sessionEpoch,
+  hasNetwork: () => invoke('physical_network_available'),
+  connect: () => toggleVpn(false, { autoReconnect: true, silent: true })
+}) || { start: () => false, cancel: () => {} };
 
 const SERVER_CATALOG_RETRY_DELAYS_MS = [8_000, 30_000];
 let serverCatalogInFlight = null;
@@ -460,6 +476,8 @@ const I18N = {
     dns_desc: 'Изменения применятся при следующем подключении VPN',
     autoconnect_title: 'Подключаться автоматически',
     autoconnect_desc: 'Автоматически включать VPN после входа в приложение, если подписка активна',
+    auto_reconnect_title: 'Переподключаться автоматически',
+    auto_reconnect_desc: 'Восстанавливать VPN после обрыва соединения',
     account_settings_title: 'Аккаунт и безопасность',
     account_refresh: 'Обновить данные',
     account_copy_id: 'Скопировать ID',
@@ -918,6 +936,8 @@ const I18N = {
     dns_desc: 'Changes take effect the next time you connect to VPN',
     autoconnect_title: 'Connect automatically',
     autoconnect_desc: 'Automatically start VPN after opening the app when the subscription is active',
+    auto_reconnect_title: 'Reconnect automatically',
+    auto_reconnect_desc: 'Restore the VPN after an unexpected disconnect',
     account_settings_title: 'Account and security',
     account_refresh: 'Refresh account',
     account_copy_id: 'Copy account ID',
@@ -2100,6 +2120,7 @@ function setupEventListeners() {
   // Settings switches
   document.getElementById('set-autostart')?.addEventListener('change', (e) => handleSettingChange('autoStart', e.target.checked));
   document.getElementById('set-autoconnect')?.addEventListener('change', e => handleSettingChange('autoConnect', e.target.checked));
+  document.getElementById('set-auto-reconnect')?.addEventListener('change', e => handleSettingChange('autoReconnect', e.target.checked));
   document.getElementById('set-background')?.addEventListener('change', (e) => handleSettingChange('stayConnectedInBackground', e.target.checked));
   // Ads are blocked on every profile by default; the switch exists only for a
   // customer who needs a referral or cashback link to open.
@@ -2498,6 +2519,7 @@ async function handleLogout() {
         return;
       }
       state.sessionEpoch += 1;
+      autoReconnectController.cancel();
       cancelTelegramPolling();
       for (const interval of ['pollInterval', 'timerInterval']) {
         if (state[interval]) clearInterval(state[interval]);
@@ -2781,7 +2803,8 @@ async function cancelVpnConnect() {
 
 // VPN starts and stops only from a user action. A failed attempt is shown as
 // an error; it is never retried in the background.
-async function toggleVpn(allowServerSwitch = false) {
+async function toggleVpn(allowServerSwitch = false, options = {}) {
+  if (options.autoReconnect !== true) autoReconnectController.cancel();
   if (state.connectionBusy) {
     if (canCancelConnect()) await cancelVpnConnect();
     return;
@@ -2833,18 +2856,18 @@ async function toggleVpn(allowServerSwitch = false) {
     const sub = state.subscription;
     const hasActiveSub = sub && ['active', 'trial', 'grace'].includes(sub.status);
     if (sub?.status === 'unknown') {
-      showToast('Не удалось проверить подписку. Обновите аккаунт и повторите попытку.', true);
+      if (options.silent !== true) showToast('Не удалось проверить подписку. Обновите аккаунт и повторите попытку.', true);
       await refreshAccountSnapshot();
       return;
     }
     if (!hasActiveSub) {
-      openTrialScreen();
+      if (options.silent !== true) openTrialScreen();
       return;
     }
 
     if (!state.servers.length) await loadAvailableServers();
     if (!state.servers.some(server => server.supported !== false)) {
-      showToast('Не удалось получить совместимые серверы. Проверьте сеть и обновите список.', true);
+      if (options.silent !== true) showToast('Не удалось получить совместимые серверы. Проверьте сеть и обновите список.', true);
       return;
     }
 
@@ -2896,7 +2919,7 @@ async function toggleVpn(allowServerSwitch = false) {
       } else {
         const errMsg = typeof err === 'string' ? err : (err?.message || 'Не удалось подключиться');
         state.connectionError = errMsg;
-        showToast(errMsg, true);
+        if (options.silent !== true) showToast(errMsg, true);
         // HTTP 403 may be caused by HWID or unavailable 3x-ui; never erase
         // entitlement or advertise a new purchase solely because VPN failed.
         if (errMsg.includes('подписки')) void refreshAccountSnapshot();
@@ -2975,11 +2998,15 @@ function handleServerDrop(proof) {
   state.vpnConnected = false;
   state.vpnVerified = false;
   state.vpnPhase = 'idle';
-  state.connectionError = proof === 'network_recovery_required'
-    ? uiText('Сеть восстановлена. Нажмите, чтобы подключиться снова.',
-      'The network is back. Click to connect again.')
-    : uiText('Соединение с сервером прервано. Нажмите, чтобы подключиться снова.',
-      'The connection to the server was lost. Click to connect again.');
+  const retryScheduled = autoReconnectController.start();
+  state.connectionError = retryScheduled
+    ? uiText('Соединение прервано. Пытаемся подключиться снова…',
+      'Connection lost. Trying to reconnect…')
+    : proof === 'network_recovery_required'
+      ? uiText('Сеть восстановлена. Нажмите, чтобы подключиться снова.',
+        'The network is back. Click to connect again.')
+      : uiText('Соединение с сервером прервано. Нажмите, чтобы подключиться снова.',
+        'The connection to the server was lost. Click to connect again.');
   updateVpnUi();
 }
 
@@ -5403,6 +5430,9 @@ async function reconnectForSplitTunnel() {
 // verified.
 function killSwitchDescription(status) {
   const value = status && status.kill_switch ? status.kill_switch.state : '';
+  if (value === 'disabled' && state.settings.killSwitch === true && !state.vpnConnected) {
+    return uiText('Включится при следующем подключении VPN.', 'Will turn on with the next VPN connection.');
+  }
   switch (value) {
     case 'disabled':
       return uiText(I18N.ru.killswitch_off, I18N.en.killswitch_off);
@@ -5426,7 +5456,10 @@ function applyKillSwitchStatus(status) {
   const label = document.getElementById('killswitch-status');
   state.killSwitchStatus = status;
   if (input) {
-    input.checked = !!(status && status.kill_switch && status.kill_switch.requested);
+    const requested = status?.kill_switch?.requested === true;
+    const enabledForNextConnection = state.settings.killSwitch === true &&
+      !state.vpnConnected && status?.kill_switch?.state === 'disabled';
+    input.checked = requested || enabledForNextConnection;
     input.disabled = false;
   }
   if (label) label.textContent = killSwitchDescription(status);
@@ -5486,15 +5519,25 @@ async function refreshKillSwitchStatus() {
 
 async function setKillSwitchEnabled(enabled) {
   const input = document.getElementById('set-killswitch');
+  const previousPreference = state.settings.killSwitch === true;
   if (input) input.disabled = true;
   try {
     const status = await invoke('kill_switch_set', { enabled });
-    applyKillSwitchStatus(status);
-    state.settings.killSwitch = enabled;
     try {
       await invoke('save_setting', { key: 'killSwitch', value: enabled });
+      state.settings.killSwitch = enabled;
+      applyKillSwitchStatus(status);
     } catch (_) {
-      // The kernel state is what matters; the preference is retried next time.
+      state.settings.killSwitch = previousPreference;
+      applyKillSwitchStatus(status);
+      showToast(uiText(
+        enabled
+          ? 'Защита включена для текущего соединения, но настройка не сохранена.'
+          : 'Защита выключена, но сохранённая настройка не изменилась.',
+        enabled
+          ? 'Protection is active for this connection, but the preference was not saved.'
+          : 'Protection is disabled, but the saved preference was not changed.'
+      ), true);
     }
   } catch (error) {
     showToast(typeof error === 'string' ? error
@@ -5516,6 +5559,7 @@ async function handleSettingChange(key, value) {
     }
     await invoke('save_setting', { key, value });
     state.settings[key] = value;
+    if (key === 'autoReconnect' && value !== true) autoReconnectController.cancel();
     if (key === 'language') applyLanguage(value);
     if (key === 'backgroundUpdates') scheduleUpdateChecks();
     showToast(key === 'bypassRu'
@@ -5539,6 +5583,7 @@ function applySettingsToUi() {
   const s = state.settings;
   const setAuto = document.getElementById('set-autostart');
   const setAutoConnect = document.getElementById('set-autoconnect');
+  const setAutoReconnect = document.getElementById('set-auto-reconnect');
   const setBg = document.getElementById('set-background');
   const setBypass = document.getElementById('set-bypass');
   const setDnsMode = document.getElementById('set-dns-mode');
@@ -5550,6 +5595,7 @@ function applySettingsToUi() {
 
   if (setAuto) setAuto.checked = !!s.autoStart;
   if (setAutoConnect) setAutoConnect.checked = !!s.autoConnect;
+  if (setAutoReconnect) setAutoReconnect.checked = s.autoReconnect !== false;
   if (setBg) setBg.checked = !!s.stayConnectedInBackground;
   if (setBypass) setBypass.checked = !!s.bypassRu;
   if (setAdBlock) setAdBlock.checked = (s.adBlock || 'recommended') !== 'none';

@@ -288,13 +288,14 @@ test('desktop defaults match Android V2: direct RU traffic, ads blocked everywhe
   const snapshot = JSON.parse(app.eval(`JSON.stringify({
     bypassRu: state.settings.bypassRu,
     background: state.settings.stayConnectedInBackground,
+    autoReconnect: state.settings.autoReconnect,
     killSwitch: state.settings.killSwitch,
     adBlock: state.settings.adBlock,
     authBusy: state.authBusy,
     verified: state.vpnVerified
   })`));
   assert.deepEqual(snapshot, {
-    bypassRu: true, background: true, killSwitch: false,
+    bypassRu: true, background: true, autoReconnect: true, killSwitch: false,
     adBlock: 'recommended', authBusy: false, verified: false
   });
 });
@@ -325,6 +326,7 @@ test('pricing matrix has no purchasable prices before live API validation', () =
 test('autoconnect is opt-in; never start a tunnel before session restoration', () => {
   const app = harness();
   assert.equal(app.eval('state.settings.autoConnect'), false);
+  assert.equal(app.eval('state.settings.autoReconnect'), true);
   assert.equal(app.eval('state.settings.bypassRu'), true);
 });
 

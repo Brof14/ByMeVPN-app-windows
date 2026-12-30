@@ -1,108 +1,82 @@
-# Architecture — ByMeVPN for Windows
+# Архитектура ByMeVPN для Windows
 
-Tauri 2 application: a Rust core (`src-tauri/src`) and a plain HTML/CSS/module
-JavaScript interface (`ui/`). The backend owns every privileged or
-security-sensitive decision; the WebView renders state and calls named Tauri
-commands.
+Текущая реализация: Tauri 2, Rust backend, WebView frontend и отдельная Windows-служба. Документ описывает фактические границы компонентов, а не целевую архитектуру, которая ещё не реализована полностью.
 
-## Modules
+## Процессы и привилегии
 
-| Module | Responsibility |
-| --- | --- |
-| `main.rs` | Application entry, tray, command registration, native watchdog loop, exit cleanup. |
-| `service.rs` | Account/session API, settings, VPN lifecycle, cancellation, health status. Known long file; new behaviour belongs in a focused module. |
-| `api_transport.rs` | HTTPS/Rustls transport, base-URL selection, account-deletion header. |
-| `google_desktop.rs` | Desktop Google OAuth with PKCE S256 and a loopback callback page. |
-| `tun_config.rs` | Builds and validates Xray configurations (VLESS/Reality/gRPC/XHTTP/WS/HTTPUpgrade, Hysteria2) and the one-session attestation inbound. |
-| `tun_health.rs` | Read-only Windows route/DNS inspection, cleanup of ByMeVPN-owned routes, sanitized log diagnosis, IPv6 leak classification. |
-| `egress.rs` | External-IP probes, protocol-outbound HTTPS latency, tunnel proof classification. |
-| `tunnel_runtime.rs` | SHA-256 verification of the bundled Xray and Wintun binaries. |
-| `windows_job.rs` | Kill-on-close Job Object ownership of the Xray child process. |
-| `net_watch.rs` | Detects physical interface changes and prompts an immediate re-probe. |
-| `updater.rs` | GitHub release check, SHA-256 verification, host allowlist, silent NSIS install. |
-| `protection.rs` | Client side of the service pipe: typed `kill_switch_status` / `kill_switch_set` commands, endpoint handoff on connect, release on disconnect and exit. No privileged operation. |
-| `installed_apps.rs` | Registry/program-folder catalog for split tunneling. |
-| `window_layout.rs` | Caps the initial window to 70 % of the monitor work area. |
+| Компонент | Ответственность | Привилегии |
+| --- | --- | --- |
+| ByMeVPN.exe | UI, API, аккаунт, настройки и координация VPN lifecycle | Обычный пользователь (asInvoker) |
+| ByMeVPNService.exe | Xray, Wintun, маршруты, DNS, WFP Kill Switch и восстановление сети | Отдельная установленная привилегированная служба |
+| Xray | Формирование VPN-трафика из конфигурации, подготовленной службой | Запускается службой в контролируемом процессе |
 
-## Connection lifecycle
+Приложение не должно самостоятельно создавать Wintun-адаптер, менять системные маршруты, DNS или WFP. Эти действия остаются за службой.
 
-1. Acquire the connection gate; reset the cancellation flag for this attempt.
-2. Verify the subscription with the account generation captured at start.
-3. Resolve the runtime directory and verify Xray/Wintun hashes.
-4. Build the Xray config and a credential-free preflight config.
-5. Run a bounded preflight through the selected outbound with **no TUN**.
-6. Launch Xray under the Job Object; install TUN routes and the attestation
-   listener.
-7. Collect the tunnel proof and poll Windows routes for a bounded handoff
-   window (2.2 s). Definite breakage rolls back; an inconclusive proof keeps
-   the tunnel as *unverified*.
-8. Store `ActiveTunnel` with `egress_verified`, `ipv6_protected` and the proof.
-9. The 2-second watchdog re-probes every 20 s, reconnects with bounded
-   backoff, and repairs the network after a drop.
+## Основные модули
 
-Cancellation is cooperative: `vpn_stop` sets the cancel flag, waits for the
-gate, stops the process and hands route cleanup to one background task.
-`vpn_status` deliberately does not hold the connection gate, so disconnect is
-never delayed by a health probe.
+### UI
 
-## Privileged service (`service/`)
+- ui/index.html — экраны, модальные окна и базовая структура.
+- ui/app.js — текущий frontend orchestrator: UI state, account flows, серверы, VPN commands, настройки и рендеринг. Это всё ещё крупный legacy-файл; его полное разбиение на feature-модули остаётся отдельной задачей.
+- ui/features/auto-reconnect.js — изолированная политика повторного подключения с отменой и Android-совместимой задержкой.
+- ui/styles.css, ui/mobile-parity.css, ui/desktop-layout.css, ui/winter.css — токены, Android-подобная композиция, desktop-слой и сезонное оформление. Сезонный CSS не должен определять основные дизайн-токены.
 
-A separate crate with no Tauri dependency, built as `ByMeVPNService.exe` and
-installed by the NSIS hooks.
+### Tauri / Rust
 
-| Module | Responsibility |
-| --- | --- |
-| `protocol.rs` | Framing (4-byte length + JSON, 16 KiB cap), version, the closed command enum, argument validation, replay guard, status view. |
-| `endpoint.rs` | Bounded DNS resolution of the VPN endpoint (max 8 addresses). |
-| `killswitch/plan.rs` | Pure filter plan: family-split block, tunnel/loopback/DHCP/endpoint permits, DNS-bypass block, stable derived filter keys. |
-| `killswitch/state.rs` | `disabled → arming → active → recovering → disabled` plus `failed` and `recovery_required`; `Active` only after verification. |
-| `wfp.rs` | WFP engine: persistent provider/sublayer, transaction, install, enumeration, verification, removal by provider only. |
-| `netcfg.rs` | Adapter LUID lookup, DNS reset and route removal scoped to the `ByMeVPN` adapter. |
-| `ipc/` | Pipe transport with deadlines, peer SID/image authentication, handshake, command dispatch, client for tests. |
-| `runtime.rs` | Single owner of the filter set: arm, disarm, reconcile, persisted endpoint and status. |
-| `host.rs` | SCM registration, recovery actions, `--install` / `--uninstall` / `--wfp-selftest` / `--ipc-selftest`. |
+- src-tauri/src/main.rs — запуск приложения, регистрация Tauri-команд, tray и native watchdog.
+- src-tauri/src/service.rs — API, аккаунт, настройки и координация VPN lifecycle. Файл остаётся крупным и требует дальнейшего разделения.
+- src-tauri/src/protection.rs — typed client для защищённой службы, включая Kill Switch.
+- src-tauri/src/net_watch.rs — read-only наблюдение за физическим сетевым интерфейсом и команда доступности сети.
+- src-tauri/src/tun_health.rs — диагностика маршрутов, DNS и состояния TUN.
+- src-tauri/src/updater.rs — проверка и установка in-app обновлений.
+- src-tauri/src/window_layout.rs — геометрия окна и учёт DPI.
 
-Design rationale and the physical acceptance checklist:
-[docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md](WINDOWS_SERVICE_AND_KILL_SWITCH.md).
+### Windows-служба
 
-## Trust boundaries
+- service/src/protocol.rs и service/src/ipc/ — ограниченный типизированный IPC.
+- service/src/runtime.rs — исполнение команд службы.
+- service/src/tunnel/engine.rs — запуск, проверка и остановка VPN engine.
+- service/src/tunnel/config.rs — генерация и валидация Xray-конфигурации, DNS, RU/LAN и split-tunneling rules.
+- service/src/tunnel/pins.rs — SHA-256 pins Xray, Wintun, GeoIP и GeoSite.
+- service/src/tunnel/integrity.rs — проверка бинарных компонентов и routing databases.
+- service/src/killswitch/ и service/src/wfp.rs — план фильтров и WFP operations.
+- service/src/netcfg.rs — управление принадлежащими ByMeVPN маршрутами и DNS.
 
-- WebView → Rust commands: allowlisted commands with typed arguments.
-- Rust (service) → Xray: the configuration is built inside the service from
-  the typed tunnel description; no client-supplied document reaches the core.
-- Rust (app) → service: one local pipe, typed commands only, pinned client
-  image, SID and replay checks on the service side. A compromised client cannot
-  turn the pipe into an elevation primitive.
-- Rust (service) → Windows: the service creates and removes the TUN adapter
-  through the verified core, arms the WFP kill switch, and reads adapter, route
-  and DNS state through the IP Helper API. No shell or PowerShell from the
-  WebView, and no elevated process in the app.
-- Rust → backend: HTTPS with Rustls, JWT in memory/Credential Manager, account
-  generation checks around every protected retry.
-- Rust → updates: GitHub HTTPS release API, host allowlist, SHA-256.
+## Состояние и lifecycle
 
-## Elevation
+### Подключение
 
-The desktop manifest requests `asInvoker`. Every privileged operation lives in
-`ByMeVPNService.exe`, which the installer registers once:
+1. UI запрашивает соединение через Tauri.
+2. Native слой проверяет подписку и серверную сессию, готовит типизированное описание туннеля.
+3. Служба независимо проверяет runtime-компоненты и генерирует Xray config.
+4. Если включена настройка Kill Switch, служба устанавливает и проверяет WFP-фильтры до запуска трафика.
+5. Служба запускает Xray, проверяет адаптер, маршруты и доступность туннеля.
+6. UI показывает подключение только на основании результата службы и проверок состояния.
 
-| Layer | Owner | Privilege |
-|---|---|---|
-| Window, account, catalogue, settings | `ByMeVPN.exe` | standard user |
-| Core process, TUN adapter, routes, DNS | `ByMeVPNService.exe` | LocalSystem |
-| WFP kill switch | `ByMeVPNService.exe` | LocalSystem |
-| Engine binaries | `%ProgramData%\ByMeVPN\engine` | writable by SYSTEM/administrators only |
+### Kill Switch
 
-The app cannot create an adapter, change a route, write DNS, start the core or
-touch WFP: it sends a `TunnelSpec` (the backend session plus the user's own
-options) and receives the service's measured status. `service/src/tunnel/`
-holds the engine (config, launch, supervision, integrity, network inspection),
-`service/src/protector.rs` the kill switch, `service/src/runtime.rs` the command
-dispatcher, and `src-tauri/src/vpn_engine.rs` the client side of the pipe.
+Сохранённая настройка killSwitch — пользовательское предпочтение для следующих подключений. Фактическое состояние WFP всегда читается у службы. Значение Active допустимо только после проверки реальных фильтров; если VPN отключён, UI может показывать «Включится при следующем подключении», но не должен называть защиту активной.
 
-## Known structural debt
+### Автопереподключение
 
-`service.rs` (~3,700 lines) and `ui/app.js` (~5,200 lines) are long-file
-findings under the deslop-please rules. Splitting them requires updating the
-source-contract tests that read those exact files, so it is tracked as a
-dedicated refactor rather than mixed into security fixes.
+- Native watchdog наблюдает за состоянием активного туннеля и физического сетевого пути; он не создаёт новую пользовательскую VPN-сессию самостоятельно.
+- После подтверждённой потери туннеля UI запускает ui/features/auto-reconnect.js, только если настройка включена и аккаунт имеет активный доступ.
+- Перед попыткой модуль проверяет физический сетевой маршрут. Без сети он ждёт, не расходуя попытку.
+- Задержки совпадают с Android ReconnectPolicy.RETRY_BACKOFF_MS: 1,5 / 3 / 6 / 12 / 20 секунд; последняя задержка повторяется до успеха или отмены.
+- Отключение настройки, ручное действие пользователя и смена сессии отменяют запланированные попытки.
+
+### Routing data
+
+RU direct list объединяет существующие Windows-исключения с актуальными Android-доменами, включая российские финансовые сервисы. GeoIP и GeoSite скачиваются из Loyalsoldier release 202612290344, проверяются по независимым SHA-256 pins и затем повторно сверяются службой до запуска. Точные значения находятся в service/src/tunnel/pins.rs.
+
+## Release gate
+
+CI должен подтверждать синтаксис, тесты, сборку, WFP/IPC self-tests и smoke установщика. Это не доказывает отсутствие DNS/IP-утечек на физической Windows-машине. Публичный stable release запрещён до выполнения production release gate (docs/PRODUCTION_RELEASE_GATE.md); tag workflow создаёт только draft prerelease.
+
+## Известная архитектурная работа
+
+- ui/app.js ещё не разнесён по всем предметным областям.
+- src-tauri/src/service.rs остаётся крупным координатором.
+- service/src/tunnel/config.rs содержит несколько связанных частей генерации конфигурации и должен быть разделён после фиксации fixture-тестов.
+- Единый shared source design tokens для Kotlin и CSS пока не генерируется автоматически: текущие значения синхронизированы и защищены contract test, но это не полноценная генерация из одного файла.
+- Полная UI-приёмка по эталонным скриншотам, DPI и аппаратным тестам ещё не выполнена.

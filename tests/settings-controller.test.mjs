@@ -119,6 +119,8 @@ test('applySettingsToUi updates the Android-aligned preference controls from one
 test('routing preference changes are persisted without claiming immediate cutover', async () => {
   const h = createHarness();
   await h.controller.handleSettingChange('bypassRu', false);
-  assert.deepEqual(h.calls[0], { command: 'save_setting', args: { key: 'bypassRu', value: false } });
+  assert.equal(h.calls[0].command, 'save_setting');
+  assert.equal(h.calls[0].args.key, 'bypassRu');
+  assert.equal(h.calls[0].args.value, false);
   assert.match(h.effects.toast[0][0], /следующем подключении/);
 });

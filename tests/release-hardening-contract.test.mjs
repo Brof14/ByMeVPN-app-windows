@@ -111,6 +111,14 @@ test('preview and tagged releases stay unpublished until the production gate pas
   assert.match(release, /make_latest: false/);
 });
 
+test('Authenticode signing is enabled only with a complete certificate pair', () => {
+  const release = read('.github/workflows/release.yml');
+  assert.match(release, /name: Check Authenticode signing configuration[\s\S]*?id: signing/);
+  assert.match(release, /steps\.signing\.outputs\.enabled == 'true'/);
+  assert.match(release, /hasCertificate -ne \$hasPassword/);
+  assert.match(release, /WINDOWS_CERTIFICATE_BASE64: \$\{\{ secrets\.WINDOWS_CERTIFICATE_BASE64 \}\}/);
+});
+
 test('Telegram login ticket is never sent in a URL on server errors', () => {
   const check = native.split('pub async fn telegram_check_session(')[1]
     .split('#[tauri::command]')[0];

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
@@ -24,7 +25,7 @@ function makeHarness() {
     setInterval,
     clearInterval
   });
-  runInContext(js, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { run: code => runInContext(code, sandbox) };
 }
 

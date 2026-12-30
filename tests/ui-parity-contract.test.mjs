@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
@@ -77,7 +78,7 @@ test('automatic selection shows the server actually assigned by the backend', ()
     setInterval,
     clearInterval
   });
-  runInContext(js, context);
+  bootFrontend(context, runInContext);
   runInContext("state.vpnConnected = true; state.selectedServer.code = 'auto'; state.metrics.server_name = 'deGermany';", context);
   assert.equal(runInContext('automaticServerSubtitle()', context), 'Выбран сервер: deGermany');
   runInContext("state.settings.language = 'en';", context);

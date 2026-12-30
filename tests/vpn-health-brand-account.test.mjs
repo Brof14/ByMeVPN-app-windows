@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
@@ -67,7 +68,7 @@ test('account ID copy uses the signed-in user and leaves the action enabled afte
     document: { addEventListener(){}, getElementById: id => id === 'btn-account-copy-id' ? button : null },
     setTimeout, clearTimeout
   });
-  runInContext(app, context);
+  bootFrontend(context, runInContext);
   runInContext("state.user = { id: 'account-42' }", context);
   await runInContext('handleCopyAccountId()', context);
   assert.equal(copied, 'account-42');
@@ -100,7 +101,7 @@ test('unknown auto-renewal stays neutral in the rendered Account and Renewal vie
     window:{},
     document:{addEventListener(){},querySelectorAll(){return[]},getElementById:node}
   });
-  runInContext(app, context);
+  bootFrontend(context, runInContext);
   runInContext("state.subscription={status:'active',auto_renew:null,plan_name:'Pro',seconds_remaining:86400};state.renewalChecked=true;updateSubscriptionUi()",context);
   assert.equal(node('acc-autorenew-badge').className,'hidden');
   assert.equal(node('renewal-status-line').textContent,'Статус: Не удалось проверить');
@@ -146,7 +147,7 @@ test('healthy live diagnostics reconcile egress and suppress false startup-error
       return null;
     }}}}
   });
-  runInContext(app, context);
+  bootFrontend(context, runInContext);
   runInContext("state.vpnConnected = true; state.subscription = {status: 'active'}", context);
   await runInContext("refreshVpnHealth()", context);
   const result = node('vpn-health-details').textContent;
@@ -188,7 +189,7 @@ test('a completed diagnostic immediately updates Home and ignores older status r
       return null;
     }}}}
   });
-  runInContext(app, context);
+  bootFrontend(context, runInContext);
   runInContext("state.vpnConnected = true; state.subscription = {status: 'active'}", context);
   const pendingStatus = runInContext('checkVpnStatus()', context);
   void runInContext('refreshVpnHealth()', context);

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
@@ -19,7 +20,7 @@ function localeHarness(language) {
     console, document, navigator: { language },
     window: {}, setTimeout, clearTimeout, setInterval, clearInterval
   });
-  runInContext(js, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { eval: expression => runInContext(expression, sandbox), document };
 }
 

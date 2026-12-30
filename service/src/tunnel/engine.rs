@@ -184,6 +184,25 @@ pub struct Tunnel {
     verified_at: Mutex<Option<Instant>>,
 }
 
+fn cleanup_failure(
+    cleanup: &netcheck::CleanupReport,
+    adapter_gone: bool,
+) -> Option<Failure> {
+    if cleanup.safe_to_release(adapter_gone) {
+        return None;
+    }
+    if !cleanup.routes_ok {
+        return Some(Problem::with_message(
+            Code::RouteConfigurationFailed,
+            "Windows не восстановила маршруты после отключения. Аварийная защита оставлена включённой.",
+        ));
+    }
+    Some(Problem::with_message(
+        Code::DnsConfigurationFailed,
+        "Windows не восстановила DNS после отключения. Аварийная защита оставлена включённой.",
+    ))
+}
+
 impl Tunnel {
     /// Creates the engine for a verified engine directory.
     pub fn new(engine_dir: PathBuf, protector: Arc<Protector>) -> Self {
@@ -537,8 +556,8 @@ impl Tunnel {
                 Ok(self.report())
             }
             Err(error) => {
-                self.abort_start(&error);
-                Err(error)
+                let cleanup_problem = self.abort_start(&error);
+                Err(cleanup_problem.unwrap_or(error))
             }
         }
     }
@@ -746,23 +765,38 @@ impl Tunnel {
             report.detail = Phase::Stopping.detail().to_string();
         });
         self.release_core();
-        let removed = netcheck::cleanup_adapter();
+        let cleanup = netcheck::cleanup_adapter();
         logging::record(
             "engine",
             logging::Level::Info,
             "tunnel-stop",
-            &format!("routes={} dns_ok={}", removed.0, removed.1),
+            &format!(
+                "routes_removed={} routes_ok={} dns_ok={}",
+                cleanup.routes_removed, cleanup.routes_ok, cleanup.dns_ok
+            ),
         );
         let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
         if !gone {
-            // A leftover Wintun adapter without routes is harmless and is
-            // reused by the next start, but the user is told about it.
+            // A leftover adapter is safe only when both route deletion and DNS
+            // restoration have been confirmed. Otherwise keep WFP armed and
+            // allow the user/service to retry cleanup.
             logging::record(
                 "engine",
                 logging::Level::Warn,
                 "adapter-left-behind",
                 "адаптер не исчез",
             );
+        }
+        if let Some(problem) = cleanup_failure(&cleanup, gone) {
+            let still_armed = self.protector.switch_status().requested;
+            self.update(|report| {
+                report.phase = Phase::Failed;
+                report.detail = problem.message.clone();
+                report.last_error = Some(problem.message.clone());
+                report.problem = Some(problem.clone());
+                report.kill_switch = report.kill_switch || still_armed;
+            });
+            return Err(problem);
         }
         self.update(|report| {
             report.adapter = AdapterState::default();
@@ -775,7 +809,12 @@ impl Tunnel {
             report.fingerprint = None;
         });
         // Release the switch only after the network is back.
-        let was_armed = self.report.lock().map(|r| r.kill_switch).unwrap_or(false);
+        let was_armed = self
+            .report
+            .lock()
+            .map(|report| report.kill_switch)
+            .unwrap_or(false)
+            || self.protector.switch_status().requested;
         if was_armed {
             if let Err(error) = self.protector.disarm() {
                 let problem = Problem::with_message(Code::KillSwitchFailed, error);
@@ -816,25 +855,30 @@ impl Tunnel {
     }
 
     /// Rolls the machine back to a usable state after a failed start.
-    fn abort_start(&self, problem: &Problem) {
+    fn abort_start(&self, problem: &Problem) -> Option<Failure> {
         // This server just failed to become a tunnel: the next attempt must
         // measure it again instead of trusting the earlier probe.
         self.forget_probe();
         self.release_core();
-        let _ = netcheck::cleanup_adapter();
-        self.reset_after_failure();
+        let cleanup = netcheck::cleanup_adapter();
+        let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+        let cleanup_problem = cleanup_failure(&cleanup, gone);
+        self.reset_after_failure(cleanup_problem.is_none());
+        let visible_problem = cleanup_problem.as_ref().unwrap_or(problem);
         self.update(|report| {
             report.phase = Phase::Failed;
-            report.detail = problem.message.clone();
-            report.last_error = Some(problem.message.clone());
-            report.problem = Some(problem.clone());
+            report.detail = visible_problem.message.clone();
+            report.last_error = Some(visible_problem.message.clone());
+            report.problem = Some(visible_problem.clone());
             report.started = None;
         });
+        cleanup_problem
     }
 
-    /// Disarms protection after a failure so the user keeps their internet.
-    fn reset_after_failure(&self) {
-        if self.protector.switch_status().requested {
+    /// Releases WFP only after the adapter's routes and DNS are known to be
+    /// restored. A failed cleanup deliberately leaves the network protected.
+    fn reset_after_failure(&self, network_restored: bool) {
+        if network_restored && self.protector.switch_status().requested {
             let _ = self.protector.disarm();
         }
         // A failed disarm must remain visible to the next stop/recovery pass;
@@ -936,13 +980,18 @@ impl Tunnel {
             // and report an honest end state. The client asks for a fresh
             // connection on its next status poll.
             self.release_core();
-            let _ = netcheck::cleanup_adapter();
-            self.reset_after_failure();
+            let cleanup = netcheck::cleanup_adapter();
+            let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+            let cleanup_problem = cleanup_failure(&cleanup, gone);
+            self.reset_after_failure(cleanup_problem.is_none());
             self.update(|report| {
                 report.phase = Phase::Failed;
-                report.detail = Phase::Failed.detail().to_string();
-                report.last_error = None;
-                report.problem = None;
+                report.detail = cleanup_problem
+                    .as_ref()
+                    .map(|problem| problem.message.clone())
+                    .unwrap_or_else(|| Phase::Failed.detail().to_string());
+                report.last_error = cleanup_problem.as_ref().map(|problem| problem.message.clone());
+                report.problem = cleanup_problem;
                 report.failures = 0;
             });
             return;

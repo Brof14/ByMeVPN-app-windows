@@ -159,12 +159,68 @@ fn sockaddr(address: IpAddr) -> SOCKADDR_INET {
     value
 }
 
+/// Result of restoring the adapter after the managed core has stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CleanupReport {
+    pub routes_removed: u32,
+    pub routes_ok: bool,
+    pub dns_ok: bool,
+}
+
+impl CleanupReport {
+    /// An absent adapter has no remaining routes or DNS binding. Otherwise
+    /// both restoration operations must have succeeded before WFP is released.
+    pub fn safe_to_release(&self, adapter_gone: bool) -> bool {
+        adapter_gone || (self.routes_ok && self.dns_ok)
+    }
+}
+
 /// Removes ByMeVPN routes and resets the adapter's DNS. Never touches another
-/// interface.
-pub fn cleanup_adapter() -> (u32, bool) {
-    let routes = netcfg::remove_adapter_routes().unwrap_or(0);
-    let dns = netcfg::reset_adapter_dns().is_ok();
-    (routes, dns)
+/// interface. Errors are preserved: a zero route count is not the same as a
+/// failed Windows route-table operation.
+pub fn cleanup_adapter() -> CleanupReport {
+    let routes = netcfg::remove_adapter_routes();
+    let dns = netcfg::reset_adapter_dns();
+    if let Err(error) = &dns {
+        crate::audit::line(&format!("DNS cleanup failed: {error}"));
+    }
+    CleanupReport {
+        routes_removed: routes.as_ref().copied().unwrap_or(0),
+        routes_ok: routes.is_ok(),
+        dns_ok: dns.is_ok(),
+    }
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    use super::CleanupReport;
+
+    #[test]
+    fn protection_is_released_only_after_routes_and_dns_are_restored() {
+        let complete = CleanupReport {
+            routes_removed: 2,
+            routes_ok: true,
+            dns_ok: true,
+        };
+        assert!(complete.safe_to_release(false));
+
+        let route_failure = CleanupReport {
+            routes_removed: 0,
+            routes_ok: false,
+            dns_ok: true,
+        };
+        assert!(!route_failure.safe_to_release(false));
+
+        let dns_failure = CleanupReport {
+            routes_removed: 2,
+            routes_ok: true,
+            dns_ok: false,
+        };
+        assert!(!dns_failure.safe_to_release(false));
+
+        assert!(route_failure.safe_to_release(true));
+        assert!(dns_failure.safe_to_release(true));
+    }
 }
 
 /// True when any non-tunnel, non-loopback adapter has an IPv6 unicast address.

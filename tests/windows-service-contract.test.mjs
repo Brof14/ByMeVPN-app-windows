@@ -99,6 +99,16 @@ test('the kill switch is armed before traffic and released after cleanup', () =>
   assert.ok(cleanupIndex > 0 && disarmIndex > cleanupIndex, 'disarm must come after cleanup');
 });
 
+test('route or DNS restoration failure keeps Kill Switch armed until cleanup succeeds', () => {
+  const netcheck = read('service/src/tunnel/netcheck.rs');
+  const engine = read('service/src/tunnel/engine.rs');
+  assert.match(netcheck, /pub struct CleanupReport[\s\S]*?pub routes_ok: bool[\s\S]*?pub dns_ok: bool/);
+  assert.match(netcheck, /pub fn safe_to_release\(&self, adapter_gone: bool\)[\s\S]*?adapter_gone \|\| \(self\.routes_ok && self\.dns_ok\)/);
+  assert.match(engine, /if let Some\(problem\) = cleanup_failure\(&cleanup, gone\)[\s\S]*?return Err\(problem\)/);
+  assert.match(engine, /self\.reset_after_failure\(cleanup_problem\.is_none\(\)\)/);
+  assert.match(engine, /network_restored && self\.protector\.switch_status\(\)\.requested/);
+});
+
 test('a failed Kill Switch disarm remains tracked for a later cleanup attempt', () => {
   assert.match(engine, /let still_armed = self\.protector\.switch_status\(\)\.requested/);
   assert.match(engine, /report\.kill_switch = still_armed/);

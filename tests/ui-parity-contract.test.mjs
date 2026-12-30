@@ -6,13 +6,14 @@ import { createContext, runInContext } from 'node:vm';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const js = read('ui/app.js');
+const i18n = read('ui/core/i18n.js');
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const tokens = read('ui/styles/tokens.css');
 
 test('home navigation and visual tokens match current Android V2 baseline', () => {
-  assert.match(js, /nav_connection: 'Главная'/);
-  assert.match(js, /nav_connection: 'Home'/);
+  assert.match(i18n, /nav_connection: 'Главная'/);
+  assert.match(i18n, /nav_connection: 'Home'/);
   for (const token of ['#0a0f16', '#121c26', '#3ac7a8', '#49bfcc', '#65d7ae']) {
     assert.ok(tokens.toLowerCase().includes(token), 'Android V2 token missing: ' + token);
   }

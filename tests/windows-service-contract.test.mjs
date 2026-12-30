@@ -180,6 +180,13 @@ test('disabling Kill Switch in Failed/Idle state must clean the network before r
   assert.doesNotMatch(lifecycle, /else \{\s*if was_enabled \|\| requested \{\s*self\.protector\.disarm\(\)/);
 });
 
+test('an enabled Kill Switch is idempotent only when the kernel plan is verified', () => {
+  const block = engine.split('pub fn set_kill_switch(')[1].split('/// Stops the tunnel and returns the machine')[0];
+  assert.match(block, /let filters = self\.protector\.filters\(\)/);
+  assert.match(block, /was_enabled && requested && blocking && switch\.state == "active" && filters\.verified/);
+  assert.match(block, /self\.protector\.arm\(\)/);
+});
+
 test('manual Kill Switch changes update the tunnel lifecycle before stop', () => {
   assert.match(engine, /pub fn set_kill_switch\(&self, enabled: bool\)/);
   assert.match(engine, /self\.protector\.arm\(\)[\s\S]*?report\.kill_switch = true/);

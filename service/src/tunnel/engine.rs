@@ -715,6 +715,7 @@ impl Tunnel {
             })
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
         let switch = self.protector.switch_status();
+        let filters = self.protector.filters();
         let requested = switch.requested;
         let blocking = switch.blocking;
 
@@ -731,7 +732,7 @@ impl Tunnel {
                     "Не удалось определить сервер для аварийной защиты.",
                 )
             })?;
-            if was_enabled && requested && blocking {
+            if was_enabled && requested && blocking && switch.state == "active" && filters.verified {
                 return Ok(self.report());
             }
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));

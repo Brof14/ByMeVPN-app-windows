@@ -10,6 +10,7 @@ const html = read('ui/index.html');
 const mobile = read('ui/mobile-parity.css');
 const desktop = read('ui/desktop-layout.css');
 const app = read('ui/app.js');
+const subscriptionPresentation = read('ui/features/subscriptions/presentation.mjs');
 const runtimeApp = loadAppVmSource();
 const native = read('src-tauri/src/service.rs');
 
@@ -34,9 +35,9 @@ test('power shield asset is byte-for-byte the current Android drawable', () => {
 });
 
 test('unknown auto-renewal is neutral and does not imply disabled payments', () => {
-  assert.match(app, /function renewalStatusPresentation\(/);
-  assert.match(app, /renewal-status-neutral/);
-  assert.doesNotMatch(app, /Статус автопродления неизвестен/);
+  assert.match(subscriptionPresentation, /function renewalStatusPresentation|export function renewalStatusPresentation/);
+  assert.match(subscriptionPresentation, /renewal-status-neutral/);
+  assert.doesNotMatch(subscriptionPresentation, /Статус автопродления неизвестен/);
   assert.match(html, /id="modal-account-settings"/);
   assert.match(html, /account-settings-section/);
 });

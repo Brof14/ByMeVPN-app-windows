@@ -7,6 +7,7 @@ import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const js = read('ui/app.js');
 const localization = read('ui/core/localization.mjs');
+const subscriptionPresentation = read('ui/features/subscriptions/presentation.mjs');
 const runtimeJs = loadAppVmSource();
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
@@ -30,7 +31,7 @@ test('unknown or unavailable entitlement never renders active VPN controls', () 
   assert.match(js, /const hasPlan = sub && \['active', 'trial', 'grace'\]\.includes\(sub\.status\)/);
   assert.match(js, /else if \(showNoPlan\) \{/);
   assert.match(js, /noPlanBox\?\.classList\.remove\('hidden'\)/);
-  assert.match(js, /Retry to refresh your account details/);
+  assert.match(subscriptionPresentation, /Retry to refresh your account details/);
   assert.match(js, /ring\?\.setAttribute\('aria-disabled', String\(accessUnknown && !isConn\)\)/);
   // A connect attempt must stay pressable so the user can cancel it.
   assert.match(js, /ring\.disabled = \(state\.connectionBusy && !cancelable\) \|\| \(accessUnknown && !isConn\)/);

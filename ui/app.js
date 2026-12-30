@@ -3110,7 +3110,7 @@ function updatePricingMatrixUi() {
     const price = card.querySelector('.tariff-price-bold');
     const note = card.querySelector('.tariff-subnote');
     if (price) price.textContent = offer ? offer.price + ' ₽' : '—';
-    if (note) note.textContent = priceNoteForOffer(card.dataset.pwPlan, offer);
+    if (note) note.textContent = priceNoteForOffer(card.dataset.pwPlan, offer, uiText);
     card.classList.toggle('unavailable', !offer);
     card.classList.toggle('selected', card.dataset.pwPlan === state.selectedPlanCode);
   });

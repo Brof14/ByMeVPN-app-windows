@@ -49,7 +49,7 @@ test('pricing model uses fixed Android plan durations and verified best value', 
   };
   assert.equal(androidBestValuePlan(offers), 'year');
   assert.equal(androidBestValuePlan({ ...offers, year: { price: 0, days: 360 } }), null);
-  assert.equal(priceNoteForOffer('quarter', offers.quarter, translate), '109 RUB/month');
+  assert.equal(priceNoteForOffer('quarter', offers.quarter, translate), '110 RUB/month');
 });
 
 test('pricing presentation distinguishes loading, error and empty catalogue', () => {

@@ -1,89 +1,35 @@
-# Security policy and threat model — ByMeVPN for Windows
+# Security policy — ByMeVPN for Windows
 
-**Status:** experimental preview. This document states what the client actually
-does and does not guarantee. It is not a certification.
+**Classification:** experimental preview. This document describes implemented controls and unverified assumptions; it is not a security certification.
 
-## Reporting a vulnerability
+## Reporting vulnerabilities
 
-Email **support@bymevpn.space** with a description and, if possible, the app
-version shown in *Support → About*. Do not open a public issue for a suspected
-leak, credential exposure or privilege-escalation flaw. Never include tokens,
-subscription URLs or account passwords in a report.
+Contact **support@bymevpn.space** with the affected app version and a reproducible description. Do not publish suspected credential exposure, traffic leaks or privilege-escalation issues. Never send passwords, access tokens, subscription URLs or VPN keys.
 
-## What the client protects
+## Implemented controls
 
-- Account tokens are stored in Windows Credential Manager, never in the
-  WebView, a JSON file, a command line or a log.
-- Server configuration is generated natively from the API response. The
-  WebView cannot submit a raw Xray config, an executable path, a route or a
-  WFP rule.
-- The bundled Xray and Wintun binaries are pinned by SHA-256 at build time and
-  re-verified before every launch. A modified runtime refuses to start.
-- Xray runs under a kill-on-close Windows Job Object, so a crashed UI cannot
-  leave an orphaned VPN process.
-- Every connect attempt is verified against an authenticated loopback proxy
-  and the normal TUN path. Xray merely running is never treated as
-  "connected".
-- A detected routing bypass rolls the tunnel back. An unproven traffic check
-  keeps the tunnel but shows it as unverified, rather than replacing it with a
-  false error.
-- IPv6 is now measured separately. If Windows has a usable IPv6 address on the
-  physical link while the tunnel has no `::/0` route, the app reports that
-  IPv6 may bypass the VPN and does not mark the session verified.
-- Update downloads are accepted only from GitHub HTTPS hosts and must match
-  the SHA-256 published in the same release.
-- A separate privileged Windows service (`ByMeVPNService.exe`, LocalSystem,
-  auto-start) owns the kernel kill switch. The desktop client can only reach
-  it through a local named pipe with a restrictive DACL, peer image-path
-  pinning, SID checks, a strict frame limit, a session bound to a fresh nonce,
-  a monotonic sequence number and a typed command set. There is no command that
-  takes a path, an executable or a shell line.
-- The kill switch is a real WFP policy under ByMeVPN-owned provider and
-  sublayer GUIDs: persistent filters that survive a service crash, installed in
-  one transaction, enumerated back and compared with the plan before the app may
-  say protection is active. IPv4 and IPv6 are covered separately and DNS to a
-  resolver outside the tunnel is blocked explicitly.
+- Account credentials are stored through Windows Credential Manager rather than in the WebView, settings JSON or command-line arguments.
+- The GUI manifest requests `asInvoker`. A separate LocalSystem service owns privileged VPN operations.
+- The app and service communicate through an authenticated local named pipe with peer-image verification, SID checks, bounded frames, a fresh session nonce and typed commands. The service does not accept a shell command, executable path or caller-supplied raw Xray document.
+- Xray and Wintun are hash-pinned. GeoIP and GeoSite are pinned to Android's immutable routing-data release and verified before publication/use.
+- The service generates and validates Xray configuration from the backend session and bounded settings. Unsupported combinations fail closed.
+- The engine supervises Xray, checks adapter and route state, and uses an authenticated loopback traffic proof. A running process alone is not proof of a protected tunnel.
+- WFP filters belong to ByMeVPN-owned provider/sublayer identifiers. The service reads the installed set back before it reports the Kill Switch as active.
+- Manual Kill Switch changes update the tunnel lifecycle state so the normal stop path can restore routes/DNS and then release protection. If filter removal fails, the service keeps the protection state tracked for another cleanup attempt.
+- The desktop client uses bounded automatic-reconnect backoff after a confirmed tunnel drop. A manual connect/disconnect cancels the pending retry. The native watchdog can notify a hidden/tray window without running the full UI polling loop constantly.
+- HTTPS certificate verification is enabled. External payment destinations are checked before the native app opens them.
 
-## Verified protection, not claimed protection
+## Known limitations — do not infer guarantees
 
-The client shows a kill-switch state taken from the service, never from a local
-setting. `Active` is reachable only after the filter set was read back from the
-kernel and matched the plan; `failed` and `recovery_required` keep blocking
-while telling the user that protection is not confirmed. When the service is
-not installed or refuses the client, the app says the protection service is
-unavailable instead of implying protection exists. See
-[docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md](docs/WINDOWS_SERVICE_AND_KILL_SWITCH.md).
+- **No Authenticode signature:** the current installer and service are unsigned. A SHA-256 checksum detects accidental/tampered content only when compared with a trusted checksum; it does not establish a trusted publisher identity. SmartScreen warnings may appear. Do not disable Windows security controls.
+- **No full physical-machine acceptance evidence:** Windows 10/11 Wi-Fi/Ethernet, DNS UDP/TCP, IPv4/IPv6 egress, sleep/resume, adapter handover, forced process termination, install/uninstall and sustained-load scenarios remain required.
+- **Kill Switch has not been certified on real machines:** CI validates WFP/IPC mechanisms, not every possible Windows route transition or power state.
+- **Performance is not yet benchmarked against a defined reference PC:** startup p95, idle CPU/RAM, frame pacing, throughput, packet loss and long-running resource counts need recorded measurements.
+- **Protocol compatibility is bounded by the pinned Xray version and the session builder.** A synthetic config acceptance test does not prove that every production server profile works.
+- **Auto-reconnect is an availability feature, not a guarantee of uninterrupted service.** It depends on a valid subscription, reachable API, eligible server and a usable physical network.
+- **Russian direct-route exceptions deliberately bypass the VPN.** Traffic routed directly is not protected by the VPN tunnel. Users who need full tunneling must disable the Russian bypass setting.
+- **No absolute zero-log or anonymity guarantee is made.** Do not infer this from encryption or the absence of local browsing history.
 
-## What the client does not yet guarantee
+## Release gate
 
-- **The kernel kill switch is implemented but has no physical acceptance run
-  yet.** Its filters are applied and verified by the privileged service, and a
-  CI job exercises the real engine with a scoped policy. The complete
-  block-all profile, sleep/resume, handover and reboot behaviour are scripted
-  in the acceptance checklist and still have to be executed on hardware. The
-  switch blocks egress; it deliberately does not block inbound connections.
-- **No Authenticode signature.** Published installers are unsigned, so
-  SmartScreen may warn and publisher identity is not cryptographically proven.
-  SHA-256 from the same release is the only integrity check available.
-- **Administrator privileges are still required at launch.** The privileged
-  service and its authenticated IPC exist and own the kill switch, but tunnel
-  creation (Wintun adapter, Xray process, route/DNS handoff) still runs in the
-  client. Removing `requireAdministrator` before that path moves into the
-  service would break connecting, so it stays elevated in 1.2.42. Do not remove
-  the manifest requirement alone.
-- **DNS leak freedom is not proven.** The TUN config requests DNS leak
-  blocking and the app checks that a public name resolves while connected, but
-  a resolved name is not proof of the resolver that answered.
-- **Live Windows acceptance is incomplete.** Real Windows 10/11 traffic,
-  IPv4/IPv6 egress, network handover, sleep/resume and 100-cycle soak runs
-  still need to be performed on hardware. See
-  [RELEASE_ACCEPTANCE_MATRIX.md](docs/RELEASE_ACCEPTANCE_MATRIX.md).
-
-## Invariants the code must keep
-
-- TLS certificate verification is never disabled and the API is HTTPS-only.
-- No hardcoded production secret, signing key or certificate is committed.
-- User-facing text never contains raw log lines, hosts, UUIDs, tokens or
-  subscription paths.
-- A failed cleanup is reported as `network_recovery_required` instead of
-  claiming the network was restored.
+A stable public release is blocked until the complete [production release gate](docs/PRODUCTION_RELEASE_GATE.md) and [acceptance matrix](docs/RELEASE_ACCEPTANCE_MATRIX.md) are passed with evidence, an Authenticode certificate is configured, and the release owner explicitly approves publication. Until then, releases remain draft prereleases.

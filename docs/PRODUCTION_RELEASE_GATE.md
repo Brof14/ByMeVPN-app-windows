@@ -23,12 +23,13 @@ For clean Windows 10 x64 and Windows 11 x64, both Wi-Fi and Ethernet, with IPv6 
 - [ ] Force-kill Xray, WebView and service individually; sever WAN, switch networks, sleep/resume, reboot, suspend during connect, and interrupt installation. Verify route/DNS/WFP cleanup and no orphan process.
 - [ ] Test no route recursion for domain-name and IP-address VPN endpoints; verify endpoint resolution and reconnect.
 - [ ] Validate Kill Switch only if it is enabled/shown to users; WFP must fail closed during transient outages and uninstall must remove rules safely.
+- [ ] Verify auto-reconnect enabled/disabled, retry backoff, manual cancellation and recovery while the window is hidden in the tray.
 - [ ] Require 100 connect/disconnect/reconnect/server-switch cycles and a 24-hour soak on real hardware/VM with evidence.
 
 ## Account/payment gates (P0)
 
 - [ ] Email/Telegram/Google successful and aborted login, expired/refresh/revoked tokens; no secret exposed to WebView, CLI flags, installer, logs or screenshots.
-- [ ] Trial eligibility and actual one-time 3-day provisioning against production-like backend.
+- [ ] One-time introductory offer: 7 days for 10 RUB, two-device limit, explicit auto-renewal consent and invoice-specific fulfillment against the production-like backend.
 - [ ] Plans and invoices for 2/5/10-device variants, checkout cancellation, YooKassa webhook confirmation, refunds, auto-renewal and device-limit enforcement.
 - [ ] Session revocation on failed start, crash, disconnect and logout; no phantom paid entitlements.
 - [ ] Installation with one Windows account must not leak credentials to another.

@@ -164,8 +164,9 @@ jobs:
             3. Запустите установщик и подтвердите один запрос прав администратора — без него нельзя поставить службу защиты. Дальше приложение работает без прав администратора.
 
             ### Ограничения
-            * Сборка не подписана: сертификата подписи кода в проекте нет, поэтому SmartScreen может показать предупреждение. Не отключайте защиту Windows.
-            * Проверка на реальных компьютерах с Windows 10/11 (Wi-Fi, Ethernet, IPv6, сон/пробуждение, смена сети) ведётся по сценарию из `docs/RELEASE_ACCEPTANCE_MATRIX.md`.
+            * Пока нет доверенного Authenticode-сертификата, сборка не подписана и может вызвать предупреждение SmartScreen. Не отключайте защиту Windows.
+            * Установщик остаётся draft prerelease до подтверждённой аппаратной приёмки и явного разрешения release owner.
+            * Зелёный CI проверяет сборку и механизмы, но не заменяет проверку DNS, IPv4/IPv6, сна, смены сети и длительной работы на реальных Windows 10/11.
 
             ### Контрольные суммы (SHA-256)
             См. прикреплённый файл `SHA256SUMS.txt`.
@@ -173,5 +174,8 @@ jobs:
             dist/*.exe
             dist/SHA256SUMS.txt
             dist/UPDATE.json
-          draft: false
-          prerelease: false
+          # Stable publication is blocked until a release owner records the
+          # completed hardware acceptance and a trusted Authenticode cert is
+          # configured. Without both, the tag remains a draft prerelease.
+          draft: ${{ !(vars.BYMEVPN_WINDOWS_RELEASE_APPROVED == 'true' && secrets.WINDOWS_CERTIFICATE_BASE64 != '') }}
+          prerelease: ${{ !(vars.BYMEVPN_WINDOWS_RELEASE_APPROVED == 'true' && secrets.WINDOWS_CERTIFICATE_BASE64 != '') }}

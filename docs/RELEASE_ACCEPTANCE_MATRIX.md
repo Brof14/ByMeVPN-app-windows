@@ -44,7 +44,7 @@ the hardware acceptance script and are **not yet executed**.
 | DNS, connected | Queries to independent resolvers show the tunnel resolver; UDP and TCP where applicable. |
 | DNS during connect, failover and after disconnect | No query leaves through the physical path. |
 | Kill Xray, WebView, helper | No orphan process; routes/DNS restored; UI reports disconnection. |
-| Sleep / resume, network handover | Reconnect within the bounded backoff; fresh proof, not a stale one. |
+| Sleep / resume, network handover | Reconnect within the bounded backoff; fresh proof, not a stale one, including when the UI is hidden in the tray. |
 | 100 connect/disconnect/switch cycles | No growing process/thread/handle count; no route left behind. |
 | 24-hour soak | Stable memory, CPU and tunnel; reconnect after induced drops. |
 
@@ -53,7 +53,7 @@ the hardware acceptance script and are **not yet executed**.
 | Scenario | Pass condition |
 | --- | --- |
 | Email, Telegram, Google sign-in (success and abort) | Correct account; no token in WebView/logs. |
-| Trial activation | One-time 3-day provisioning confirmed by the backend. |
+| Introductory offer | One-time 7-day offer for 10 RUB, two-device limit and explicit auto-renewal consent; payment is confirmed against its own invoice. |
 | Plans 2/5/10 devices | Prices and device limits match the server catalog. |
 | YooKassa checkout, cancel, webhook, refund | No entitlement without provider confirmation. |
 | Logout, account switch, account deletion | Session revoked; no credential leaks to another Windows user. |

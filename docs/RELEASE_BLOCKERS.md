@@ -1,31 +1,29 @@
-# Windows release integration requirements
+# Windows release blockers and rollout requirements
 
-**Updated 2026-10-31.** This file replaces historical assumptions about a 1 ₽ trial and static 89 ₽/month payment flows.
+**Current classification:** experimental preview. The source tree contains a privileged service, WFP-backed Kill Switch, Xray/Wintun tunnel and typed IPC. These components are source- and CI-checked; that does not constitute real-machine security acceptance.
 
-## Server rollout
+## Remaining release blockers
 
-The matching backend PR is [Brof14/ByMeVPN_bot#14](https://github.com/Brof14/ByMeVPN_bot/pull/14).
+1. **Hardware acceptance:** no complete evidenced Windows 10/11 matrix for every supported protocol, Wi-Fi/Ethernet, DNS UDP/TCP, IPv4/IPv6 egress, sleep/resume, adapter handover, forced process termination, install/uninstall, 100 cycles and a 24-hour soak.
+2. **Authenticode:** installer, GUI and service have no trusted publisher signature. SmartScreen and publisher-trust acceptance is outstanding.
+3. **Product and backend acceptance:** email/Telegram/Google sign-in, current 7-day / 10 RUB introductory offer, subscription renewal, plans, device limits, YooKassa webhook and invoice fulfillment must be tested end to end using a controlled account.
+4. **Visual acceptance:** compare current Android 0.0.28 and Windows screens at 800×590, 960×700 and 1920×1080 with DPI 100/150/200%, RU/EN/System languages, keyboard and screen-reader access.
+5. **Performance acceptance:** record cold-start p95, idle CPU/RAM, animation frame pacing, throughput, packet loss and process/thread/handle counts on a named reference PC.
+6. **Documentation and release approval:** keep the release gate and acceptance artifacts current; only a named release owner may enable public publication after all evidence is attached.
 
-- Configure a strong persistent `JWT_SECRET` (32+ characters) across workers **before** deploying. The public fallback key was removed. Existing tokens issued under that fallback require a new login.
-- Canonical plans, gift durations and 2/5/10-device prices come from `constants.py` and `GET /plans`. The backend validates (rather than trusts) the client-supplied `amount_rub` and `days`.
-- Free trial is 3 days at 0 ₽ and does not require a card. Trial provisioning is denied on reuse and must be confirmed by 3x-ui before showing activation.
-- Telegram is a session-based login returning `authenticated`, not `approved`. Shared persistent login tickets are still needed for multi-worker deployment; the current in-memory storage is a release blocker.
-- Google login cannot be enabled until real OIDC signature/audience/issuer checks and desktop PKCE are implemented.
-- The device list and account deletion APIs intentionally report unavailable rather than returning fabricated success. These workflows still require implementation.
-- Orders require webhook/provider confirmation, idempotency and ideally invoice-specific status. Active existing subscription status alone cannot prove a new payment.
+## Engineering safeguards
 
-## Windows desktop
+- The desktop app uses `asInvoker`; installation of the LocalSystem service requires a one-time elevated installer action.
+- The service owns Xray, Wintun, routes, DNS and WFP. Never move these privileged operations back into the WebView.
+- GeoIP/GeoSite hashes and the Russian direct-route exceptions are synchronized with the Android baseline.
+- Kill Switch user preference and actual kernel filter state are separate. A disconnected preference is applied before the next tunnel starts; an active tunnel updates the service lifecycle immediately.
+- Auto-reconnect is enabled by default to match Android. Manual actions cancel retries, and the native watchdog signals the hidden WebView when the tunnel drops.
+- CI must keep frontend contract tests, Rust tests, service WFP/IPC integration, runtime integrity checks and installer smoke tests green.
 
-- ~~Tauri WebView must run without administrative privileges~~ — done in 1.2.43:
-  the service owns the engine and the app manifest is `asInvoker`.
-- Xray and Wintun are hash-pinned, but actual network routing and traffic must be tested with a legitimate account on Windows.
-- Full TUN lifecycle, IPv4/IPv6/DNS leak protection, proper Kill Switch, route rollback, network/sleep recovery, background tray, and installer cleanup are unverified.
-- Hysteria2 requires a compatible, proven engine; hide/disable those servers until supported.
-- Do not report `Connected` unless both the engine and traffic are verified; the current implementation checks process and exit IP, but does not yet validate all adapter/route/DNS invariants.
-- Run UI QA at common DPI/resolutions, plus accessibility and RU/EN coverage.
+## Distribution policy
 
-## Release discipline
+The release workflow remains draft/prerelease by default. It requires both:
+- repository variable `BYMEVPN_WINDOWS_RELEASE_APPROVED=true`, set only after the hardware and product acceptance evidence is reviewed; and
+- a trusted `WINDOWS_CERTIFICATE_BASE64` secret, used to Authenticode-sign the GUI, service and final installer.
 
-- CI includes frontend Node tests, Rust check and Rust unit tests, but these do **not** establish successful real tunneling.
-- The `release.yml` workflow produces draft prereleases by default until a manual release-acceptance decision.
-- See [STATUS.md](STATUS.md) and [Windows release gate #3](https://github.com/Brof14/ByMeVPN-app-windows/issues/3).
+A green build is not permission to publish a stable release.

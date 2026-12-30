@@ -901,11 +901,27 @@ pub fn ipc_selftest() -> Result<Vec<String>, String> {
         .unwrap_or_default();
     report.push(format!("after_disable={after}"));
 
+    // EndpointSet is part of this test's setup, not persistent service state.
+    // Clear it and confirm no remote address exception survives the self-test.
+    let cleared = client
+        .call(Command::EndpointClear)
+        .map_err(|error| format!("endpoint cleanup: {error}"))?;
+    let endpoint_clean = cleared
+        .as_ref()
+        .map(|status| {
+            !status.network.endpoint_configured && status.network.endpoint_addresses == 0
+        })
+        .unwrap_or(false);
+    report.push(format!("endpoint_cleared={endpoint_clean}"));
+
     if !rejected || !still_disabled {
         return Err("Kill Switch was not safely refused without an active VPN tunnel".to_string());
     }
     if after != "disabled" {
         return Err("Kill Switch did not remain disabled after cleanup".to_string());
+    }
+    if !endpoint_clean {
+        return Err("The IPC selftest left an endpoint exception behind".to_string());
     }
     Ok(report)
 }

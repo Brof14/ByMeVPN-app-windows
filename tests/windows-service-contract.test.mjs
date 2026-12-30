@@ -144,6 +144,9 @@ test('the IPC selftest refuses to arm protection without a real tunnel', () => {
   assert.match(selftest, /Command::KillSwitchSet \{ enabled: true \}/);
   assert.match(selftest, /let rejected = client\s*\.call\(Command::KillSwitchSet \{ enabled: true \}\)\s*\.is_err\(\)/);
   assert.match(selftest, /filters\.installed == 0/);
+  assert.match(selftest, /Command::EndpointClear/);
+  assert.match(selftest, /endpoint_configured && status\.network\.endpoint_addresses == 0/);
+  assert.match(selftest, /endpoint_cleared/);
   assert.match(selftest, /arm_without_tunnel_refused/);
 });
 

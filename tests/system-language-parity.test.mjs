@@ -1,12 +1,11 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
-import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
 const js = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
-const localization = readFileSync(new URL('../ui/core/localization.mjs', import.meta.url), 'utf8');
-const runtimeJs = loadAppVmSource();
+const i18n = readFileSync(new URL('../ui/core/i18n.js', import.meta.url), 'utf8');
 const html = readFileSync(new URL('../ui/index.html', import.meta.url), 'utf8');
 const rust = readFileSync(new URL('../src-tauri/src/settings.rs', import.meta.url), 'utf8');
 
@@ -19,11 +18,10 @@ function localeHarness(language) {
     querySelectorAll() { return []; }
   };
   const sandbox = createContext({
-    __bymeModules: appVmModules,
     console, document, navigator: { language },
     window: {}, setTimeout, clearTimeout, setInterval, clearInterval
   });
-  runInContext(runtimeJs, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { eval: expression => runInContext(expression, sandbox), document };
 }
 
@@ -31,8 +29,8 @@ test('Android parity: system mode is the persisted default and a selectable UI o
   assert.match(rust, /"language": "system"/);
   assert.ok(rust.includes('Some("ru" | "en" | "system")'));
   assert.match(html, /data-lang="system"/);
-  assert.match(localization, /system_language: 'Системный'/);
-  assert.match(localization, /system_language: 'System'/);
+  assert.match(i18n, /system_language: 'Системный'/);
+  assert.match(i18n, /system_language: 'System'/);
 });
 
 test('system language resolves English locale and English regional variants', () => {

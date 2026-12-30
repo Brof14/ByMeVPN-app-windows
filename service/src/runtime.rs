@@ -108,11 +108,10 @@ impl Runtime {
                 Ok(Some(self.status()))
             }
             Command::EndpointClear => {
-                if self.protector.switch_status().requested {
-                    self.protector.disarm().map_err(|message| {
-                        Problem::with_message(Code::KillSwitchFailed, message)
-                    })?;
-                }
+                // Endpoint clearing can remove an active WFP allowlist. Route
+                // it through the tunnel lifecycle so a Failed/Idle tunnel first
+                // proves its adapter routes and DNS are restored.
+                self.tunnel.set_kill_switch(false)?;
                 self.protector.set_endpoint(None);
                 Ok(Some(self.status()))
             }

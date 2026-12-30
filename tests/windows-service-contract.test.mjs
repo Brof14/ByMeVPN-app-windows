@@ -146,6 +146,12 @@ test('the IPC selftest refuses to arm protection without a real tunnel', () => {
   assert.match(selftest, /arm_without_tunnel_refused/);
 });
 
+test('EndpointClear cannot disarm WFP outside the tunnel lifecycle', () => {
+  const runtime = read('service/src/runtime.rs');
+  assert.match(runtime, /Command::EndpointClear => \{[\s\S]*?self\.tunnel\.set_kill_switch\(false\)\?;[\s\S]*?self\.protector\.set_endpoint\(None\)/);
+  assert.doesNotMatch(runtime, /Command::EndpointClear => \{\s*if self\.protector\.switch_status\(\)\.requested/);
+});
+
 test('manual Kill Switch changes update the tunnel lifecycle before stop', () => {
   assert.match(engine, /pub fn set_kill_switch\(&self, enabled: bool\)/);
   assert.match(engine, /self\.protector\.arm\(\)[\s\S]*?report\.kill_switch = true/);

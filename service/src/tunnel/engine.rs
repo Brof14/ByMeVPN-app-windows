@@ -714,6 +714,7 @@ impl Tunnel {
                 )
             })
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
+        let requested = self.protector.switch_status().requested;
 
         if enabled {
             if !matches!(phase, Phase::Connected | Phase::Repairing) {
@@ -728,7 +729,7 @@ impl Tunnel {
                     "Не удалось определить сервер для аварийной защиты.",
                 )
             })?;
-            if was_enabled && self.protector.switch_status().requested {
+            if was_enabled && requested {
                 return Ok(self.report());
             }
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));
@@ -739,12 +740,19 @@ impl Tunnel {
                 return Err(Problem::with_message(Code::KillSwitchFailed, message));
             }
             self.update(|report| report.kill_switch = true);
-        } else {
-            if was_enabled || self.protector.switch_status().requested {
+        } else if matches!(phase, Phase::Connected | Phase::Repairing) {
+            // While a tunnel is active, disabling the switch is an explicit
+            // user choice. During Failed/Idle cleanup, however, WFP must stay
+            // armed until the adapter's routes and DNS have been restored.
+            if was_enabled || requested {
                 self.protector
                     .disarm()
                     .map_err(|message| Problem::with_message(Code::KillSwitchFailed, message))?;
             }
+            self.update(|report| report.kill_switch = false);
+        } else if phase != Phase::Idle || was_enabled || requested {
+            self.stop_owned()?;
+        } else {
             self.update(|report| report.kill_switch = false);
         }
         Ok(self.report())

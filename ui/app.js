@@ -129,7 +129,8 @@ const state = {
   pollInterval: null
 };
 
-const autoReconnectController = window.ByMeVPNAutoReconnect?.create({
+const autoReconnectApi = typeof window !== 'undefined' ? window.ByMeVPNAutoReconnect : null;
+const autoReconnectController = autoReconnectApi?.create({
   isEnabled: () => state.settings.autoReconnect === true,
   isEligible: () => {
     const subscription = state.subscription;

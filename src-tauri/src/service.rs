@@ -1,6 +1,6 @@
 use crate::api_transport::{send_to_bases, API_BASES};
-use crate::settings::{default_settings, validate_setting};
 use crate::egress::{verify_tunnel_path, TunnelProof};
+use crate::settings::{default_settings, validate_setting};
 use bymevpn_service::tunnel::config::supports_windows_session;
 use keyring::Entry;
 use reqwest::{Client, Method, StatusCode};
@@ -3352,8 +3352,12 @@ mod tests {
         assert!(refresh_status_invalidates_session(StatusCode::UNAUTHORIZED));
         // A temporary 403 must not sign the user out.
         assert!(!refresh_status_invalidates_session(StatusCode::FORBIDDEN));
-        assert!(!refresh_status_invalidates_session(StatusCode::INTERNAL_SERVER_ERROR));
-        assert!(!refresh_status_invalidates_session(StatusCode::TOO_MANY_REQUESTS));
+        assert!(!refresh_status_invalidates_session(
+            StatusCode::INTERNAL_SERVER_ERROR
+        ));
+        assert!(!refresh_status_invalidates_session(
+            StatusCode::TOO_MANY_REQUESTS
+        ));
         assert!(!refresh_status_invalidates_session(StatusCode::BAD_REQUEST));
     }
 }

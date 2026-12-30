@@ -124,7 +124,7 @@ test('one service snapshot updates both settings rows and exposes the preference
   // A verified, responsive service with Kill Switch disabled is not an
   // unavailable service. The preference remains editable while disconnected.
   assert.equal(h.input.disabled, false);
-  assert.match(h.label.textContent, /Защита выключена/);
+  assert.match(h.label.textContent, /включится при следующем подключении/);
   assert.match(h.serviceLabel.textContent, /IPv4 вне VPN/);
 });
 

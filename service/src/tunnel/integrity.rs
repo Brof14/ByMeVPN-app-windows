@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::pins::{
-    GEOIP_FILE, GEOSITE_FILE, MIN_DATA_BYTES, WINTUN_FILE, WINTUN_SHA256, XRAY_FILE, XRAY_SHA256,
+    GEOIP_FILE, GEOIP_SHA256, GEOSITE_FILE, GEOSITE_SHA256, MIN_DATA_BYTES, WINTUN_FILE,
+    WINTUN_SHA256, XRAY_FILE, XRAY_SHA256,
 };
 
 /// Read-only, no write sharing: a file another process is rewriting cannot be
@@ -59,12 +60,29 @@ pub fn verify_engine_dir(directory: &Path) -> Result<(), String> {
     verify_data_file(&directory.join(GEOSITE_FILE))
 }
 
-/// Checks that a routing database exists and looks like the real file.
+/// Selects the immutable pin for one of the two routing files.
+fn data_hash_for_name(name: &str) -> Result<&'static str, String> {
+    match name {
+        GEOIP_FILE => Ok(GEOIP_SHA256),
+        GEOSITE_FILE => Ok(GEOSITE_SHA256),
+        _ => Err("Неизвестная база маршрутов VPN.".to_string()),
+    }
+}
+
+/// Checks size and the independently pinned SHA-256 of a routing database.
 pub fn verify_data_file(path: &Path) -> Result<(), String> {
+    let name = path.file_name().and_then(|value| value.to_str()).unwrap_or_default();
+    verify_data_file_hash(path, data_hash_for_name(name)?)
+}
+
+fn verify_data_file_hash(path: &Path, expected: &str) -> Result<(), String> {
     let metadata = std::fs::metadata(path)
         .map_err(|_| "Не хватает базы маршрутов VPN. Переустановите приложение.".to_string())?;
     if !metadata.is_file() || metadata.len() < MIN_DATA_BYTES {
         return Err("База маршрутов VPN повреждена. Переустановите приложение.".to_string());
+    }
+    if hash_file(path)? != expected {
+        return Err("База маршрутов VPN изменена или повреждена. Запуск остановлен.".to_string());
     }
     Ok(())
 }
@@ -151,7 +169,16 @@ pub fn publish_verified(
 /// error: publishing only the binaries would produce an engine that accepts no
 /// configuration, which is exactly the failure this is meant to prevent.
 pub fn publish_data_file(source: &Path, directory: &Path, name: &str) -> Result<(), String> {
-    verify_data_file(source)?;
+    publish_data_file_with_hash(source, directory, name, data_hash_for_name(name)?)
+}
+
+fn publish_data_file_with_hash(
+    source: &Path,
+    directory: &Path,
+    name: &str,
+    expected: &str,
+) -> Result<(), String> {
+    verify_data_file_hash(source, expected)?;
     std::fs::create_dir_all(directory)
         .map_err(|_| "Не удалось создать папку компонентов VPN.".to_string())?;
     let target = directory.join(name);
@@ -159,7 +186,7 @@ pub fn publish_data_file(source: &Path, directory: &Path, name: &str) -> Result<
     let _ = std::fs::remove_file(&staging);
     std::fs::copy(source, &staging)
         .map_err(|_| "Не удалось подготовить базу маршрутов VPN.".to_string())?;
-    if let Err(message) = verify_data_file(&staging) {
+    if let Err(message) = verify_data_file_hash(&staging, expected) {
         let _ = std::fs::remove_file(&staging);
         return Err(message);
     }
@@ -259,26 +286,35 @@ mod tests {
     }
 
     #[test]
-    fn routing_databases_are_required_and_must_not_be_empty() {
+    fn routing_database_validation_checks_size_and_sha256() {
         let dir = scratch("data");
-        assert!(verify_data_file(&dir.join(GEOIP_FILE)).is_err());
-        std::fs::write(dir.join(GEOIP_FILE), b"tiny").unwrap();
-        assert!(verify_data_file(&dir.join(GEOIP_FILE)).is_err());
-        std::fs::write(dir.join(GEOIP_FILE), vec![0u8; MIN_DATA_BYTES as usize]).unwrap();
-        assert!(verify_data_file(&dir.join(GEOIP_FILE)).is_ok());
+        let path = dir.join(GEOIP_FILE);
+        assert!(verify_data_file(&path).is_err());
+        std::fs::write(&path, b"tiny").unwrap();
+        assert!(verify_data_file_hash(&path, &"0".repeat(64)).is_err());
+
+        let valid = vec![0u8; MIN_DATA_BYTES as usize + 1];
+        let expected = hex(&valid);
+        std::fs::write(&path, &valid).unwrap();
+        assert!(verify_data_file_hash(&path, &expected).is_ok());
+
+        std::fs::write(&path, vec![1u8; MIN_DATA_BYTES as usize + 1]).unwrap();
+        assert!(verify_data_file_hash(&path, &expected).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn a_data_file_is_published_only_when_it_looks_real() {
+    fn a_data_file_is_published_only_when_its_pin_matches() {
         let dir = scratch("data-publish");
         let source = dir.join("geosite.dat.source");
         let engine = dir.join("engine");
         std::fs::write(&source, b"tiny").unwrap();
-        assert!(publish_data_file(&source, &engine, GEOSITE_FILE).is_err());
+        let valid = vec![1u8; MIN_DATA_BYTES as usize + 1];
+        let expected = hex(&valid);
+        assert!(publish_data_file_with_hash(&source, &engine, GEOSITE_FILE, &expected).is_err());
         assert!(!engine.join(GEOSITE_FILE).exists());
-        std::fs::write(&source, vec![1u8; MIN_DATA_BYTES as usize + 1]).unwrap();
-        publish_data_file(&source, &engine, GEOSITE_FILE).expect("published");
+        std::fs::write(&source, &valid).unwrap();
+        publish_data_file_with_hash(&source, &engine, GEOSITE_FILE, &expected).expect("published");
         assert!(engine.join(GEOSITE_FILE).exists());
         assert!(!engine.join("geosite.dat.new").exists());
         let _ = std::fs::remove_dir_all(&dir);

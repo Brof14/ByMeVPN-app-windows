@@ -80,4 +80,52 @@ if (-not (Verify-FileHash $wintunDll $expectedWintunHash)) {
     throw "wintun.dll SHA256 checksum verification failed!"
 }
 
+
+# GeoIP/GeoSite are pinned independently from the Xray archive and share
+# Android's current routing-data release. The service verifies the hashes again.
+$pinsPath = Join-Path $PSScriptRoot "..\service\src\tunnel\pins.rs"
+$pinsSource = Get-Content -LiteralPath $pinsPath -Raw
+function Get-PinnedValue([string]$name) {
+    $pattern = '(?m)^pub const ' + [regex]::Escape($name) + ': &str = "([^"]+)";'
+    if ($pinsSource -match $pattern) { return $Matches[1] }
+    throw "Pinned value $name was not found in service/src/tunnel/pins.rs"
+}
+
+$routingDataRelease = Get-PinnedValue "ROUTING_DATA_RELEASE"
+$routingAssets = @(
+    @{ Name = "geoip.dat"; Pin = "GEOIP_SHA256" },
+    @{ Name = "geosite.dat"; Pin = "GEOSITE_SHA256" }
+)
+
+foreach ($asset in $routingAssets) {
+    $expectedHash = Get-PinnedValue $asset.Pin
+    $target = Join-Path $runtimeDir $asset.Name
+    if (Verify-FileHash $target $expectedHash) {
+        Write-Host "Verified routing database $($asset.Name) ($routingDataRelease)."
+        continue
+    }
+    $temporary = "$target.download"
+    $sources = @(
+        "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/$routingDataRelease/$($asset.Name)",
+        "https://cdn.jsdelivr.net/gh/Loyalsoldier/v2ray-rules-dat@$routingDataRelease/$($asset.Name)"
+    )
+    $downloaded = $false
+    foreach ($source in $sources) {
+        try {
+            Invoke-WebRequest -Uri $source -OutFile $temporary -UseBasicParsing
+            if (-not (Verify-FileHash $temporary $expectedHash)) {
+                throw "SHA-256 mismatch for $($asset.Name)"
+            }
+            Move-Item -LiteralPath $temporary -Destination $target -Force
+            $downloaded = $true
+            break
+        }
+        catch {
+            if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force }
+            Write-Warning "Could not fetch verified $($asset.Name) from $source : $($_.Exception.Message)"
+        }
+    }
+    if (-not $downloaded) { throw "Could not download the pinned $($asset.Name) routing database." }
+}
+
 Write-Host "Runtime verification passed successfully."

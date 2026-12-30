@@ -20,7 +20,7 @@ const META_DOMAINS: [&str; 5] = [
     "domain:fbcdn.net",
 ];
 
-const RU_DOMAINS: [&str; 10] = [
+const RU_DOMAINS: [&str; 20] = [
     "geosite:category-ru",
     "geosite:category-gov-ru",
     "domain:ru",
@@ -31,6 +31,16 @@ const RU_DOMAINS: [&str; 10] = [
     "domain:vk.com",
     "domain:mail.ru",
     "domain:mos.ru",
+    "domain:moscow",
+    "domain:xn--80adxhks",
+    "domain:xn--p1acf",
+    "domain:sberbank.com",
+    "domain:tinkoff.com",
+    "domain:tbank.tech",
+    "domain:vtb.com",
+    "domain:alfabank.com",
+    "domain:moex.com",
+    "domain:spbexchange.com",
 ];
 
 fn text<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
@@ -865,6 +875,32 @@ mod tests {
           "uuid":"11111111-1111-4111-8111-111111111111", "security":"reality",
           "server_name":"example.com", "public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
           "short_id":"0123456789abcdef", "network":"tcp"})
+    }
+
+    #[test]
+    fn direct_russian_financial_domains_match_android() {
+        let config = build_tun_config_ext(&session(), true, "none", "cloudflare").unwrap();
+        let direct_rule = config["routing"]["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|rule| rule["outboundTag"] == "direct" && rule["domain"].is_array())
+            .expect("direct domain routing rule");
+        let domains = direct_rule["domain"].as_array().unwrap();
+        for domain in [
+            "domain:moscow",
+            "domain:xn--80adxhks",
+            "domain:xn--p1acf",
+            "domain:sberbank.com",
+            "domain:tinkoff.com",
+            "domain:tbank.tech",
+            "domain:vtb.com",
+            "domain:alfabank.com",
+            "domain:moex.com",
+            "domain:spbexchange.com",
+        ] {
+            assert!(domains.contains(&json!(domain)), "missing {domain}");
+        }
     }
 
     #[test]

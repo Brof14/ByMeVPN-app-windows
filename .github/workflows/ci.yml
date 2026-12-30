@@ -174,11 +174,20 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $svc = (Resolve-Path ./service/target/release/ByMeVPNService.exe).Path
+          $servicePath = Join-Path $PWD 'service/target/release/ByMeVPNService.exe'
+          if (-not (Test-Path -LiteralPath $servicePath -PathType Leaf)) {
+            Write-Host 'The service binary was not built; there is no installed service to clean up.'
+            exit 0
+          }
+
+          $svc = (Resolve-Path -LiteralPath $servicePath).Path
           & $svc --uninstall
+          if ($LASTEXITCODE -ne 0) { throw 'service uninstall command failed' }
           Start-Sleep -Seconds 2
+
           & sc.exe query ByMeVPNService
           if ($LASTEXITCODE -eq 0) { throw 'the service is still registered after uninstall' }
+
           $filters = & $svc --filters
           $filters
           if ($LASTEXITCODE -ne 0) { throw 'could not read the filter set' }

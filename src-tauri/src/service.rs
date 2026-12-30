@@ -2915,7 +2915,7 @@ pub fn on_physical_network_change(app: &AppHandle) {
             // must not count towards restarting this one.
             active.failed_health_probes = 0;
         }
-    }
+    };
 }
 
 /// Read-only checks for the diagnostics dialog. Never returns a subscription

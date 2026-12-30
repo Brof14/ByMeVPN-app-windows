@@ -16,15 +16,17 @@
 
 ### UI
 
-- ui/index.html — экраны, модальные окна и базовая структура.
-- ui/app.js — текущий frontend orchestrator: account flows, VPN lifecycle, native IPC, event handlers и DOM rendering. Он всё ещё остаётся крупным файлом; полный переход на feature entrypoints не завершён.
-- ui/core/state.mjs — изолированный factory состояния с отдельными коллекциями для каждого окна.
-- ui/core/localization.mjs — RU/EN копирайтинг и словарь уведомлений.
-- ui/features/pricing/model.mjs — проверенные типы тарифов и чистые функции представления каталога.
-- ui/features/servers/model.mjs — профили серверов, фильтрация совместимости и селекторы каталога.
-- ui/features/subscriptions/presentation.mjs — время действия подписки, доступность пробного периода и view models автопродления.
-- ui/features/auto-reconnect.js — изолированная политика повторного подключения с отменой и Android-совместимой задержкой.
-- ui/styles.css, ui/mobile-parity.css, ui/desktop-layout.css, ui/winter.css — токены, Android-подобная композиция, desktop-слой и сезонное оформление. Сезонный CSS не должен определять основные дизайн-токены.
+- ui/index.html — экраны, модальные окна и порядок подключения desktop-контроллеров.
+- ui/app.js — application orchestrator: маршрутизация экранов, DOM rendering, native IPC и координация пользовательских сценариев. Файл остаётся крупным, но UI уже имеет отдельные feature controllers.
+- ui/core/bridge.js — единственная граница WebView ↔ Tauri IPC; имитация VPN/API state вне native runtime запрещена.
+- ui/core/state.js — единый state store с отдельными областями состояния аккаунта, VPN, подписки и UI.
+- ui/core/i18n.js — RU/EN/system локализация и строки интерфейса.
+- ui/features/access/presentation.js и account/snapshot-controller.js — представление доступа и согласованное обновление снимка аккаунта.
+- ui/features/protection/controller.js и settings/controller.js — Kill Switch/WFP presentation и сохранение пользовательских настроек.
+- ui/features/servers/latency-presentation.js — отображение измерений серверов.
+- ui/features/vpn/health-controller.js и auto-reconnect.js — наблюдение за состоянием туннеля и ограниченная Android-совместимая политика повторного подключения.
+- ui/features/winter/winter.js — отдельный сезонный слой, не участвующий в VPN lifecycle.
+- ui/styles/tokens.css — Android-aligned design tokens; styles.css, mobile-parity.css и desktop-layout.css используют их для общей композиции и адаптации desktop.
 
 ### Tauri / Rust
 
@@ -66,7 +68,7 @@
 ### Автопереподключение
 
 - Native watchdog наблюдает за состоянием активного туннеля и физического сетевого пути; он не создаёт новую пользовательскую VPN-сессию самостоятельно.
-- После подтверждённой потери туннеля UI запускает ui/features/auto-reconnect.js, только если настройка включена и аккаунт имеет активный доступ.
+- После подтверждённой потери туннеля UI health-controller запускает ui/features/vpn/auto-reconnect.js, только если настройка включена и аккаунт имеет активный доступ.
 - Перед попыткой модуль проверяет, существует ли публичный IPv4-маршрут по GetBestInterface. Это best-effort проверка маршрута, а не доказательство доступности DNS или интернета; без маршрута модуль ждёт, не расходуя попытку.
 - Задержки совпадают с Android ReconnectPolicy.RETRY_BACKOFF_MS: 1,5 / 3 / 6 / 12 / 20 секунд; последняя задержка повторяется до успеха или отмены.
 - Отключение настройки, ручное действие пользователя и смена сессии отменяют запланированные попытки.
@@ -81,7 +83,7 @@ CI должен подтверждать синтаксис, тесты, сбо�
 
 ## Известная архитектурная работа
 
-- ui/app.js ещё не разнесён по всем предметным областям.
+- ui/app.js остаётся крупным orchestrator; feature controllers вынесены, но auth/commerce/VPN lifecycle не декомпозированы полностью на независимые feature entrypoints.
 - src-tauri/src/service.rs остаётся крупным координатором.
 - service/src/tunnel/config.rs содержит несколько связанных частей генерации конфигурации и должен быть разделён после фиксации fixture-тестов.
 - Единый shared source design tokens для Kotlin и CSS пока не генерируется автоматически: текущие значения синхронизированы и защищены contract test, но это не полноценная генерация из одного файла.

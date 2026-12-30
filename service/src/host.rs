@@ -879,7 +879,9 @@ pub fn ipc_selftest() -> Result<Vec<String>, String> {
 
     // An endpoint address alone is not proof of an active TUN. Enabling must
     // be rejected until Tunnel::start has prepared and verified a real tunnel.
-    let rejected = client.call(Command::KillSwitchSet { enabled: true }).is_err();
+    let rejected = client
+        .call(Command::KillSwitchSet { enabled: true })
+        .is_err();
     let after_rejection = client.status().map_err(|error| error.to_string())?;
     let still_disabled = after_rejection.kill_switch.state == "disabled"
         && !after_rejection.kill_switch.requested

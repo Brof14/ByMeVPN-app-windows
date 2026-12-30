@@ -8,7 +8,7 @@ export const appVmModules = Object.freeze({ state, localization, pricing, server
 
 export function loadAppVmSource() {
   const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
-  const importPattern = /^import[\\s\\S]*?\\sfrom\\s+['"][^'"]+['"];\\s*/gm;
+  const importPattern = /^import[\s\S]*?\sfrom\s+['"][^'"]+['"];\s*/gm;
   const withoutImports = source.replace(importPattern, '');
   const bannerEnd = withoutImports.indexOf('*/');
   if (bannerEnd < 0 || !withoutImports.includes('const state = createAppState();')) {

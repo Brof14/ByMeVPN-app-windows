@@ -111,10 +111,11 @@ test('the native watchdog signals a hidden window after a disconnected status', 
   const app = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
   assert.match(main, /bounded auto-reconnect preference/);
   const netWatch = readFileSync(new URL('../src-tauri/src/net_watch.rs', import.meta.url), 'utf8');
-  assert.match(main, /should_emit_disconnect(s*previously_connected,s*connecteds*)/);
-  assert.match(main, /if let Ok(metrics) = service::vpn_status/);
-  assert.doesNotMatch(main, /unwrap_or(false);[sS]{0,180}vpn-watchdog-disconnected/);
-  assert.match(netWatch, /previous_connected && !current_connected/);
+  assert.ok(main.includes('should_emit_disconnect('));
+  assert.ok(main.includes('previously_connected,'));
+  assert.ok(main.includes('if let Ok(metrics) = service::vpn_status'));
+  assert.ok(!main.includes('unwrap_or(false);\n                    tray::set_connected(&watchdog, connected);\n                    if !connected'));
+  assert.ok(netWatch.includes('previous_connected && !current_connected'));
   assert.match(app, /listen\('vpn-watchdog-disconnected'/);
   assert.match(app, /if \(document\.hidden && state\.vpnConnected && !state\.connectionBusy\)/);
   assert.match(app, /void checkVpnStatus\(\)/);

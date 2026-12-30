@@ -111,6 +111,11 @@ test('preview and tagged releases stay unpublished until the production gate pas
   assert.match(release, /make_latest: false/);
 });
 
+test('the installer and draft release wait for Windows service, IPC and WFP integration', () => {
+  assert.match(ci, /package-windows:[\s\S]*?needs: \[frontend, test, service\]/);
+  assert.match(ci, /preview-release:[\s\S]*?needs: \[package-windows\]/);
+});
+
 test('Authenticode signing is enabled only with a complete certificate pair', () => {
   const release = read('.github/workflows/release.yml');
   assert.match(release, /name: Check Authenticode signing configuration[\s\S]*?id: signing/);

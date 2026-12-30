@@ -186,7 +186,7 @@ jobs:
 
   package-windows:
     name: Build the Windows .exe installer
-    needs: [frontend, test]
+    needs: [frontend, test, service]
     runs-on: windows-latest
     permissions:
       contents: read

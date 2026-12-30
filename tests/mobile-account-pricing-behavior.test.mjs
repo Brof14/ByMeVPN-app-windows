@@ -1,12 +1,11 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createContext,runInContext} from 'node:vm';
-import {appVmModules,loadAppVmSource} from './app-vm-source.mjs';
 
 const read = path => readFileSync(new URL('../'+path, import.meta.url),'utf8');
 const source = read('ui/app.js');
-const runtimeSource = loadAppVmSource();
 const html = read('ui/index.html');
 function makeHarness() {
   const nodes = new Map();
@@ -35,7 +34,6 @@ function makeHarness() {
     return nodes.get(id);
   };
   const sandbox = createContext({
-    __bymeModules: appVmModules,
     document: {
       getElementById: get,
       querySelector() { return null; },
@@ -48,7 +46,7 @@ function makeHarness() {
     window: {},
     console, setTimeout,clearTimeout,setInterval,clearInterval
   });
-  runInContext(runtimeSource,sandbox);
+  bootFrontend(sandbox, runInContext);
   return {get,run:code => runInContext(code,sandbox)};
 }
 
@@ -113,7 +111,7 @@ test('home no-plan card keeps trial errors inline and routes to the trial screen
   assert.match(html, /id="btn-no-plan-trial"[^>]*>[\s\S]*?class="mobile-cta-arrow"/);
   assert.match(source, /if \(action === 'trial'\) return openTrialScreen\(\);/);
   const parityCss = read('ui/mobile-parity.css');
-  assert.match(parityCss, /\.mobile-primary-cta:disabled\s*\{[^}]*background:\s*linear-gradient\(90deg,\s*#1D2A35,\s*#263842\)/);
+  assert.match(parityCss, /\.mobile-primary-cta:disabled\s*\{[^}]*background:\s*linear-gradient\(90deg,\s*#15222d,\s*#202d37\)/);
   assert.match(parityCss, /\.no-plan-trial-dock p\s*\{[^}]*text-align:\s*left/);
   const app = makeHarness();
   assert.equal(app.run('I18N.en.no_plan_pricing_button'), 'See all plans');

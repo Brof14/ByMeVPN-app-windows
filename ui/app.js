@@ -1,94 +1,39 @@
 /**
- * ByMeVPN Desktop Client - Production Frontend Engine
- * Parity: ByMeVPN Android V2 & Windows Architecture
+ * ByMeVPN Desktop Client
+ * Product behavior and visual baseline: ByMeVPN Android V2
  */
 
-import { createAppState } from './core/state.mjs';
-import { I18N, TOAST_EN } from './core/localization.mjs';
-import {
-  VERIFIED_PLAN_TYPES,
-  priceNoteForOffer,
-  androidBestValuePlan,
-  pricingCatalogPresentation
-} from './features/pricing/model.mjs';
-import {
-  MOBILE_PROFILE,
-  COUNTRY_PROFILES,
-  isMobileNode,
-  desktopServers,
-  rankCandidates as rankServerCandidates,
-  mobileCandidates as selectMobileCandidates,
-  profileSelection
-} from './features/servers/model.mjs';
-import {
-  subscriptionRemaining as subscriptionRemainingModel,
-  subscriptionExpired as subscriptionExpiredModel,
-  homeNoPlanPresentation as homeNoPlanPresentationModel,
-  trialPagePresentation as trialPagePresentationModel,
-  renewalStatusPresentation as renewalStatusPresentationModel,
-  renewalPagePresentation as renewalPagePresentationModel
-} from './features/subscriptions/presentation.mjs';
-
-function rankCandidates(list) {
-  return rankServerCandidates(list, automaticServerProtocolRank);
-}
-
-function mobileCandidates(servers) {
-  return selectMobileCandidates(servers, automaticServerProtocolRank);
-}
-
-
-const subscriptionRemaining = subscriptionRemainingModel;
-const subscriptionExpired = subscriptionExpiredModel;
-
-function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false) {
-  return homeNoPlanPresentationModel(sub, trialBusy, subscriptionBusy, uiText);
-}
-
-function trialPagePresentation(sub, checking = false, activating = false, signedIn = true, offer = null) {
-  return trialPagePresentationModel(sub, checking, activating, signedIn, offer, uiText);
-}
-
-function renewalStatusPresentation(value) {
-  return renewalStatusPresentationModel(value, uiText);
-}
-
-function renewalPagePresentation(checked, refreshing, enabled, canEnable) {
-  return renewalPagePresentationModel(checked, refreshing, enabled, canEnable, uiText);
-}
-
-// Safe Tauri IPC Bridge
-const invoke = async (cmd, args = {}) => {
-  const invoker =
-    window.__TAURI__?.core?.invoke ||
-    window.__TAURI__?.invoke ||
-    window.__TAURI_INTERNALS__?.invoke;
-  if (invoker) {
-    return await invoker(cmd, args);
-  }
-  // Production must never silently simulate auth, settings or VPN connection.
-  // The dedicated qa-preview/ build has its own fixtures and does not ship.
-  throw new Error('Приложение ByMeVPN должно быть открыто через Windows-клиент.');
-};
+const invoke = window.ByMeVPNInvoke;
 
 // State Store
-const state = createAppState();
+const state = window.ByMeVPNState;
 
-const autoReconnectApi = typeof window !== 'undefined' ? window.ByMeVPNAutoReconnect : null;
-const autoReconnectController = autoReconnectApi?.create({
-  isEnabled: () => state.settings.autoReconnect === true,
-  isEligible: () => {
-    const subscription = state.subscription;
-    return !!subscription &&
-      ['active', 'trial', 'grace'].includes(subscription.status) &&
-      !subscriptionExpired(subscription);
-  },
-  isConnected: () => state.vpnConnected === true,
-  isBusy: () => state.connectionBusy || state.serverSwitchBusy,
-  getSessionKey: () => state.sessionEpoch,
-  hasNetwork: () => invoke('public_route_available'),
-  connect: () => toggleVpn(false, { autoReconnect: true, silent: true })
-}) || { start: () => false, cancel: () => {} };
+const autoReconnectController = typeof window.ByMeVpnAutoReconnect === 'function'
+  ? new window.ByMeVpnAutoReconnect({
+    isEnabled: () => state.settings.autoReconnect === true,
+    isConnected: () => state.vpnConnected === true,
+    isBusy: () => state.connectionBusy || state.serverSwitchBusy,
+    isEligible: () => Boolean(state.user) &&
+      ['active', 'trial', 'grace'].includes(state.subscription?.status) &&
+      !subscriptionExpired(state.subscription),
+    checkStatus: () => checkVpnStatus(),
+    reconnect: () => toggleVpn(false, true),
+    onRetry: () => {
+      state.connectionError = uiText(I18N.ru.auto_reconnect_retry, I18N.en.auto_reconnect_retry);
+      updateVpnUi();
+    },
+    onStopped: reason => {
+      state.autoReconnectPending = false;
+      if (state.vpnConnected) {
+        state.connectionError = null;
+      } else if (reason === 'ineligible' &&
+          state.connectionError === I18N.ru.auto_reconnect_retry) {
+        state.connectionError = uiText(I18N.ru.auto_reconnect_manual, I18N.en.auto_reconnect_manual);
+      }
+      updateVpnUi();
+    }
+  })
+  : { start: () => false, cancel: () => false };
 
 const SERVER_CATALOG_RETRY_DELAYS_MS = [8_000, 30_000];
 let serverCatalogInFlight = null;
@@ -103,6 +48,9 @@ const AUTOMATIC_MEASUREMENT_TTL_MS = 10 * 60 * 1000;
 
 // Prices are strictly hydrated from the authenticated API. No local fake offers.
 const PRICING_MATRIX = { 2: {}, 5: {}, 10: {} };
+
+// Translations Dictionary (RU / EN)
+const I18N = window.ByMeVPNI18N;
 
 // The boot screen is plain HTML in index.html, so it paints before this module
 // runs. It is removed by the first real screen, and by this deadline, so a slow
@@ -257,6 +205,16 @@ function bindTrayNavigation() {
     if (tab.startsWith('tab-')) switchTab(tab);
   });
   if (ready && typeof ready.catch === 'function') ready.catch(() => {});
+
+  // The native watchdog continues to inspect the tunnel while the window is
+  // hidden. It emits only a disconnect hint; the UI re-reads the authoritative
+  // status before changing state or attempting a reconnect.
+  const recovery = listen('vpn-watchdog-disconnected', () => {
+    if (document.hidden && state.vpnConnected && !state.connectionBusy) {
+      void checkVpnStatus();
+    }
+  });
+  if (recovery && typeof recovery.catch === 'function') recovery.catch(() => {});
 }
 
 async function loadAvailableServers(options = {}) {
@@ -476,7 +434,12 @@ function serverCatalogErrorMessage(error) {
 }
 
 // Android V2 offers exact device-scoped SKUs; prices are never extrapolated.
-
+const VERIFIED_PLAN_TYPES = Object.freeze({
+  month: { sku: '1m', days: 30, months: 1 },
+  quarter: { sku: '3m', days: 90, months: 3 },
+  half_year: { sku: '6m', days: 180, months: 6 },
+  year: { sku: '12m', days: 360, months: 12 }
+});
 
 async function loadPricingCatalog() {
   const epoch = state.sessionEpoch;
@@ -532,6 +495,17 @@ function pricingCatalogErrorMessage(error) {
 // UI State Toggles: Auth vs App Shell
 let subscriptionExpiryTimer = null;
 
+function subscriptionRemaining(sub) {
+  const seconds = sub?.seconds_remaining;
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const syncedAt = sub._receivedAt;
+  if (!Number.isFinite(syncedAt)) return seconds;
+  return Math.max(0, seconds - Math.floor(Math.max(0, Date.now() - syncedAt) / 1000));
+}
+
+function subscriptionExpired(sub) {
+  return subscriptionRemaining(sub) === 0;
+}
 
 function setSubscription(value) {
   if (subscriptionExpiryTimer) clearTimeout(subscriptionExpiryTimer);
@@ -647,6 +621,10 @@ function switchTab(tabId) {
   document.querySelectorAll('.tab-content').forEach(tab => {
     tab.classList.toggle('active', tab.id === tabId);
   });
+
+  // Service/Kernel status is only needed on the advanced settings screen.
+  // Never poll the SYSTEM service while the user is on Home or Account.
+  if (tabId === 'tab-advanced') void refreshAdvancedStatus();
 
   // Update top header title
   const titleEl = document.getElementById('page-title');
@@ -1126,7 +1104,8 @@ function setupEventListeners() {
   // Settings switches
   document.getElementById('set-autostart')?.addEventListener('change', (e) => handleSettingChange('autoStart', e.target.checked));
   document.getElementById('set-autoconnect')?.addEventListener('change', e => handleSettingChange('autoConnect', e.target.checked));
-  document.getElementById('set-auto-reconnect')?.addEventListener('change', e => handleSettingChange('autoReconnect', e.target.checked));
+  document.getElementById('set-auto-reconnect')?.addEventListener('change', e =>
+    handleSettingChange('autoReconnect', e.target.checked));
   document.getElementById('set-background')?.addEventListener('change', (e) => handleSettingChange('stayConnectedInBackground', e.target.checked));
   // Ads are blocked on every profile by default; the switch exists only for a
   // customer who needs a referral or cashback link to open.
@@ -1139,14 +1118,11 @@ function setupEventListeners() {
   document.getElementById('set-killswitch')?.addEventListener('change', (e) => {
     void setKillSwitchEnabled(e.target.checked === true);
   });
-  void refreshKillSwitchStatus();
-  void refreshServiceStatus();
   setInterval(() => {
-    if (!document.hidden) {
-      void refreshKillSwitchStatus();
-      void refreshServiceStatus();
+    if (!document.hidden && state.currentTab === 'tab-advanced') {
+      void refreshAdvancedStatus();
     }
-  }, 6000);
+  }, 15_000);
   document.getElementById('set-dns-mode')?.addEventListener('change', e => handleSettingChange('dnsMode', e.target.value));
 
   // Language buttons
@@ -1525,7 +1501,6 @@ async function handleLogout() {
         return;
       }
       state.sessionEpoch += 1;
-      autoReconnectController.cancel();
       cancelTelegramPolling();
       for (const interval of ['pollInterval', 'timerInterval']) {
         if (state[interval]) clearInterval(state[interval]);
@@ -1807,10 +1782,13 @@ async function cancelVpnConnect() {
   await invoke('vpn_cancel_connect').catch(() => {});
 }
 
-// Manual connection actions remain user-driven. A confirmed tunnel drop may
-// start the opt-in auto-reconnect policy; retry attempts stay silent.
-async function toggleVpn(allowServerSwitch = false, options = {}) {
-  if (options.autoReconnect !== true) autoReconnectController.cancel();
+// Manual VPN actions are user-driven. A confirmed unexpected disconnect may
+// start the separate, cancellable Android-aligned recovery controller.
+async function toggleVpn(allowServerSwitch = false, automaticReconnect = false) {
+  if (!automaticReconnect) {
+    autoReconnectController.cancel('user-action');
+    state.autoReconnectPending = false;
+  }
   if (state.connectionBusy) {
     if (canCancelConnect()) await cancelVpnConnect();
     return;
@@ -1862,18 +1840,18 @@ async function toggleVpn(allowServerSwitch = false, options = {}) {
     const sub = state.subscription;
     const hasActiveSub = sub && ['active', 'trial', 'grace'].includes(sub.status);
     if (sub?.status === 'unknown') {
-      if (options.silent !== true) showToast('Не удалось проверить подписку. Обновите аккаунт и повторите попытку.', true);
+      showToast('Не удалось проверить подписку. Обновите аккаунт и повторите попытку.', true);
       await refreshAccountSnapshot();
       return;
     }
     if (!hasActiveSub) {
-      if (options.silent !== true) openTrialScreen();
+      openTrialScreen();
       return;
     }
 
     if (!state.servers.length) await loadAvailableServers();
     if (!state.servers.some(server => server.supported !== false)) {
-      if (options.silent !== true) showToast('Не удалось получить совместимые серверы. Проверьте сеть и обновите список.', true);
+      showToast('Не удалось получить совместимые серверы. Проверьте сеть и обновите список.', true);
       return;
     }
 
@@ -1924,8 +1902,10 @@ async function toggleVpn(allowServerSwitch = false, options = {}) {
         showToast(uiText('Подключение отменено.', 'Connection canceled.'));
       } else {
         const errMsg = typeof err === 'string' ? err : (err?.message || 'Не удалось подключиться');
-        state.connectionError = errMsg;
-        if (options.silent !== true) showToast(errMsg, true);
+        state.connectionError = automaticReconnect
+          ? uiText(I18N.ru.auto_reconnect_retry, I18N.en.auto_reconnect_retry)
+          : errMsg;
+        if (!automaticReconnect) showToast(errMsg, true);
         // HTTP 403 may be caused by HWID or unavailable 3x-ui; never erase
         // entitlement or advertise a new purchase solely because VPN failed.
         if (errMsg.includes('подписки')) void refreshAccountSnapshot();
@@ -1941,181 +1921,35 @@ async function toggleVpn(allowServerSwitch = false, options = {}) {
   }
 }
 
-async function checkVpnStatus() {
-  if (state.connectionBusy) return;
-  const epoch = state.sessionEpoch;
-  const sequence = state.vpnSequence;
-  try {
-    const status = await invoke('vpn_status');
-    if (epoch !== state.sessionEpoch || sequence !== state.vpnSequence || state.connectionBusy) return;
-    const wasConnected = state.vpnConnected;
-    if (status && status.connected) {
-      state.vpnVerified = status.verified === true;
-      state.vpnConnected = true;
-      state.vpnPhase = 'connected';
-      state.connectedSeconds = status.connected_seconds || 0;
-      state.metrics = status;
-      startLiveTimer();
-      startStatusPolling();
-    } else {
-      // Служба может отдать «не подключено» на время своей починки или
-      // перестройки маршрутов. Одно такое чтение — ещё не потеря туннеля;
-      // только два подряд означают, что подключаться надо заново.
-      if (wasConnected) {
-        state.statusMisses += 1;
-        if (state.statusMisses < 2) {
-          state.vpnVerified = false;
-          updateVpnUi();
-          return;
-        }
-      }
-      state.statusMisses = 0;
-      state.vpnVerified = false;
-      state.vpnConnected = false;
-      if (state.timerInterval) {
-        clearInterval(state.timerInterval);
-        state.timerInterval = null;
-      }
-      if (state.pollInterval) {
-        clearInterval(state.pollInterval);
-        state.pollInterval = null;
-      }
-      if (wasConnected) void handleServerDrop(status?.proof);
-    }
-    updateVpnUi();
-  } catch (err) {
-    // Ignore offline error
-  }
+const vpnHealthController = window.ByMeVPNVpnHealthController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  I18N,
+  updateVpnUi,
+  autoReconnectController,
+  refreshAccountSnapshot
+});
+
+function checkVpnStatus() {
+  return vpnHealthController.checkVpnStatus();
 }
 
-// A confirmed tunnel drop starts the user-configured reconnect policy. The
-// native watchdog observes network changes but never creates a new VPN session.
 function handleServerDrop(proof) {
-  state.drops += 1;
-  if (state.timerInterval) {
-    clearInterval(state.timerInterval);
-    state.timerInterval = null;
-  }
-  if (state.pollInterval) {
-    clearInterval(state.pollInterval);
-    state.pollInterval = null;
-  }
-  state.vpnConnected = false;
-  state.vpnVerified = false;
-  state.vpnPhase = 'idle';
-  const retryScheduled = autoReconnectController.start();
-  state.connectionError = retryScheduled
-    ? uiText('Соединение прервано. Пытаемся подключиться снова…',
-      'Connection lost. Trying to reconnect…')
-    : proof === 'network_recovery_required'
-      ? uiText('Сеть восстановлена. Нажмите, чтобы подключиться снова.',
-        'The network is back. Click to connect again.')
-      : uiText('Соединение с сервером прервано. Нажмите, чтобы подключиться снова.',
-        'The connection to the server was lost. Click to connect again.');
-  updateVpnUi();
+  return vpnHealthController.handleServerDrop(proof);
 }
 
 function startStatusPolling() {
-  if (state.pollInterval) clearInterval(state.pollInterval);
-  const epoch = state.sessionEpoch;
-  const interval = setInterval(async () => {
-    if (epoch !== state.sessionEpoch || state.pollInterval !== interval) {
-      clearInterval(interval);
-      if (state.pollInterval === interval) state.pollInterval = null;
-      return;
-    }
-    if (state.vpnConnected && !state.connectionBusy &&
-        !document.hidden && !state.pollBusy) {
-      const sequence = state.vpnSequence;
-      state.pollBusy = true;
-      try {
-        const status = await invoke('vpn_status');
-        if (epoch !== state.sessionEpoch || sequence !== state.vpnSequence ||
-            state.connectionBusy || state.pollInterval !== interval) return;
-        state.pollFailures = 0;
-        state.vpnVerified = status?.connected === true && status?.verified === true;
-        if (status) {
-          const wasConnected = state.vpnConnected;
-          const connected = status.connected === true;
-          // One "not connected" reading is not a lost tunnel: the service
-          // reports it while it repairs the adapter or moves routes. Two in a
-          // row mean the VPN is really down. The reason in `proof` no longer
-          // shortens this, because a single busy probe used to trigger a
-          // reconnect while the tunnel was already coming back.
-          if (connected) {
-            state.statusMisses = 0;
-          } else if (wasConnected) {
-            state.statusMisses += 1;
-          }
-          if (!connected && wasConnected && state.statusMisses < 2) {
-            state.metrics = status;
-            return;
-          }
-          state.vpnConnected = connected;
-          state.metrics = status;
-          state.connectedSeconds = status.connected_seconds || 0;
-          if (state.vpnConnected) {
-            state.vpnPhase = 'connected';
-            state.connectionError = null;
-            startLiveTimer();
-            updateVpnUi();
-          } else if (wasConnected) {
-            updateVpnUi();
-            void handleServerDrop(status?.proof);
-          }
-        }
-      } catch (err) {
-        if (epoch === state.sessionEpoch && sequence === state.vpnSequence &&
-            state.pollInterval === interval && !state.connectionBusy) {
-          state.pollFailures += 1;
-          if (state.pollFailures >= 3) {
-            state.vpnVerified = false;
-            updateVpnUi();
-          }
-        }
-      } finally {
-        state.pollBusy = false;
-      }
-    }
-  }, 5000);
-  state.pollInterval = interval;
+  return vpnHealthController.startStatusPolling();
 }
 
-// Pause heavy polling when app window is hidden/minimized
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    if (state.pollInterval) {
-      clearInterval(state.pollInterval);
-      state.pollInterval = null;
-    }
-    if (state.timerInterval) {
-      clearInterval(state.timerInterval);
-      state.timerInterval = null;
-    }
-  } else {
-    if (state.vpnConnected && !state.pollInterval) startStatusPolling();
-    if (state.vpnConnected && !state.timerInterval) startLiveTimer();
-    if (state.user) void refreshAccountSnapshot();
-  }
-});
-
 function startLiveTimer() {
-  if (state.timerInterval) clearInterval(state.timerInterval);
-  state.timerInterval = setInterval(() => {
-    state.connectedSeconds++;
-    const timerEl = document.getElementById('vpn-live-timer');
-    if (timerEl) {
-      timerEl.textContent = formatTime(state.connectedSeconds);
-    }
-  }, 1000);
+  return vpnHealthController.startLiveTimer();
 }
 
 function formatTime(seconds) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+  return vpnHealthController.formatTime(seconds);
 }
 
 // Follow Android's System/RU/EN preference. Unsupported OS locales fall back to RU.
@@ -2135,7 +1969,60 @@ function uiText(ru, en) {
 // Dynamic notifications use the same locale as static data-i18n labels.
 // Backend-provided diagnostics are intentionally left intact until the API
 // offers machine-readable error codes for reliable localization.
-
+const TOAST_EN = Object.freeze({
+  "Сервер недоступен. Вы можете повторить проверку сеанса.": "Server unavailable. You can retry session recovery.",
+  "Не удалось загрузить реальные серверы. Проверьте соединение.": "Could not load VPN servers. Check your connection.",
+  "Тарифы сейчас недоступны: оплата временно заблокирована.": "Plans are unavailable. Checkout is temporarily disabled.",
+  "ID аккаунта пока не загружен": "Your account ID has not loaded yet.",
+  "ID аккаунта скопирован": "Account ID copied.",
+  "Не удалось скопировать ID": "Could not copy the account ID.",
+  "Копирование недоступно на этом устройстве": "Copy is unavailable on this device.",
+  "Введите email и пароль": "Enter your email and password.",
+  "Вход выполнен": "Signed in successfully.",
+  "Не удалось войти": "Sign-in failed.",
+  "Заполните обязательные поля": "Complete the required fields.",
+  "Минимальная длина пароля — 6 символов": "Use a password of at least 6 characters.",
+  "Пароли не совпадают": "Passwords do not match.",
+  "Аккаунт создан": "Account created.",
+  "Не удалось зарегистрироваться": "Could not create your account.",
+  "Вход через Google отменён.": "Google sign-in canceled.",
+  "Вход через Telegram подтверждён": "Telegram sign-in confirmed.",
+  "Не удалось начать вход через Telegram": "Could not start Telegram sign-in.",
+  "Дождитесь завершения подключения или отключения": "Wait for VPN connection or disconnection to finish.",
+  "Не удалось остановить VPN перед выходом.": "Could not disconnect VPN before signing out.",
+  "Вы вышли из системы": "Signed out.",
+  "Дождитесь завершения работы VPN": "Wait for the VPN operation to finish.",
+  "Аккаунт удалён": "Account deleted.",
+  "Не удалось удалить аккаунт": "Could not delete your account.",
+  "VPN отключён": "VPN disconnected.",
+  "Ошибка отключения": "Could not disconnect VPN.",
+  "Не удалось проверить подписку. Обновите аккаунт и повторите попытку.": "Could not verify your subscription. Refresh the account and retry.",
+  "Для подключения требуется активный доступ (3 дня бесплатно или тариф).": "You need an active subscription or free trial to connect.",
+  "Не удалось получить совместимые серверы. Проверьте сеть и обновите список.": "No compatible servers available. Check your network and refresh.",
+  "Подключение отменено.": "Connection canceled.",
+  "Устройство успешно отключено": "Device disconnected.",
+  "Не удалось отключить устройство": "Could not disconnect device.",
+  "Активация 3 дней бесплатного доступа...": "Activating 3 days of free access...",
+  "Пробный период на 3 дня успешно активирован (0 ₽)!": "3-day free trial activated (0 RUB).",
+  "Не удалось активировать пробный период": "Could not activate free trial.",
+  "Тарифы сейчас недоступны. Повторите загрузку позже.": "Plans unavailable. Retry later.",
+  "Выбранное число устройств недоступно. Обновите тарифы.": "Selected device count is unavailable. Refresh plans.",
+  "Цена тарифа не подтверждена сервером.": "The plan price has not been verified by the server.",
+  "Выбранный тариф недоступен для оплаты. Обновите список.": "The selected plan is unavailable for checkout. Refresh plans.",
+  "Неожиданный платёжный провайдер.": "Unexpected payment provider.",
+  "Сервер не вернул подтверждённые данные счёта": "The server did not return a valid invoice.",
+  "Формирование счёта ЮKassa...": "Creating a YooKassa invoice...",
+  "Ожидаем подтверждение конкретного счёта от сервера": "Waiting for confirmation of this invoice.",
+  "Счёт отменён. Можно создать новый платёж.": "Invoice canceled. You can create a new payment.",
+  "Оплата подтверждена, подписка обновлена.": "Payment confirmed. Subscription updated.",
+  "Счёт ожидает подтверждения. Повторное открытие продолжит его проверку.": "Payment is pending. Reopening will resume verification.",
+  "Не удалось проверить счёт.": "Could not verify invoice.",
+  "Настройки сохранены": "Settings saved.",
+  "Не удалось сохранить настройку. Изменение отменено.": "Could not save settings. Change reverted.",
+  "Данные аккаунта обновлены": "Account refreshed.",
+  "Не удалось обновить аккаунт": "Could not refresh account.",
+  "Не удалось сохранить выбор сервера": "Could not save the selected server."
+});
 function localizedToast(text) {
   const original = String(text || '');
   if (effectiveLanguage() !== 'en') return original;
@@ -2144,6 +2031,14 @@ function localizedToast(text) {
   return original;
 }
 
+function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false) {
+  return window.ByMeVPNAccessPresentation.homeNoPlan(
+    sub,
+    trialBusy,
+    subscriptionBusy,
+    uiText
+  );
+}
 
 function updateNoPlanPresentation() {
   const presentation = homeNoPlanPresentation(
@@ -2186,6 +2081,17 @@ function handleHomeNoPlanAction() {
   if (action === 'plans') return openPricingScreen();
 }
 
+function trialPagePresentation(sub, checking = false, activating = false, signedIn = true, offer = null) {
+  return window.ByMeVPNAccessPresentation.trialPage(
+    sub,
+    checking,
+    activating,
+    signedIn,
+    offer,
+    subscriptionExpired,
+    uiText
+  );
+}
 
 function updateTrialScreen() {
   const presentation = trialPagePresentation(
@@ -2307,6 +2213,8 @@ function updateVpnUi() {
         ? (state.cancelRequested
           ? uiText('Отмена…', 'Canceling…')
           : uiText('Подключение…', 'Connecting…'))
+      : state.autoReconnectPending
+        ? uiText('Восстанавливаем соединение…', 'Restoring connection…')
       : state.connectionError
         ? uiText('Не удалось подключиться', 'Could not connect')
       : uiText('VPN выключен', 'VPN off');
@@ -2326,11 +2234,14 @@ function updateVpnUi() {
         uiText('Останавливаем соединение…', 'Stopping the connection…') :
       state.vpnPhase === 'connecting' ?
         uiText('Нажмите ещё раз, чтобы отменить', 'Tap again to cancel') :
-        uiText('Нажмите, чтобы подключиться', 'Click to connect');
+      state.autoReconnectPending
+        ? uiText('Восстанавливаем подключение автоматически', 'Automatically restoring the connection')
+        : uiText('Нажмите, чтобы подключиться', 'Click to connect');
     if (btn) btn.textContent = state.vpnPhase === 'connecting' ?
         uiText('Подключаемся...', 'Connecting...') : state.vpnPhase === 'disconnecting' ?
-          uiText('Отключаем...', 'Disconnecting...') : state.connectionError ?
-            uiText('Повторить', 'Try again') : uiText('Подключиться', 'Connect');
+          uiText('Отключаем...', 'Disconnecting...') : state.autoReconnectPending
+            ? uiText('Повторить сейчас', 'Retry now') : state.connectionError ?
+              uiText('Повторить', 'Try again') : uiText('Подключиться', 'Connect');
     ringOff?.classList.remove('ring-off');
     ringOff?.classList.add('ring-ready');
     promoBox?.classList.add('hidden');
@@ -2346,10 +2257,11 @@ function updateVpnUi() {
   const connectionError = document.getElementById('home-connection-error');
   if (connectionError) {
     const showError = !isConn && hasPlan && !accessUnknown && !!state.connectionError;
+    const reconnecting = showError && state.autoReconnectPending && state.settings.autoReconnect === true;
     connectionError.textContent = showError ? state.connectionError : '';
     connectionError.classList.toggle('hidden', !showError);
-    connectionError.classList.remove('reconnecting');
-    connectionError.setAttribute('role', 'alert');
+    connectionError.classList.toggle('reconnecting', reconnecting);
+    connectionError.setAttribute('role', reconnecting ? 'status' : 'alert');
   }
 
   // Android's error state offers the same support entry as its Support tab.
@@ -2501,6 +2413,43 @@ function updateUserUi() {
   reset?.classList?.toggle('hidden', state.user.is_google === true || !email.includes('@') || email === 'user@bymevpn.app');
 }
 
+function renewalStatusPresentation(value) {
+  if (value === true) return {
+    label: uiText('Автопродление включено', 'Auto-renewal enabled'),
+    short: uiText('Включено', 'Enabled'),
+    badgeClass: 'badge-auto-renew'
+  };
+  if (value === false) return {
+    label: uiText('Автопродление отключено', 'Auto-renewal disabled'),
+    short: uiText('Отключено', 'Disabled'),
+    badgeClass: 'renewal-status-neutral'
+  };
+  // Unknown is not an error, a failed payment, or proof of disabled renewal.
+  return {
+    label: uiText('Информация об автопродлении недоступна',
+      'Auto-renewal information unavailable'),
+    short: uiText('Информация недоступна', 'Information unavailable'),
+    badgeClass: 'renewal-status-neutral'
+  };
+}
+
+function renewalPagePresentation(checked, refreshing, enabled, canEnable) {
+  const status = refreshing ? uiText('Проверяем…', 'Checking…')
+    : !checked ? uiText('Не удалось проверить', 'Could not check')
+      : enabled === true ? uiText('Включено', 'On')
+        : enabled === false ? uiText('Отключено', 'Off')
+          : uiText('Не удалось проверить', 'Could not check');
+  return {
+    statusLine: `${uiText('Статус:', 'Status:')} ${status}`,
+    showCancel: checked && enabled === true,
+    showEnable: checked && enabled === false && canEnable === true,
+    showTelegram: false,
+    showPricing: checked && enabled === false && canEnable === false,
+    showSavedMethodHint: checked && enabled === false && canEnable === false,
+    refreshLabel: refreshing ? uiText('Обновляем…', 'Refreshing…')
+      : uiText('Обновить статус', 'Refresh status')
+  };
+}
 
 function updateRenewalUi() {
   const enabled = state.renewalChecked ? state.subscription?.auto_renew : null;
@@ -2918,6 +2867,43 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+// Pricing Matrix UI Calculation
+function priceNoteForOffer(code, offer) {
+  if (!offer || !Number.isFinite(offer.price) || offer.price <= 0 || !Number.isFinite(offer.days) || offer.days <= 0) return uiText('Тариф пока недоступен', 'Plan unavailable');
+  // Android displays the server-confirmed price per 30 days, rounded up.
+  const monthly = Math.ceil(offer.price * 30 / offer.days);
+  const price = uiText(`${monthly} ₽`, `${monthly} RUB`);
+  if (code === 'month') return uiText(`${price} за месяц`, `${price} per month`);
+  return uiText(`${price} / месяц`, `${price}/month`);
+}
+
+function androidBestValuePlan(offers) {
+  const codes = Object.keys(VERIFIED_PLAN_TYPES);
+  const confirmed = codes.map(code => ({ code, offer: offers?.[code], terms: VERIFIED_PLAN_TYPES[code] }));
+  if (confirmed.some(({ offer, terms }) => !offer || !Number.isSafeInteger(offer.price) || offer.price <= 0 || offer.days !== terms.days)) return null;
+  return confirmed.reduce((best, current) =>
+    current.offer.price / current.terms.days < best.offer.price / best.terms.days ? current : best
+  ).code;
+}
+
+function pricingCatalogPresentation(appState, offers) {
+  if (appState.pricingLoading) {
+    return {
+      message: appState.catalogReady
+        ? uiText('Обновляем цены…', 'Updating prices…')
+        : uiText('Загружаем тарифы…', 'Loading plans…'),
+      retry: false
+    };
+  }
+  if (appState.pricingLoadError) return { message: appState.pricingLoadError, retry: true };
+  if (!appState.catalogReady || !Object.keys(offers || {}).length) {
+    return {
+      message: uiText('Тарифы для выбранного числа устройств пока недоступны.', 'Plans for the selected number of devices are not available yet.'),
+      retry: true
+    };
+  }
+  return { message: '', retry: false };
+}
 
 function updatePricingMatrixUi() {
   const dev = state.selectedDevicesCount || 2;
@@ -2944,7 +2930,7 @@ function updatePricingMatrixUi() {
     const price = document.getElementById(priceId);
     const note = document.getElementById(noteId);
     if (price) price.textContent = offer ? offer.price + ' ₽' : '—';
-    if (note) note.textContent = priceNoteForOffer(code, offer, uiText);
+    if (note) note.textContent = priceNoteForOffer(code, offer);
   }
   document.querySelectorAll('.tariff-card[data-plan]').forEach(card => {
     const offer = state.catalogReady ? matrix[card.dataset.plan] : null;
@@ -2962,7 +2948,7 @@ function updatePricingMatrixUi() {
   const titleLabel = document.getElementById('pricing-selected-plan-title');
   const planNote = document.getElementById('pricing-selected-plan-note');
   const payButton = document.getElementById('btn-pay-yookassa');
-  const catalogStatus = pricingCatalogPresentation(state, matrix, uiText);
+  const catalogStatus = pricingCatalogPresentation(state, matrix);
   const catalogStatusNode = document.getElementById('pricing-catalog-status');
   const catalogMessageNode = document.getElementById('pricing-catalog-message');
   const catalogRetryNode = document.getElementById('btn-pricing-retry');
@@ -2991,7 +2977,7 @@ function updatePricingMatrixUi() {
     const price = card.querySelector('.tariff-price-bold');
     const note = card.querySelector('.tariff-subnote');
     if (price) price.textContent = offer ? offer.price + ' ₽' : '—';
-    if (note) note.textContent = priceNoteForOffer(card.dataset.pwPlan, offer, uiText);
+    if (note) note.textContent = priceNoteForOffer(card.dataset.pwPlan, offer);
     card.classList.toggle('unavailable', !offer);
     card.classList.toggle('selected', card.dataset.pwPlan === state.selectedPlanCode);
   });
@@ -3001,6 +2987,47 @@ function updatePricingMatrixUi() {
 // countries. XHTTP nodes are never listed on their own — the mobile mode picks
 // the fastest of them under the hood — so the list stays short and every row
 // means something a customer can choose.
+const MOBILE_PROFILE = 'mobile';
+const COUNTRY_PROFILES = [
+  { code: 'DE', name: 'Германия', name_en: 'Germany' },
+  { code: 'PL', name: 'Польша', name_en: 'Poland' },
+  { code: 'ES', name: 'Испания', name_en: 'Spain' },
+  { code: 'SE', name: 'Швеция', name_en: 'Sweden' }
+];
+
+function isMobileNode(server) {
+  return String(server?.network || '').toLowerCase() === 'xhttp';
+}
+
+// The regular nodes, unless the subscription only offers mobile ones.
+function desktopServers(servers) {
+  const supported = Array.isArray(servers) ? servers.filter(s => s && s.supported !== false) : [];
+  const main = supported.filter(server => !isMobileNode(server));
+  return main.length ? main : supported;
+}
+
+function rankCandidates(list) {
+  const latency = server => Number(server.ping) > 0
+    ? Number(server.ping) : Number.POSITIVE_INFINITY;
+  return [...(Array.isArray(list) ? list : [])].sort((a, b) =>
+    latency(a) - latency(b) || automaticServerProtocolRank(a) - automaticServerProtocolRank(b));
+}
+
+function mobileCandidates(servers) {
+  return rankCandidates((Array.isArray(servers) ? servers : [])
+    .filter(server => server && server.supported !== false && isMobileNode(server)));
+}
+
+// The saved choice may name a profile instead of a catalog node, so restoring
+// it must not depend on the catalog still containing that code.
+function profileSelection(code) {
+  if (code !== MOBILE_PROFILE) return null;
+  return {
+    code: MOBILE_PROFILE, name: 'Авто · Мобильный интернет',
+    name_en: 'Auto · Mobile data', country: '', country_en: '',
+    flag: '📶', ping: 0, protocol: 'vless', security: '', network: 'xhttp'
+  };
+}
 
 function syncProfileButtons() {
   const code = state.selectedServer?.code;
@@ -3104,37 +3131,7 @@ function automaticServerSubtitle() {
 }
 
 function serverLatencyPresentation(server) {
-  const measured = Number(server?.ping) || 0;
-  const rtt = Number(server?.rtt_ms) || 0;
-  const latency = measured > 0 ? measured : rtt > 0 ? rtt : measured;
-  const tone = latency > 0 ? (latency <= 200 ? 'measured' : latency <= 350 ? 'medium' : 'slow')
-    : latency === -2 ? 'failed'
-      : latency === -3 ? 'checking'
-        : latency === -4 ? 'queued' : 'unknown';
-  const label = latency > 0 ? `${latency} ms`
-    : latency === -2 ? uiText('Не удалось измерить', 'Could not measure')
-      : latency === -3 ? uiText('Проверяем…', 'Checking…')
-        : latency === -4 ? uiText('В очереди', 'Queued')
-          : uiText('Не проверен', 'Not tested');
-  // The value is the median of several handshakes, never the luckiest one. The
-  // range and the share of failed attempts travel with it, so a jumpy
-  // connection is visible instead of being hidden behind one number.
-  const min = Number(server?.rtt_min_ms) || 0;
-  const max = Number(server?.rtt_max_ms) || 0;
-  const loss = Number(server?.rtt_loss_percent) || 0;
-  const viaVpn = server?.ping_method === 'vpn_https';
-  const range = min > 0 && max > min ? uiText(`, от ${min} до ${max} ms`, `, ${min} to ${max} ms`) : '';
-  const unstable = loss > 0
-    ? uiText(`, не ответило ${loss}% попыток`, `, ${loss}% of attempts did not answer`)
-    : '';
-  const title = latency > 0
-    ? (viaVpn
-      ? uiText(`Задержка через VPN: медиана ${latency} ms${range}${unstable}`,
-        `Latency through the VPN: median ${latency} ms${range}${unstable}`)
-      : uiText(`Сетевая задержка до сервера (TCP): медиана ${latency} ms${range}${unstable}`,
-        `Round trip to the server (TCP): median ${latency} ms${range}${unstable}`))
-    : label;
-  return { latency, tone, label, title, aria: latency > 0 ? `${title}` : label };
+  return window.ByMeVPNServerLatencyPresentation(server, uiText);
 }
 
 // Windows draws no colour flag emoji, so a flag is painted in CSS from the ISO
@@ -3290,6 +3287,11 @@ async function selectServer(server) {
   if (server.code === state.selectedServer.code) {
     switchTab('tab-home');
     return;
+  }
+  if (autoReconnectController.active) {
+    autoReconnectController.cancel('server-selection');
+    state.autoReconnectPending = false;
+    state.connectionError = uiText(I18N.ru.auto_reconnect_manual, I18N.en.auto_reconnect_manual);
   }
   const previous = state.selectedServer;
   const wasConnected = state.vpnConnected;
@@ -3782,71 +3784,18 @@ function handleWhitelistAgain() {
   updateWhitelistScreen();
 }
 
-// ---------- Winter experience (snowfall, countdown, flyby, New Year) ----------
-let winterCountdownTimer = null;
-
+// The winter layer is isolated from connection, account and payment state.
 function initWinterExperience() {
-  const snow = document.getElementById('winter-snow');
-  if (snow && !snow.childElementCount) {
-    const crystals = ['❄', '✻', '❅', '❆', '❄', '•', '❄', '✻'];
-    for (let i = 0; i < 14; i += 1) {
-      const flake = document.createElement('span');
-      flake.className = 'winter-snowflake' + (i % 4 === 0 ? ' crystal' : '');
-      flake.textContent = crystals[i % crystals.length];
-      const size = 2 + (i * 5) % 6;
-      flake.style.left = `${(i * 37 + 13) % 100}%`;
-      flake.style.fontSize = `${size}px`;
-      flake.style.opacity = String(0.28 + ((i * 11) % 48) / 100);
-      flake.style.animationDuration = `${9 + (i * 7) % 17}s, ${6 + (i * 5) % 11}s`;
-      flake.style.animationDelay = `${-((i * 19) % 26)}s, ${-((i * 13) % 14)}s`;
-      flake.style.setProperty('--drift', `${-42 + (i * 23) % 84}px`);
-      snow.appendChild(flake);
-    }
-  }
-  const pause = () => document.documentElement.classList.toggle('winter-paused', document.hidden);
-  document.addEventListener('visibilitychange', pause);
-  pause();
-  updateWinterClock();
-  if (!winterCountdownTimer) winterCountdownTimer = setInterval(updateWinterClock, 60000);
-
+  window.ByMeVPNWinter?.init(uiText);
 }
 
 function winterCalendar(now) {
-  const isNewYearDay = now.getMonth() === 0 && now.getDate() === 1;
-  const celebrationWindow = isNewYearDay && now.getHours() < 6;
-  return { isNewYearDay, celebrationWindow };
+  return window.ByMeVPNWinter?.winterCalendar(now) ||
+    { isNewYearDay: false, celebrationWindow: false };
 }
 
 function updateWinterClock() {
-  const now = new Date();
-  const { isNewYearDay, celebrationWindow } = winterCalendar(now);
-  const countdown = document.getElementById('winter-countdown');
-  const celebration = document.getElementById('winter-celebration');
-  const atmosphere = document.getElementById('winter-atmosphere');
-  atmosphere?.classList.toggle('active', isNewYearDay);
-  if (isNewYearDay) {
-    countdown?.classList.add('hidden');
-    celebration?.classList.remove('hidden');
-    const note = document.getElementById('winter-celebration-note');
-    if (note) note.textContent = celebrationWindow
-      ? uiText('Пусть этот год начнётся ярко.', 'Let the year begin with a little magic.')
-      : uiText('Спасибо, что вы с ByMeVPN.', 'Thank you for being with ByMeVPN.');
-    return;
-  }
-  celebration?.classList.add('hidden');
-  countdown?.classList.remove('hidden');
-  const next = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0, 0);
-  const left = Math.max(0, next.getTime() - now.getTime());
-  const days = Math.floor(left / 86400000);
-  const hours = Math.floor(left / 3600000) % 24;
-  const minutes = Math.floor(left / 60000) % 60;
-  const pad = n => String(n).padStart(2, '0');
-  const d = document.getElementById('winter-days');
-  const h = document.getElementById('winter-hours');
-  const m = document.getElementById('winter-minutes');
-  if (d) d.textContent = pad(days);
-  if (h) h.textContent = pad(hours);
-  if (m) m.textContent = pad(minutes);
+  window.ByMeVPNWinter?.updateClock(uiText);
 }
 
 async function handlePayYooKassa() {
@@ -4172,181 +4121,44 @@ async function reconnectForSplitTunnel() {
 // The kernel kill switch lives in the privileged service. This client only
 // reads and toggles it, and it never claims protection the service has not
 // verified.
-function killSwitchDescription(status) {
-  const value = status && status.kill_switch ? status.kill_switch.state : '';
-  if (value === 'disabled' && state.settings.killSwitch === true && !state.vpnConnected) {
-    return uiText('Включится при следующем подключении VPN.', 'Will turn on with the next VPN connection.');
-  }
-  switch (value) {
-    case 'disabled':
-      return uiText(I18N.ru.killswitch_off, I18N.en.killswitch_off);
-    case 'arming':
-      return uiText(I18N.ru.killswitch_arming, I18N.en.killswitch_arming);
-    case 'active':
-      return uiText(I18N.ru.killswitch_active, I18N.en.killswitch_active);
-    case 'recovering':
-      return uiText(I18N.ru.killswitch_recovering, I18N.en.killswitch_recovering);
-    case 'failed':
-      return uiText(I18N.ru.killswitch_failed, I18N.en.killswitch_failed);
-    case 'recovery_required':
-      return uiText(I18N.ru.killswitch_recovery, I18N.en.killswitch_recovery);
-    default:
-      return uiText('Проверяем состояние…', 'Checking the current state…');
-  }
+const protectionController = window.ByMeVPNProtectionController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  I18N,
+  showToast
+});
+
+function refreshAdvancedStatus() {
+  return protectionController.refreshAdvancedStatus();
 }
 
-function applyKillSwitchStatus(status) {
-  const input = document.getElementById('set-killswitch');
-  const label = document.getElementById('killswitch-status');
-  state.killSwitchStatus = status;
-  if (input) {
-    const requested = status?.kill_switch?.requested === true;
-    const enabledForNextConnection = state.settings.killSwitch === true &&
-      !state.vpnConnected && status?.kill_switch?.state === 'disabled';
-    input.checked = requested || enabledForNextConnection;
-    input.disabled = false;
-  }
-  if (label) label.textContent = killSwitchDescription(status);
+function setKillSwitchEnabled(enabled) {
+  return protectionController.setKillSwitchEnabled(enabled);
 }
 
-// The service is the only source of VPN, routing and protection state. This
-// client displays what the service measured and never derives it itself.
-function serviceStatusText(status) {
-  const vpn = status && status.vpn ? status.vpn : null;
-  if (!vpn) return uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
-  const connection = vpn.connected
-    ? uiText(I18N.ru.service_connected, I18N.en.service_connected)
-    : vpn.state === 'failed'
-      ? uiText(I18N.ru.service_failed, I18N.en.service_failed)
-      : uiText(I18N.ru.service_ready, I18N.en.service_ready);
-  const parts = [
-    `VPN: ${connection}`,
-    vpn.routes_v4
-      ? uiText(I18N.ru.service_ipv4_inside, I18N.en.service_ipv4_inside)
-      : uiText(I18N.ru.service_ipv4_outside, I18N.en.service_ipv4_outside),
-    vpn.ipv6_protected
-      ? uiText(I18N.ru.service_ipv6_inside, I18N.en.service_ipv6_inside)
-      : uiText(I18N.ru.service_ipv6_outside, I18N.en.service_ipv6_outside),
-    vpn.dns_servers > 0
-      ? uiText(I18N.ru.service_dns_inside, I18N.en.service_dns_inside)
-      : uiText(I18N.ru.service_dns_outside, I18N.en.service_dns_outside)
-  ];
-  return parts.join(' · ');
-}
+const settingsController = window.ByMeVPNSettingsController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  I18N,
+  autoReconnectController,
+  updateVpnUi,
+  updateSplitTunnelSummary,
+  updateSplitToolbar,
+  applyLanguage,
+  scheduleUpdateChecks,
+  showToast
+});
 
-async function refreshServiceStatus() {
-  const label = document.getElementById('service-status');
-  if (!label) return;
-  try {
-    const status = await invoke('service_status');
-    label.textContent = serviceStatusText(status);
-  } catch (_) {
-    label.textContent = uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
-  }
-}
-
-async function refreshKillSwitchStatus() {
-  const input = document.getElementById('set-killswitch');
-  const label = document.getElementById('killswitch-status');
-  try {
-    const status = await invoke('kill_switch_status');
-    applyKillSwitchStatus(status);
-  } catch (_) {
-    state.killSwitchStatus = null;
-    if (input) {
-      input.checked = false;
-      input.disabled = true;
-    }
-    if (label) label.textContent = uiText(I18N.ru.killswitch_unavailable, I18N.en.killswitch_unavailable);
-  }
-}
-
-async function setKillSwitchEnabled(enabled) {
-  const input = document.getElementById('set-killswitch');
-  const previousPreference = state.settings.killSwitch === true;
-  let liveStatus = null;
-  if (input) input.disabled = true;
-  try {
-    // The WFP plan needs a resolved VPN endpoint. While disconnected, persist
-    // the preference only; the service will arm protection before next start.
-    if (state.vpnConnected || !enabled) {
-      liveStatus = await invoke('kill_switch_set', { enabled });
-    }
-    await invoke('save_setting', { key: 'killSwitch', value: enabled });
-    state.settings.killSwitch = enabled;
-    if (liveStatus) applyKillSwitchStatus(liveStatus);
-    else await refreshKillSwitchStatus();
-  } catch (error) {
-    state.settings.killSwitch = previousPreference;
-    if (liveStatus) applyKillSwitchStatus(liveStatus);
-    else await refreshKillSwitchStatus();
-
-    const message = liveStatus
-      ? enabled
-        ? 'Защита включена для текущего соединения, но настройка не сохранена.'
-        : 'Защита выключена, но сохранённая настройка не изменилась.'
-      : (typeof error === 'string' ? error
-        : uiText('Не удалось изменить защиту.', 'Could not change protection.'));
-    showToast(message, true);
-  } finally {
-    if (input) input.disabled = false;
-  }
-}
-
-// Settings Persistence
-async function handleSettingChange(key, value) {
-  const previous = state.settings[key];
-  let startupChanged = false;
-  try {
-    if (key === 'autoStart') {
-      await invoke('set_startup', { enabled: value });
-      startupChanged = true;
-    }
-    await invoke('save_setting', { key, value });
-    state.settings[key] = value;
-    if (key === 'autoReconnect' && value !== true) autoReconnectController.cancel();
-    if (key === 'language') applyLanguage(value);
-    if (key === 'backgroundUpdates') scheduleUpdateChecks();
-    showToast(key === 'bypassRu'
-      ? uiText('Изменение маршрутизации применится при следующем подключении.',
-        'Routing changes take effect on your next connection.')
-      : uiText('Настройки сохранены', 'Settings saved.'));
-  } catch (err) {
-    // Persisting the preference can fail after changing the Windows registry.
-    // Restore the previous startup state so the switch never lies.
-    if (startupChanged) {
-      await invoke('set_startup', { enabled: previous }).catch(() => {});
-    }
-    state.settings[key] = previous;
-    applySettingsToUi();
-    showToast(uiText('Не удалось сохранить настройку. Изменение отменено.',
-      'Could not save this setting. The change was reverted.'), true);
-  }
+function handleSettingChange(key, value) {
+  return settingsController.handleSettingChange(key, value);
 }
 
 function applySettingsToUi() {
-  const s = state.settings;
-  const setAuto = document.getElementById('set-autostart');
-  const setAutoConnect = document.getElementById('set-autoconnect');
-  const setAutoReconnect = document.getElementById('set-auto-reconnect');
-  const setBg = document.getElementById('set-background');
-  const setBypass = document.getElementById('set-bypass');
-  const setDnsMode = document.getElementById('set-dns-mode');
-  const setAdBlock = document.getElementById('set-adblock');
-  const setSplitTunnel = document.getElementById('set-split-tunnel');
-  if (setSplitTunnel) setSplitTunnel.checked = s.splitTunneling === true;
-  updateSplitTunnelSummary();
-  updateSplitToolbar();
-
-  if (setAuto) setAuto.checked = !!s.autoStart;
-  if (setAutoConnect) setAutoConnect.checked = !!s.autoConnect;
-  if (setAutoReconnect) setAutoReconnect.checked = s.autoReconnect !== false;
-  if (setBg) setBg.checked = !!s.stayConnectedInBackground;
-  if (setBypass) setBypass.checked = !!s.bypassRu;
-  if (setAdBlock) setAdBlock.checked = (s.adBlock || 'recommended') !== 'none';
-  if (setDnsMode) setDnsMode.value = s.dnsMode || 'cloudflare';
-
-  applyLanguage(s.language || 'system');
+  return settingsController.applySettingsToUi();
 }
 
 // In-app updates. The native side reads the published release, verifies the
@@ -4678,85 +4490,21 @@ function applyLanguage(lang) {
   renderServersList();
 }
 
-// Refresh Account Snapshot
-let accountSnapshotInFlight = null;
+// Account snapshot state is owned by a dedicated controller.
+const accountSnapshotController = window.ByMeVPNAccountSnapshotController.create({
+  state,
+  invoke,
+  updateDevicesUi,
+  updateVpnUi,
+  updateUserUi,
+  updateSubscriptionUi,
+  setSubscription,
+  subscriptionExpired,
+  showToast
+});
 
-async function refreshAccountSnapshot(notify = false) {
-  if (!state.user) return;
-  const epoch = state.sessionEpoch;
-  const pending = accountSnapshotInFlight;
-  if (pending?.epoch === epoch) {
-    // Startup, window focus, subscription expiry and the retry button can all
-    // request a snapshot at once. Coalesce them into one request instead of
-    // racing device generations and discarding each other's result.
-    if (notify) pending.notify = true;
-    return pending.promise;
-  }
-  const entry = { epoch, notify, promise: null };
-  entry.promise = performAccountSnapshot(entry);
-  accountSnapshotInFlight = entry;
-  try {
-    return await entry.promise;
-  } finally {
-    if (accountSnapshotInFlight === entry) accountSnapshotInFlight = null;
-  }
-}
-
-async function performAccountSnapshot(entry) {
-  const { epoch } = entry;
-  const devicesGeneration = ++state.devicesRefreshGeneration;
-  state.devicesRefreshing = true;
-  updateDevicesUi();
-  state.subscriptionRefreshCount += 1;
-  if (!state.subscription || state.subscription.status === 'unknown' || subscriptionExpired(state.subscription)) {
-    updateVpnUi();
-  }
-  try {
-    const data = await invoke('account_snapshot');
-    if (epoch !== state.sessionEpoch) return;
-    if (data) {
-      if (data.user) state.user = data.user;
-      if (data.subscription) setSubscription(data.subscription);
-      if (devicesGeneration === state.devicesRefreshGeneration) {
-        const devicesAvailable = data.devices_supported !== false && Array.isArray(data.devices);
-        state.devices = devicesAvailable ? data.devices : [];
-        state.devicesSupported = devicesAvailable;
-        state.devicesUnavailable = !devicesAvailable;
-        state.devicesLoaded = true;
-      }
-      updateUserUi();
-      updateSubscriptionUi();
-      updateDevicesUi();
-      updateVpnUi();
-      if (entry.notify) showToast('Данные аккаунта обновлены');
-    } else if (devicesGeneration === state.devicesRefreshGeneration) {
-      state.devices = [];
-      state.devicesSupported = false;
-      state.devicesUnavailable = true;
-      state.devicesLoaded = true;
-      updateDevicesUi();
-    }
-  } catch (err) {
-    if (epoch === state.sessionEpoch && devicesGeneration === state.devicesRefreshGeneration) {
-      state.devices = [];
-      state.devicesSupported = false;
-      state.devicesUnavailable = true;
-      state.devicesLoaded = true;
-      updateDevicesUi();
-    }
-    if (entry.notify && epoch === state.sessionEpoch) {
-      showToast(typeof err === 'string' ? err : 'Не удалось обновить аккаунт', true);
-    }
-  } finally {
-    state.subscriptionRefreshCount = Math.max(0, state.subscriptionRefreshCount - 1);
-    if (epoch === state.sessionEpoch) {
-      if (devicesGeneration === state.devicesRefreshGeneration) {
-        state.devicesRefreshing = false;
-        updateDevicesUi();
-      }
-      updateVpnUi();
-    }
-  }
+function refreshAccountSnapshot(notify = false) {
+  return accountSnapshotController.refresh(notify);
 }
 
 // External Links

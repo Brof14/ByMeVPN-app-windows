@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createContext, runInContext } from 'node:vm';
+
+const accessSource = readFileSync(new URL('../ui/features/access/presentation.js', import.meta.url), 'utf8');
+const latencySource = readFileSync(new URL('../ui/features/servers/latency-presentation.js', import.meta.url), 'utf8');
+const translate = (ru, en) => ru;
+const expired = subscription => subscription?.status === 'expired';
+
+function boot() {
+  const context = createContext({ window: {} });
+  runInContext(accessSource, context);
+  runInContext(latencySource, context);
+  return context.window;
+}
+
+test('server latency model keeps median, range, loss and probe source in one result', () => {
+  const api = boot();
+  const result = api.ByMeVPNServerLatencyPresentation({
+    ping: 47,
+    rtt_min_ms: 39,
+    rtt_max_ms: 72,
+    rtt_loss_percent: 5,
+    ping_method: 'vpn_https'
+  }, translate);
+  assert.equal(result.latency, 47);
+  assert.equal(result.tone, 'measured');
+  assert.equal(result.label, '47 ms');
+  assert.match(result.title, /через VPN/);
+  assert.match(result.title, /от 39 до 72/);
+  assert.match(result.title, /не ответило 5%/);
+  assert.equal(result.aria, result.title);
+});
+
+test('server latency model preserves queued, checking, failed and unknown states', () => {
+  const present = boot().ByMeVPNServerLatencyPresentation;
+  assert.equal(present({ ping: -2 }, translate).tone, 'failed');
+  assert.equal(present({ ping: -3 }, translate).tone, 'checking');
+  assert.equal(present({ ping: -4 }, translate).tone, 'queued');
+  assert.equal(present({ ping: 0 }, translate).tone, 'unknown');
+  assert.equal(present({ ping: 420 }, translate).tone, 'slow');
+});
+
+test('home access presentation keeps trial eligibility and unavailable reasons distinct', () => {
+  const present = boot().ByMeVPNAccessPresentation.homeNoPlan;
+  assert.equal(present({ status: 'none', trial_available: true }, false, false, translate).action, 'trial');
+  assert.equal(present({ status: 'none', trial_available: false, trial_unavailable_reason: 'trial_already_used' }, false, false, translate).action, 'plans');
+  assert.equal(present({ status: 'none', trial_unavailable_reason: 'trial_activation_pending' }, false, false, translate).action, 'refresh');
+  assert.equal(present({ status: 'unknown' }, false, true, translate).disabled, true);
+});
+
+test('trial presentation only enables payment for a signed-in, eligible and available offer', () => {
+  const present = boot().ByMeVPNAccessPresentation.trialPage;
+  const offer = { checkout_enabled: true, available: true };
+  const eligible = present({ status: 'none', trial_available: true }, false, false, true, offer, expired, translate);
+  assert.equal(eligible.canPay, true);
+  assert.equal(eligible.showCheckout, true);
+  assert.equal(eligible.showCheck, true);
+  const unsigned = present({ status: 'none', trial_available: true }, false, false, false, offer, expired, translate);
+  assert.equal(unsigned.canPay, false);
+  const unavailable = present({ status: 'none', trial_available: true }, false, false, true, { checkout_enabled: false, available: true }, expired, translate);
+  assert.equal(unavailable.canPay, false);
+  const expiredAccess = present({ status: 'expired', trial_available: true }, false, false, true, offer, expired, translate);
+  assert.equal(expiredAccess.offerTrial, false);
+});

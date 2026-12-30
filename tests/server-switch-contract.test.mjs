@@ -1,10 +1,8 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
-import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
-
-const runtimeSource = loadAppVmSource();
 
 // Contract tests execute the actual shipping frontend with a stub native
 // boundary. They test state transitions, not real Wintun or network routing.
@@ -25,7 +23,6 @@ function makeClient(native) {
     }
   };
   const sandbox = createContext({
-    __bymeModules: appVmModules,
     console,
     document: {
       addEventListener() {},
@@ -48,7 +45,7 @@ function makeClient(native) {
     setTimeout,
     clearTimeout
   });
-  runInContext(runtimeSource, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { calls, connectButton, eval: expression => runInContext(expression, sandbox) };
 }
 
@@ -154,6 +151,6 @@ test('parity controls are reachable and error state remains visible', () => {
   assert.match(html, /id="btn-refresh-servers"/);
   assert.equal(client.eval('I18N.en.refresh_servers'), 'Refresh servers');
   assert.equal(client.eval('I18N.ru.no_plan_trial_badge'), '7 ДНЕЙ ЗА 10 ₽');
-  assert.match(source, /state\.connectionError = errMsg/);
+  assert.match(source, /state\.connectionError = automaticReconnect\s*\?/);
   assert.match(source, /state\.serverSwitchBusy/);
 });

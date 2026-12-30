@@ -1,6 +1,5 @@
-/** Mutable state container for one ByMeVPN desktop window. */
-export function createAppState() {
-  return {
+/* Shared desktop application state. Mutated only by app.js feature controllers. */
+window.ByMeVPNState = {
   user: null,
   subscription: null,
   devices: [],
@@ -15,6 +14,7 @@ export function createAppState() {
     ping: 0
   },
   autoSelectedServer: null,
+  autoReconnectPending: false,
   selectedDevicesCount: 2,
   selectedPlanCode: 'month',
   vpnConnected: false,
@@ -110,4 +110,3 @@ export function createAppState() {
   timerInterval: null,
   pollInterval: null
 };
-}

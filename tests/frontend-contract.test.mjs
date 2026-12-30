@@ -1,13 +1,12 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createContext, runInContext } from 'node:vm';
-import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
-const runtimeSource = loadAppVmSource();
 const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
-const localization = readFileSync(new URL('../ui/core/localization.mjs', import.meta.url), 'utf8');
+const i18n = readFileSync(new URL('../ui/core/i18n.js', import.meta.url), 'utf8');
 
 // Android V2: GET /mobile/v2/plans?devices=2,5,10.
 const canonical = [
@@ -23,7 +22,6 @@ const canonical = [
 
 function harness(getPlans = async () => canonical, overrides = {}) {
   const context = {
-    __bymeModules: appVmModules,
     console,
     document: {
       addEventListener() {},
@@ -42,13 +40,16 @@ function harness(getPlans = async () => canonical, overrides = {}) {
     setInterval, clearInterval
   };
   const sandbox = createContext(context);
-  runInContext(runtimeSource, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { eval: code => runInContext(code, sandbox) };
 }
 
 test('all external links pass through the validated native Tauri broker', () => {
+  const bridge = readFileSync(new URL('../ui/core/bridge.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /window\.open\s*\(/);
   assert.match(source, /invoke\('open_external_url'/);
+  assert.match(bridge, /window\.__TAURI__\?\.core\?\.invoke/);
+  assert.match(bridge, /Приложение ByMeVPN должно быть открыто через Windows-клиент/);
 });
 
 test('session recovery retries only a transient API outage once', () => {
@@ -179,8 +180,8 @@ test('a delayed server retry cannot cross into another signed-in account', async
 });
 
 test('current-device identity is not mislabeled as an active connection', () => {
-  assert.match(localization, /devices_current_confirmed: "Это устройство"/);
-  assert.match(localization, /devices_current_confirmed: "This device"/);
+  assert.match(i18n, /devices_current_confirmed: "Это устройство"/);
+  assert.match(i18n, /devices_current_confirmed: "This device"/);
   assert.doesNotMatch(source, /isCurrent \? `<span class="dot-green">●<\/span> \$\{uiText\('Онлайн', 'Online'\)\}`/);
   assert.match(source, /Подберём сервер/);
   assert.match(source, /We will choose a server/);
@@ -197,13 +198,12 @@ test('VPN controls use native buttons for built-in keyboard and screen-reader be
 
 test('production UI fails closed without Tauri rather than pretending to use a VPN', async () => {
   const context = createContext({
-    __bymeModules: appVmModules,
     console,
     document: { addEventListener() {}, getElementById() { return null; }, querySelectorAll() { return []; } },
     window: {},
     setTimeout, clearTimeout, setInterval, clearInterval
   });
-  runInContext(runtimeSource, context);
+  bootFrontend(context, runInContext);
   await assert.rejects(runInContext("invoke('vpn_start')", context),
     /должно быть открыто через Windows-клиент/);
   await assert.rejects(runInContext("invoke('auth_login')", context),
@@ -293,14 +293,13 @@ test('desktop defaults match Android V2: direct RU traffic, ads blocked everywhe
   const snapshot = JSON.parse(app.eval(`JSON.stringify({
     bypassRu: state.settings.bypassRu,
     background: state.settings.stayConnectedInBackground,
-    autoReconnect: state.settings.autoReconnect,
     killSwitch: state.settings.killSwitch,
     adBlock: state.settings.adBlock,
     authBusy: state.authBusy,
     verified: state.vpnVerified
   })`));
   assert.deepEqual(snapshot, {
-    bypassRu: true, background: true, autoReconnect: true, killSwitch: false,
+    bypassRu: true, background: true, killSwitch: false,
     adBlock: 'recommended', authBusy: false, verified: false
   });
 });
@@ -331,7 +330,6 @@ test('pricing matrix has no purchasable prices before live API validation', () =
 test('autoconnect is opt-in; never start a tunnel before session restoration', () => {
   const app = harness();
   assert.equal(app.eval('state.settings.autoConnect'), false);
-  assert.equal(app.eval('state.settings.autoReconnect'), true);
   assert.equal(app.eval('state.settings.bypassRu'), true);
 });
 
@@ -685,7 +683,7 @@ test('server latency action requests fresh outbound probes and identifies suppor
   assert.match(source, /invoke\('get_servers', forceProbe \? \{ forceProbe: true \} : \{\}\)/);
   assert.match(html, /id="btn-measure-server-latency"/);
   assert.match(html, /data-i18n="server_latency_help"/);
-  assert.match(localization, /server_latency_help: "Latency is the server's own response time/);
+  assert.match(i18n, /server_latency_help: "Latency is the server's own response time/);
 });
 
 test('account deletion requires an explicit warning before invoking native IPC', () => {

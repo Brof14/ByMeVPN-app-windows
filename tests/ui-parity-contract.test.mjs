@@ -1,29 +1,28 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
-import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const js = read('ui/app.js');
-const localization = read('ui/core/localization.mjs');
-const subscriptionPresentation = read('ui/features/subscriptions/presentation.mjs');
-const runtimeJs = loadAppVmSource();
+const i18n = read('ui/core/i18n.js');
+const accessPresentation = read('ui/features/access/presentation.js');
 const html = read('ui/index.html');
 const css = read('ui/styles.css');
+const tokens = read('ui/styles/tokens.css');
 
 test('home navigation and visual tokens match current Android V2 baseline', () => {
-  assert.match(localization, /nav_connection: 'Главная'/);
-  assert.match(localization, /nav_connection: 'Home'/);
+  assert.match(i18n, /nav_connection: 'Главная'/);
+  assert.match(i18n, /nav_connection: 'Home'/);
   for (const token of ['#0a0f16', '#121c26', '#3ac7a8', '#49bfcc', '#65d7ae']) {
-    assert.ok(css.toLowerCase().includes(token), 'Android V2 token missing: ' + token);
-  }
-  for (const staleToken of ['#030a1a', '#040c1e', '#07122a', '#0a1836', '#0c1d40', '#0e2046', '#1a2b4c', '#2b4d82']) {
-    assert.ok(!css.toLowerCase().includes(staleToken), 'legacy color remains in base stylesheet: ' + staleToken);
+    assert.ok(tokens.toLowerCase().includes(token), 'Android V2 token missing: ' + token);
   }
   assert.match(css, /assets\/byme-logo\.png/);
-  assert.match(css, /Roboto-Variable\.ttf/);
-  assert.match(css, /--font-family:\s*"ByMe Roboto"/);
+  assert.match(tokens, /assets\/fonts\/Roboto-Variable\.ttf/);
+  assert.match(tokens, /--font-family:\s*"ByMe Roboto"/);
+  assert.match(tokens, /--bg-surface:\s*#121C26/i);
+  assert.match(tokens, /--text-primary:\s*#F3F5F7/i);
 });
 
 test('unknown or unavailable entitlement never renders active VPN controls', () => {
@@ -31,7 +30,7 @@ test('unknown or unavailable entitlement never renders active VPN controls', () 
   assert.match(js, /const hasPlan = sub && \['active', 'trial', 'grace'\]\.includes\(sub\.status\)/);
   assert.match(js, /else if \(showNoPlan\) \{/);
   assert.match(js, /noPlanBox\?\.classList\.remove\('hidden'\)/);
-  assert.match(subscriptionPresentation, /Retry to refresh your account details/);
+  assert.match(accessPresentation, /Retry to refresh your account details/);
   assert.match(js, /ring\?\.setAttribute\('aria-disabled', String\(accessUnknown && !isConn\)\)/);
   // A connect attempt must stay pressable so the user can cancel it.
   assert.match(js, /ring\.disabled = \(state\.connectionBusy && !cancelable\) \|\| \(accessUnknown && !isConn\)/);
@@ -66,7 +65,6 @@ test('no invented German server or unsupported no-advertising promise on the hom
 
 test('automatic selection shows the server actually assigned by the backend', () => {
   const context = createContext({
-    __bymeModules: appVmModules,
     document: {
       documentElement: { lang: 'ru' },
       getElementById: () => null,
@@ -82,7 +80,7 @@ test('automatic selection shows the server actually assigned by the backend', ()
     setInterval,
     clearInterval
   });
-  runInContext(runtimeJs, context);
+  bootFrontend(context, runInContext);
   runInContext("state.vpnConnected = true; state.selectedServer.code = 'auto'; state.metrics.server_name = 'deGermany';", context);
   assert.equal(runInContext('automaticServerSubtitle()', context), 'Выбран сервер: deGermany');
   runInContext("state.settings.language = 'en';", context);

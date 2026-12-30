@@ -22,6 +22,6 @@ export function loadAppVmSource() {
     'const selectMobileCandidates = __bymeModules.servers.mobileCandidates;',
     'function rankCandidates(list) { return rankServerCandidates(list, automaticServerProtocolRank); }',
     'function mobileCandidates(list) { return selectMobileCandidates(list, automaticServerProtocolRank); }'
-  ].join('\\n');
-  return source.slice(0, importStart) + prelude + '\\n' + source.slice(bodyStart);
+  ].join(String.fromCharCode(10));
+  return source.slice(0, importStart) + prelude + String.fromCharCode(10) + source.slice(bodyStart);
 }

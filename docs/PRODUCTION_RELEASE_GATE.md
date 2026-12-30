@@ -1,4 +1,4 @@
-# Production release gate — Windows (2026-11-06)
+# Production release gate — Windows (updated 2026-12-30)
 
 **Current decision: NO-GO for paying customers.** Source-level fixes and passing CI, if achieved, do not demonstrate a secure working VPN on a Windows host. Do not publish a stable release or claim leak-free protection until all P0 gates are evidenced.
 

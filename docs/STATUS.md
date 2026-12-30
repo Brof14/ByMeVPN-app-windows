@@ -13,7 +13,7 @@ This file replaces earlier November status snapshots. It describes the current s
 ### VPN and network behavior
 - Windows routing data is pinned to the same immutable GeoIP/GeoSite release as Android 0.0.28: `202612290344`. Both files have explicit SHA-256 pins and are verified during runtime preparation, service installation and engine integrity checks.
 - Direct-route exceptions include the Russian finance domains and country TLDs used by Android: Sberbank, Tinkoff/T-Bank, VTB, Alfa-Bank, MOEX, SPB Exchange, `.ru`, `.рф`, `.su` and regional Russian TLDs.
-- Manual Kill Switch operations go through the tunnel lifecycle owner. Enabling requires a connected/repairing tunnel and a prepared endpoint; an endpoint alone is not enough to arm WFP.
+- Manual Kill Switch operations go through the tunnel lifecycle owner. Enabling requires a connected/repairing tunnel and a prepared endpoint; an in-flight start is serialized with the same service lock so the preference cannot be silently deferred to a later connection. An endpoint alone is not enough to arm WFP.
 - The user's Kill Switch preference is persisted independently from the active kernel-filter state. When enabled while disconnected, it is applied during the next VPN start. When enabled on an active tunnel, the service arms and verifies WFP immediately.
 - Tunnel shutdown releases Xray, restores the adapter/routes/DNS, then removes the owned WFP filters. Route/DNS cleanup errors or an inconclusive adapter-table read keep WFP in place and prevent a replacement tunnel from starting.
 - Internal cleanup follows `blocking`, not only the user's `requested` flag: a failed disarm can clear user intent while residual kernel filters remain. Stop, reconnect, watchdog reconciliation and service shutdown retry the full ordered cleanup.
@@ -36,12 +36,7 @@ This file replaces earlier November status snapshots. It describes the current s
 
 ## CI evidence and limits
 
-The GitHub Actions frontend regression job passed on the current parity branch during the latest checked run. Windows native integration and compile jobs have been iterated against actual failures, including:
-- Rust formatting and a missing Tauri `Emitter` import;
-- fail-closed Kill Switch IPC semantics;
-- the Windows service's real WFP self-test and install/uninstall lifecycle.
-
-The current source is still being verified by a newer run after the latest service self-test and formatting fixes. Do not treat an earlier green job or a passing source-contract suite as proof of leak-free traffic.
+GitHub Actions runs against each branch commit. Earlier commits passed the frontend job and Windows service/WFP integration job; later commits have additional controller, design-token and regression-test changes and must be judged by the latest PR run, not by an older green SHA. The service self-test exercises real WFP filter install/block/remove mechanics and the IPC self-test now refuses enablement without a live tunnel. Neither proves live VPN traffic safety on a customer's Windows machine. See the latest PR checks for the current automated result.
 
 ## Remaining acceptance blockers
 

@@ -25,14 +25,15 @@ certificate infrastructure outside this repository.
 | --- | --- |
 | Protocol framing, limits, replay guard, argument validation, state machine, filter plan | `cargo test --manifest-path service/Cargo.toml` (CI job `service`) |
 | Real WFP engine: transaction, sublayer, filter install, enumeration match, loopback target blocked for IPv4 and IPv6, reachable again after removal, foreign filter count unchanged, `own=0` after removal | `ByMeVPNService.exe --wfp-selftest` |
-| Service install/start, authenticated pipe, endpoint set, arm → `active` with verified filters, disarm → `disabled` | `--install`, `--status`, `--ipc-selftest` |
+| Service install/start and authenticated pipe; endpoint set; Kill Switch arm request refused without a live tunnel; disarm remains idempotent | `--install`, `--status`, `--ipc-selftest` |
 | A different executable is refused | copied binary outside the pinned path, then `--status` must fail |
 | Uninstall removes registration and our filters | `--uninstall`, `--filters` (`own=0`) |
 
-These run on a hosted Windows runner, so they prove mechanism, not the full
-block-all profile. Rows 1–17 of
-[WINDOWS_SERVICE_AND_KILL_SWITCH.md](WINDOWS_SERVICE_AND_KILL_SWITCH.md) §6 are
-the hardware acceptance script and are **not yet executed**.
+These run on a hosted Windows runner, so they prove the WFP filter mechanism and
+that IPC refuses unsafe enablement without a live tunnel. They do **not** prove
+that a live user tunnel arms, survives a real network drop or releases filters
+safely on every machine. Those scenarios are explicit hardware gates below and
+are **not yet executed**.
 
 ## 2. Network correctness (HW)
 
@@ -44,6 +45,7 @@ the hardware acceptance script and are **not yet executed**.
 | DNS, connected | Queries to independent resolvers show the tunnel resolver; UDP and TCP where applicable. |
 | DNS during connect, failover and after disconnect | No query leaves through the physical path. |
 | Kill Xray, WebView, helper | No orphan process; routes/DNS restored; UI reports disconnection. |
+| Live Kill Switch with a real backend tunnel | Preference-on start arms and verifies WFP before route changes; enable/disable while connected; force tunnel drop; confirm WFP stays fail-closed until ordered network restoration; reboot and uninstall leave no owned filters. |
 | Sleep / resume, network handover | Reconnect within the bounded backoff; fresh proof, not a stale one, including when the UI is hidden in the tray. |
 | 100 connect/disconnect/switch cycles | No growing process/thread/handle count; no route left behind. |
 | 24-hour soak | Stable memory, CPU and tunnel; reconnect after induced drops. |

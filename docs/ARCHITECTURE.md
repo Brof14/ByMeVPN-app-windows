@@ -69,6 +69,7 @@ The persisted UI preference and actual WFP state are separate:
 
 - Enabling while disconnected saves the preference only. The next VPN start prepares the endpoint and arms the filter plan.
 - Enabling while connected goes through `Tunnel::set_kill_switch(true)`; the service requires a connected/repairing tunnel and a prepared endpoint, then arms and verifies WFP before updating its tunnel report.
+- If the user changes the preference while the tunnel is in `starting`, the UI sends the command to the service instead of treating the tunnel as offline. The service operation lock serializes it behind tunnel start, after which the same lifecycle owner arms and verifies WFP.
 - Disabling routes through the same lifecycle owner and removes only ByMeVPN-owned filters.
 - On normal stop, Xray is stopped and network routes/adapter state are restored before the service disarms the Kill Switch.
 - A failed route/DNS restore leaves the tunnel in `Failed` and keeps WFP filters in place. A failed adapter-table query is not treated as adapter absence.

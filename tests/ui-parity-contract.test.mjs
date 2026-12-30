@@ -11,7 +11,7 @@ const css = read('ui/styles.css');
 test('home navigation and visual tokens match current Android V2 baseline', () => {
   assert.match(js, /nav_connection: 'Главная'/);
   assert.match(js, /nav_connection: 'Home'/);
-  for (const token of ['#0A0F16', '#121C26', '#3AC7A8', '#49BFCC', '#65D7AE']) {
+  for (const token of ['#0a0f16', '#121c26', '#3ac7a8', '#49bfcc', '#65d7ae']) {
     assert.ok(css.toLowerCase().includes(token), 'Android V2 token missing: ' + token);
   }
   assert.match(css, /assets\/byme-logo\.png/);

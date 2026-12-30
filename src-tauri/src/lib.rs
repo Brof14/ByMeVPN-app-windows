@@ -9,6 +9,7 @@ pub mod process_util;
 pub mod protection;
 pub mod service;
 pub mod service_health;
+mod settings;
 pub mod tun_health;
 pub mod update_state;
 pub mod updater;

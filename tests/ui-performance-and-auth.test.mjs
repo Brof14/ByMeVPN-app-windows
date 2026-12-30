@@ -75,7 +75,7 @@ test('auth field icons are bounded and feedback styles exist', () => {
 });
 
 test('the desktop and mobile styles no longer carry the retired sapphire palette', () => {
-  for (const file of ['ui/styles.css', 'ui/mobile-parity.css', 'ui/desktop-layout.css', 'ui/winter.css']) {
+  for (const file of ['ui/styles.css', 'ui/mobile-parity.css', 'ui/desktop-layout.css', 'ui/winter.css', 'ui/index.html']) {
     const sheet = read(file);
     assert.doesNotMatch(
       sheet,

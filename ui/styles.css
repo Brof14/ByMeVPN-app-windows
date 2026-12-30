@@ -89,7 +89,7 @@ html, body {
   justify-content: space-between;
   align-items: center;
   padding: 0 0 0 16px;
-  background: rgba(7, 18, 43, 0.95);
+  background: rgba(18, 28, 38, 0.95);
   border-bottom: 1px solid rgba(18, 28, 38, 0.5);
   z-index: 100;
   flex-shrink: 0;
@@ -385,7 +385,7 @@ html, body {
 .input-field-box {
   position: relative;
   height: 48px;
-  background: rgba(3, 19, 38, 0.85);
+  background: rgba(18, 28, 38, 0.85);
   border: 1px solid rgba(38, 56, 66, 0.6);
   border-radius: 13px;
   display: flex;
@@ -506,7 +506,7 @@ html, body {
 .telegram-banner-box {
   margin-top: 16px;
   padding: 14px 16px;
-  background: rgba(3, 19, 38, 0.65);
+  background: rgba(18, 28, 38, 0.65);
   border: 1px solid rgba(73, 191, 204, 0.22);
   border-radius: 15px;
   display: flex;
@@ -541,7 +541,7 @@ html, body {
 
 .btn-telegram-inner {
   height: 38px;
-  background: rgba(0, 136, 204, 0.18);
+  background: rgba(25, 137, 197, 0.18);
   border: 1px solid rgba(73, 191, 204, 0.35);
   border-radius: 10px;
   color: #49bfcc;
@@ -556,7 +556,7 @@ html, body {
 }
 
 .btn-telegram-inner:hover {
-  background: rgba(0, 136, 204, 0.3);
+  background: rgba(25, 137, 197, 0.3);
 }
 
 /* Registration exposes the same Telegram sign-in path as login. The bare
@@ -571,7 +571,7 @@ html, body {
   padding: 0 16px;
   border: 1px solid rgba(73, 191, 204, 0.35);
   border-radius: 12px;
-  background: rgba(0, 136, 204, 0.16);
+  background: rgba(25, 137, 197, 0.16);
   color: #49bfcc;
   font-size: 13.5px;
   font-weight: 700;
@@ -581,7 +581,7 @@ html, body {
 }
 
 .auth-register-telegram:hover {
-  background: rgba(0, 136, 204, 0.28);
+  background: rgba(25, 137, 197, 0.28);
   border-color: rgba(73, 191, 204, 0.5);
 }
 
@@ -611,7 +611,7 @@ html, body {
   width: 236px;
   flex-shrink: 0;
   background: rgba(18, 28, 38, 0.88);
-  border-right: 1px solid rgba(26, 43, 76, 0.5);
+  border-right: 1px solid rgba(18, 28, 38, 0.5);
   display: flex;
   flex-direction: column;
   padding: 22px 14px;
@@ -744,7 +744,7 @@ html, body {
 }
 
 .header-circle-btn:hover {
-  background: rgba(26, 43, 76, 0.9);
+  background: rgba(18, 28, 38, 0.9);
   color: var(--text-primary);
 }
 
@@ -821,7 +821,7 @@ html, body {
 }
 
 .ring-connected {
-  background: radial-gradient(circle, rgba(58, 199, 168, 0.15) 0%, rgba(7, 18, 43, 0.8) 70%);
+  background: radial-gradient(circle, rgba(58, 199, 168, 0.15) 0%, rgba(18, 28, 38, 0.8) 70%);
   border: 2px solid var(--neon-green);
   box-shadow: 0 0 35px rgba(58, 199, 168, 0.3), inset 0 0 25px rgba(58, 199, 168, 0.2);
 }
@@ -842,7 +842,7 @@ html, body {
 }
 
 .ring-off {
-  background: rgba(3, 19, 38, 0.6);
+  background: rgba(18, 28, 38, 0.6);
   border: 2px solid rgba(158, 180, 212, 0.5);
 }
 
@@ -889,7 +889,7 @@ html, body {
   align-items: center;
   gap: 8px;
   padding: 6px 16px;
-  background: rgba(7, 18, 43, 0.8);
+  background: rgba(18, 28, 38, 0.8);
   border: 1px solid rgba(73, 191, 204, 0.25);
   border-radius: var(--radius-pill);
   font-size: 12.5px;
@@ -1097,7 +1097,7 @@ html, body {
 }
 
 .btn-secondary:hover {
-  background: rgba(26, 43, 76, 0.85);
+  background: rgba(18, 28, 38, 0.85);
   border-color: var(--neon-cyan);
 }
 
@@ -1158,7 +1158,7 @@ html, body {
 
 .device-segmented-control {
   display: flex;
-  background: rgba(3, 10, 28, 0.8);
+  background: rgba(10, 15, 22, 0.8);
   border: 1px solid rgba(38, 56, 66, 0.5);
   border-radius: 14px;
   padding: 4px;
@@ -1315,7 +1315,7 @@ html, body {
   height: 42px;
   padding: 0 16px;
   border-radius: 12px;
-  background: rgba(3, 19, 38, 0.8);
+  background: rgba(18, 28, 38, 0.8);
   border: 1px solid rgba(38, 56, 66, 0.5);
   color: var(--text-primary);
   font-size: 13.5px;
@@ -1329,7 +1329,7 @@ html, body {
 .search-input-box {
   flex: 1;
   height: 42px;
-  background: rgba(3, 19, 38, 0.85);
+  background: rgba(18, 28, 38, 0.85);
   border: 1px solid rgba(38, 56, 66, 0.5);
   border-radius: 12px;
   display: flex;
@@ -2076,7 +2076,7 @@ html, body {
 /* Radio Segmented Group */
 .radio-segmented-group {
   display: flex;
-  background: rgba(3, 19, 38, 0.85);
+  background: rgba(18, 28, 38, 0.85);
   border: 1px solid rgba(38, 56, 66, 0.5);
   border-radius: 12px;
   padding: 3px;
@@ -2119,7 +2119,7 @@ html, body {
   align-items: center;
   gap: 12px;
   padding: 14px 16px;
-  background: rgba(6, 16, 40, 0.6);
+  background: rgba(18, 28, 38, 0.6);
   border: 1px solid rgba(38, 56, 66, 0.4);
   border-radius: 14px;
   cursor: pointer;
@@ -2172,7 +2172,7 @@ html, body {
   display: flex;
   flex-wrap: wrap;
   max-width: 100%;
-  background: rgba(3, 10, 28, 0.85);
+  background: rgba(10, 15, 22, 0.85);
   border: 1px solid rgba(38, 56, 66, 0.5);
   border-radius: 12px;
   padding: 3px;
@@ -2223,7 +2223,7 @@ html, body {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(3, 10, 28, 0.88);
+  background: rgba(10, 15, 22, 0.88);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2442,7 +2442,7 @@ html, body {
 }
 
 .tg-badge-icon {
-  background: rgba(0, 168, 255, 0.2);
+  background: rgba(73, 191, 204, 0.2);
   color: #49bfcc;
 }
 
@@ -2481,7 +2481,7 @@ html, body {
   justify-content: center;
   font-size: 22px;
   color: #fff;
-  box-shadow: 0 0 20px rgba(0, 198, 255, 0.5);
+  box-shadow: 0 0 20px rgba(73, 191, 204, 0.5);
   z-index: 2;
 }
 
@@ -3287,12 +3287,12 @@ button:disabled, input:disabled {
 .glass-card {
   background: var(--bg-card);
   border-color: var(--border-subtle);
-  box-shadow: 0 8px 22px rgba(3, 10, 28, .20);
+  box-shadow: 0 8px 22px rgba(10, 15, 22, .20);
 }
 .auth-card {
   background: #121c26;
   border-color: var(--border-subtle);
-  box-shadow: 0 16px 48px rgba(3, 10, 28, .32);
+  box-shadow: 0 16px 48px rgba(10, 15, 22, .32);
 }
 .auth-globe-bg {
   opacity: .35;
@@ -3315,7 +3315,7 @@ button:disabled, input:disabled {
   border-color: #3ac7a8;
   box-shadow: 0 0 25px rgba(58, 199, 168, .15);
 }
-.ring-ready, .ring-off { box-shadow: 0 0 20px rgba(70, 143, 240, .07); }
+.ring-ready, .ring-off { box-shadow: 0 0 20px rgba(25, 137, 197, .07); }
 #vpn-power-ring, #vpn-power-ring-off {
   touch-action: manipulation;
   outline-offset: 5px;
@@ -3365,7 +3365,7 @@ button:disabled, input:disabled {
   resize: vertical;
   padding: 10px;
   border-radius: 10px;
-  border: 1px solid rgba(120, 160, 220, .28);
+  border: 1px solid rgba(49, 85, 101, .28);
   background: rgba(7, 15, 30, .72);
   color: var(--text-primary);
   font: 12px/1.5 ui-monospace, Consolas, monospace;
@@ -3378,7 +3378,7 @@ button:disabled, input:disabled {
 .support-report-actions .btn-secondary {
   padding: 10px 16px;
   border-radius: 10px;
-  border: 1px solid rgba(120, 160, 220, .35);
+  border: 1px solid rgba(49, 85, 101, .35);
   background: transparent;
   color: var(--text-primary);
   cursor: pointer;
@@ -3620,7 +3620,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 }
 #home-connection-error.connection-error.reconnecting {
   border-color: rgba(58, 199, 168, .42);
-  background: rgba(26, 43, 76, .62);
+  background: rgba(18, 28, 38, .62);
   color: #b6d4d8;
 }
 #vpn-power-ring-off.is-reconnecting {

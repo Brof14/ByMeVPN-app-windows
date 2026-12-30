@@ -137,9 +137,9 @@ html.winter-paused .winter-celebration {
   align-items: center;
   min-width: 38px;
   padding: 3px 6px;
-  border: 1px solid #3b4b54;
+  border: 1px solid #263842;
   border-radius: 8px;
-  background: #1b2934;
+  background: #17242f;
 }
 .winter-countdown-cell strong { color: #ffe0a1; font-size: 14px; line-height: 1.1; }
 .winter-countdown-cell span { color: var(--text-muted); font-size: 7px; font-weight: 650; letter-spacing: 0.35px; }
@@ -211,7 +211,7 @@ html.winter-paused .winter-celebration {
   width: 22px;
   height: 22px;
   border-radius: 8px;
-  background: rgba(46, 233, 184, 0.14);
+  background: rgba(58, 199, 168, 0.14);
   color: var(--neon-green);
   font-size: 13px;
   font-weight: 700;

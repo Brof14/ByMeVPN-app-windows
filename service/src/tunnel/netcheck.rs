@@ -84,6 +84,32 @@ pub fn adapter_state() -> AdapterState {
     state
 }
 
+/// Tri-state presence check. None means Windows failed to enumerate its
+/// interfaces; it must never be treated as proof that the adapter is gone.
+pub fn adapter_presence() -> Option<bool> {
+    let buffer = adapter_table()?;
+    let mut current = buffer.as_ptr() as *const ip::IP_ADAPTER_ADDRESSES_LH;
+    while !current.is_null() {
+        let adapter = unsafe { &*current };
+        let name = unsafe { wide_to_string(adapter.FriendlyName) };
+        if name.eq_ignore_ascii_case(ADAPTER_ALIAS) {
+            return Some(true);
+        }
+        current = adapter.Next;
+    }
+    Some(false)
+}
+
+fn confirmed_adapter_absence(presence: Option<bool>) -> bool {
+    matches!(presence, Some(false))
+}
+
+/// True only when a successful Windows interface-table read confirms absence.
+/// An enumeration error is not equivalent to a missing interface.
+pub fn adapter_gone() -> bool {
+    confirmed_adapter_absence(adapter_presence())
+}
+
 /// True when an adapter other than the tunnel has IPv6 configured and the
 /// tunnel does not own the IPv6 default route.
 ///
@@ -193,7 +219,14 @@ pub fn cleanup_adapter() -> CleanupReport {
 
 #[cfg(test)]
 mod cleanup_tests {
-    use super::CleanupReport;
+    use super::{confirmed_adapter_absence, CleanupReport};
+
+    #[test]
+    fn an_adapter_enumeration_error_is_not_treated_as_absence() {
+        assert!(!confirmed_adapter_absence(None));
+        assert!(!confirmed_adapter_absence(Some(true)));
+        assert!(confirmed_adapter_absence(Some(false)));
+    }
 
     #[test]
     fn protection_is_released_only_after_routes_and_dns_are_restored() {

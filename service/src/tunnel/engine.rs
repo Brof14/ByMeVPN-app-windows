@@ -537,7 +537,7 @@ impl Tunnel {
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));
             if let Err(error) = self.protector.arm() {
                 let cleanup = netcheck::cleanup_adapter();
-                let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+                let gone = wait_until(ADAPTER_RELEASE, || netcheck::adapter_gone());
                 let cleanup_problem = cleanup_failure(&cleanup, gone);
                 self.reset_after_failure(cleanup_problem.is_none());
                 let problem = cleanup_problem
@@ -787,7 +787,7 @@ impl Tunnel {
                 cleanup.routes_removed, cleanup.routes_ok, cleanup.dns_ok
             ),
         );
-        let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+        let gone = wait_until(ADAPTER_RELEASE, || netcheck::adapter_gone());
         if !gone {
             // A leftover adapter is safe only when both route deletion and DNS
             // restoration have been confirmed. Otherwise keep WFP armed and
@@ -873,7 +873,7 @@ impl Tunnel {
         self.forget_probe();
         self.release_core();
         let cleanup = netcheck::cleanup_adapter();
-        let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+        let gone = wait_until(ADAPTER_RELEASE, || netcheck::adapter_gone());
         let cleanup_problem = cleanup_failure(&cleanup, gone);
         self.reset_after_failure(cleanup_problem.is_none());
         let visible_problem = cleanup_problem.as_ref().unwrap_or(problem);
@@ -993,7 +993,7 @@ impl Tunnel {
             // connection on its next status poll.
             self.release_core();
             let cleanup = netcheck::cleanup_adapter();
-            let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+            let gone = wait_until(ADAPTER_RELEASE, || netcheck::adapter_gone());
             let cleanup_problem = cleanup_failure(&cleanup, gone);
             self.reset_after_failure(cleanup_problem.is_none());
             self.update(|report| {
@@ -1028,7 +1028,7 @@ impl Tunnel {
         );
         self.release_core();
         let cleanup = netcheck::cleanup_adapter();
-        let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+        let gone = wait_until(ADAPTER_RELEASE, || netcheck::adapter_gone());
         if let Some(problem) = cleanup_failure(&cleanup, gone) {
             let still_armed = self.protector.switch_status().requested;
             self.update(|report| {
@@ -1050,7 +1050,7 @@ impl Tunnel {
             );
             self.release_core();
             let cleanup = netcheck::cleanup_adapter();
-            let gone = wait_until(ADAPTER_RELEASE, || !netcheck::adapter_state().present);
+            let gone = wait_until(ADAPTER_RELEASE, || netcheck::adapter_gone());
             let visible_problem = cleanup_failure(&cleanup, gone).unwrap_or(problem);
             // Stay in the repair phase: the next watchdog tick retries both
             // network restoration and core launch. Never release WFP here.

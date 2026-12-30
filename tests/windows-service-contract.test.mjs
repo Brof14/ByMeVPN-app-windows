@@ -112,6 +112,16 @@ test('an Idle report does not bypass cleanup when WFP still has an owned policy'
   assert.match(engine, /phase == Phase::Idle && !tracked_switch && !kernel_switch/);
 });
 
+test('adapter-table read errors cannot be mistaken for an absent adapter', () => {
+  const netcheck = read('service/src/tunnel/netcheck.rs');
+  const engine = read('service/src/tunnel/engine.rs');
+  assert.match(netcheck, /pub fn adapter_presence\(\) -> Option<bool>/);
+  assert.match(netcheck, /fn confirmed_adapter_absence\(presence: Option<bool>\) -> bool/);
+  assert.match(netcheck, /matches!\(presence, Some\(false\)\)/);
+  assert.match(netcheck, /pub fn adapter_gone\(\) -> bool\s*\{\s*confirmed_adapter_absence\(adapter_presence\(\)\)/);
+  assert.match(engine, /wait_until\(ADAPTER_RELEASE, \|\| netcheck::adapter_gone\(\)\)/);
+});
+
 test('route or DNS restoration failure keeps Kill Switch armed until cleanup succeeds', () => {
   const netcheck = read('service/src/tunnel/netcheck.rs');
   const engine = read('service/src/tunnel/engine.rs');

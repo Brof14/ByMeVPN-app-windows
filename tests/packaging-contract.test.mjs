@@ -86,9 +86,9 @@ test('release signs GUI and service before embedding them and signs the final in
   const buildSetup = workflow.indexOf('./scripts/build-setup.ps1');
   const installerSign = workflow.indexOf('scripts/sign-binaries.ps1 -Phase Installer');
   const smoke = workflow.indexOf('./scripts/smoke-setup.ps1');
-  const package = workflow.indexOf('./scripts/package-installers.ps1');
+  const packageStep = workflow.indexOf('./scripts/package-installers.ps1');
   assert.ok(payloadSign >= 0 && payloadSign < buildSetup);
-  assert.ok(buildSetup < installerSign && installerSign < smoke && smoke < package);
+  assert.ok(buildSetup < installerSign && installerSign < smoke && smoke < packageStep);
   assert.match(signer, /ValidateSet\('Payload', 'Installer', 'All'\)/);
   assert.match(signer, /service-bin\/ByMeVPNService\.exe/);
   assert.match(signer, /src-tauri\/target\/release\/bundle\/setup/);

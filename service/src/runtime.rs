@@ -84,7 +84,15 @@ impl Runtime {
                 Ok(Some(self.status()))
             }
             Command::KillSwitchReconcile => {
-                self.protector.reconcile();
+                let switch = self.protector.switch_status();
+                if switch.requested {
+                    self.protector.reconcile();
+                } else if switch.blocking {
+                    // A previous disarm can leave filters installed while the
+                    // user preference is already false. Retry the full tunnel
+                    // cleanup path instead of treating requested=false as safe.
+                    self.tunnel.set_kill_switch(false)?;
+                }
                 Ok(Some(self.status()))
             }
             Command::EndpointSet { host, port } => {

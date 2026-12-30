@@ -12,6 +12,7 @@ test('the installer payload carries the whole VPN runtime', () => {
   const script = read('scripts/build-setup.ps1');
   assert.match(script, /'ByMeVPN\.exe'/);
   assert.match(script, /Copy-Item -LiteralPath \$uninstallerTemplate -Destination \(Join-Path \$payload 'Uninstall\.exe'\)/);
+  assert.doesNotMatch(script, /Copy-Item -LiteralPath \$setup -Destination \(Join-Path \$payload 'Uninstall\.exe'\)/);
   assert.match(read('scripts/build-setup-template.ps1'), /Copy-Item -LiteralPath \$built -Destination \$uninstaller/);
   assert.match(script, /'service\/ByMeVPNService\.exe'/);
   assert.match(script, /'vendor\/runtime\/windows-x64'/);
@@ -86,8 +87,8 @@ test('main-branch signing happens before payload embedding and installer signing
   const release = read('.github/workflows/release.yml');
   const signer = read('scripts/sign-binaries.ps1');
   const smoke = read('scripts/smoke-setup.ps1');
-  const setupBuild = ci.indexOf('name: Build the standalone setup image');
-  const releaseSetupBuild = release.indexOf('name: Build the standalone setup image');
+  const setupBuild = ci.indexOf('name: Build installer template and standalone uninstaller');
+  const releaseSetupBuild = release.indexOf('name: Build installer template and standalone uninstaller');
   const releaseCheck = release.indexOf('name: Check Authenticode signing configuration');
   const releasePayloadSign = release.indexOf('name: Sign GUI, service and standalone uninstaller payload');
   const releaseBuildSetup = release.indexOf('name: Build the ByMeVPN installer with signed payload');
@@ -106,7 +107,7 @@ test('main-branch signing happens before payload embedding and installer signing
   assert.match(ci, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Payload/);
   assert.match(ci, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Installer/);
   assert.match(signer, /ValidateSet\('Payload', 'Installer'\)/);
-  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$setupImage\)/);
+  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$uninstallerExe\)/);
   assert.match(signer, /Expected exactly one completed payload-appended installer/);
   assert.match(smoke, /BYMEVPN_EXPECT_AUTHENTICODE_SIGNED/);
   assert.match(smoke, /Get-AuthenticodeSignature/);
@@ -115,7 +116,7 @@ test('main-branch signing happens before payload embedding and installer signing
 test('Authenticode signing validates each phase and always removes the PFX', () => {
   const signer = read('scripts/sign-binaries.ps1');
   assert.match(signer, /ValidateSet\('Payload', 'Installer'\)/);
-  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$setupImage\)/);
+  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$uninstallerExe\)/);
   assert.match(signer, /Expected exactly one completed payload-appended installer/);
   assert.match(signer, /\$targets = @\(\$installers\[0\]\.FullName\)/);
   assert.match(signer, /Required Authenticode target is missing/);

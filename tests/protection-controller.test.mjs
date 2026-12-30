@@ -29,7 +29,10 @@ function createHarness(options = {}) {
   };
   const invoke = async (command, args) => {
     calls.push({ command, args });
-    if (command === 'kill_switch_status' && options.statusFails) throw new Error('service unavailable');
+    if (command === 'kill_switch_status') {
+      if (options.statusFails) throw new Error('service unavailable');
+      return options.refreshStatus || status;
+    }
     if (command === 'service_status') {
       if (options.refreshFails) throw new Error('service unavailable');
       return options.refreshStatus || status;

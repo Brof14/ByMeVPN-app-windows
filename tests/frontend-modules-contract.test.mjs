@@ -17,6 +17,14 @@ import {
   mobileCandidates,
   profileSelection
 } from '../ui/features/servers/model.mjs';
+import {
+  subscriptionRemaining,
+  subscriptionExpired,
+  homeNoPlanPresentation,
+  trialPagePresentation,
+  renewalStatusPresentation,
+  renewalPagePresentation
+} from '../ui/features/subscriptions/presentation.mjs';
 import { appVmModules, loadAppVmSource } from './app-vm-source.mjs';
 
 test('app state factory returns isolated defaults and fresh collections', () => {
@@ -56,10 +64,39 @@ test('server module exports profile data and pure selectors', () => {
   assert.equal(typeof profileSelection, 'function');
 });
 
+test('subscription expiry uses a deterministic clock and treats zero as expired', () => {
+  const now = 1_000_000;
+  const active = { seconds_remaining: 120, _receivedAt: now - 5_000 };
+  assert.equal(subscriptionRemaining(active, now), 115);
+  assert.equal(subscriptionExpired(active, now), false);
+  assert.equal(subscriptionRemaining({ seconds_remaining: 0 }, now), 0);
+  assert.equal(subscriptionExpired({ seconds_remaining: 0 }, now), true);
+  assert.equal(subscriptionRemaining({ seconds_remaining: null }, now), null);
+});
+
+test('subscription presentation module exposes independent view-model selectors', () => {
+  const english = (ru, en) => en;
+  assert.equal(typeof homeNoPlanPresentation, 'function');
+  assert.equal(typeof trialPagePresentation, 'function');
+  assert.equal(typeof renewalStatusPresentation, 'function');
+  assert.equal(typeof renewalPagePresentation, 'function');
+  const inactive = homeNoPlanPresentation({ status: 'none', trial_available: true }, false, false, english);
+  assert.equal(inactive.action, 'trial');
+  assert.equal(inactive.disabled, false);
+  const renewal = renewalStatusPresentation(null, english);
+  assert.equal(typeof renewal.label, 'string');
+  assert.equal(renewal.badgeClass, 'renewal-status-neutral');
+  const page = renewalPagePresentation(true, false, false, true, english);
+  assert.equal(page.showEnable, true);
+  assert.equal(page.showCancel, false);
+});
+
 test('VM adapter injects real modules and preserves the complete app body', () => {
   const source = loadAppVmSource();
   assert.equal(typeof appVmModules.state.createAppState, 'function');
+  assert.equal(typeof appVmModules.subscriptions.subscriptionExpired, 'function');
   assert.ok(source.includes('const { createAppState } = __bymeModules.state;'));
+  assert.ok(source.includes('const { subscriptionRemaining, subscriptionExpired'));
   assert.ok(source.includes('const state = createAppState();'));
   assert.ok(source.includes('const autoReconnectApi'));
   assert.ok(!source.includes("import { createAppState }"));

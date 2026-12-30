@@ -20,6 +20,14 @@ import {
   mobileCandidates as selectMobileCandidates,
   profileSelection
 } from './features/servers/model.mjs';
+import {
+  subscriptionRemaining as subscriptionRemainingModel,
+  subscriptionExpired as subscriptionExpiredModel,
+  homeNoPlanPresentation as homeNoPlanPresentationModel,
+  trialPagePresentation as trialPagePresentationModel,
+  renewalStatusPresentation as renewalStatusPresentationModel,
+  renewalPagePresentation as renewalPagePresentationModel
+} from './features/subscriptions/presentation.mjs';
 
 function rankCandidates(list) {
   return rankServerCandidates(list, automaticServerProtocolRank);
@@ -29,6 +37,25 @@ function mobileCandidates(servers) {
   return selectMobileCandidates(servers, automaticServerProtocolRank);
 }
 
+
+const subscriptionRemaining = subscriptionRemainingModel;
+const subscriptionExpired = subscriptionExpiredModel;
+
+function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false) {
+  return homeNoPlanPresentationModel(sub, trialBusy, subscriptionBusy, uiText);
+}
+
+function trialPagePresentation(sub, checking = false, activating = false, signedIn = true, offer = null) {
+  return trialPagePresentationModel(sub, checking, activating, signedIn, offer, uiText);
+}
+
+function renewalStatusPresentation(value) {
+  return renewalStatusPresentationModel(value, uiText);
+}
+
+function renewalPagePresentation(checked, refreshing, enabled, canEnable) {
+  return renewalPagePresentationModel(checked, refreshing, enabled, canEnable, uiText);
+}
 
 // Safe Tauri IPC Bridge
 const invoke = async (cmd, args = {}) => {
@@ -505,17 +532,6 @@ function pricingCatalogErrorMessage(error) {
 // UI State Toggles: Auth vs App Shell
 let subscriptionExpiryTimer = null;
 
-function subscriptionRemaining(sub) {
-  const seconds = sub?.seconds_remaining;
-  if (!Number.isFinite(seconds) || seconds <= 0) return null;
-  const syncedAt = sub._receivedAt;
-  if (!Number.isFinite(syncedAt)) return seconds;
-  return Math.max(0, seconds - Math.floor(Math.max(0, Date.now() - syncedAt) / 1000));
-}
-
-function subscriptionExpired(sub) {
-  return subscriptionRemaining(sub) === 0;
-}
 
 function setSubscription(value) {
   if (subscriptionExpiryTimer) clearTimeout(subscriptionExpiryTimer);
@@ -2128,68 +2144,6 @@ function localizedToast(text) {
   return original;
 }
 
-function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false) {
-  const reason = String(sub?.trial_unavailable_reason ?? sub?.trialUnavailableReason ?? '');
-  if (!sub || sub.status === 'unknown') {
-    return {
-      heading: subscriptionBusy
-        ? uiText('Проверяем подписку…', 'Checking subscription…')
-        : uiText('Не удалось проверить подписку', 'Could not check subscription'),
-      description: subscriptionBusy
-        ? uiText('Загружаем данные аккаунта.', 'Loading account details.')
-        : uiText('Повторите проверку, чтобы обновить данные аккаунта.', 'Retry to refresh your account details.'),
-      button: subscriptionBusy
-        ? uiText('Проверяем…', 'Checking…')
-        : uiText('Повторить проверку', 'Retry status check'),
-      action: 'refresh', disabled: subscriptionBusy
-    };
-  }
-  if (trialBusy) {
-    return {
-      heading: uiText('7 дней за 10 ₽', '7 days for 10 RUB'),
-      description: uiText('7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.',
-        '7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.'),
-      button: uiText('Создаём счёт…', 'Preparing payment…'), action: 'trial', disabled: true
-    };
-  }
-  if (reason === 'trial_already_used') {
-    return {
-      heading: uiText('Пробный период использован', 'Trial period used'),
-      description: uiText('Пробный период уже использован. Выберите тариф, чтобы продолжить пользоваться VPN.',
-        'Your introductory period has been used. Choose a plan to continue using VPN.'),
-      button: uiText('Посмотреть тарифы', 'View plans'),
-      action: 'plans', disabled: false
-    };
-  }
-  if (reason === 'trial_activation_pending') {
-    return {
-      heading: uiText('Проверяем активацию', 'Checking activation'),
-      description: uiText('Обновите статус через некоторое время.', 'Refresh your status in a little while.'),
-      button: uiText('Обновить статус', 'Refresh status'), action: 'refresh', disabled: false
-    };
-  }
-  if (['eligibility_check_unavailable', 'device_confirmation_required', 'subscription_check_unavailable'].includes(reason)) {
-    return {
-      heading: uiText('Подписка не активна', 'Subscription inactive'),
-      description: uiText('Не удалось проверить доступность предложения. Попробуйте ещё раз.',
-        'Could not verify offer eligibility. Please try again.'),
-      button: uiText('Обновить статус', 'Refresh status'), action: 'refresh', disabled: false
-    };
-  }
-  if (sub.trial_available === true) {
-    return {
-      heading: uiText('7 дней за 10 ₽', '7 days for 10 RUB'),
-      description: uiText('7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.',
-        '7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.'),
-      button: uiText('Оформить за 10 ₽', 'Get started · 10 RUB'), action: 'trial', disabled: false
-    };
-  }
-  return {
-    heading: uiText('Доступ не активен', 'Access inactive'),
-    description: uiText('Выберите подходящий тариф.', 'Choose a plan that works for you.'),
-    button: uiText('Посмотреть тарифы', 'View plans'), action: 'plans', disabled: false
-  };
-}
 
 function updateNoPlanPresentation() {
   const presentation = homeNoPlanPresentation(
@@ -2232,37 +2186,6 @@ function handleHomeNoPlanAction() {
   if (action === 'plans') return openPricingScreen();
 }
 
-function trialPagePresentation(sub, checking = false, activating = false, signedIn = true, offer = null) {
-  const reason = String(sub?.trial_unavailable_reason ?? sub?.trialUnavailableReason ?? '');
-  const unknown = !sub || sub.status === 'unknown' || subscriptionExpired(sub);
-  const hasAccess = ['active', 'trial', 'grace'].includes(sub?.status) && !subscriptionExpired(sub);
-  const alreadyUsed = reason === 'trial_already_used';
-  const offerTrial = Boolean(sub && !hasAccess && !unknown && sub.trial_available === true);
-  const checkoutEnabled = offer?.checkout_enabled === true && offer?.available === true;
-  const canPay = Boolean(signedIn && offerTrial && checkoutEnabled && !checking && !activating);
-  const heading = hasAccess ? uiText('Подписка активна', 'Subscription active')
-    : alreadyUsed ? uiText('Пробный период использован', 'Introductory offer used')
-      : offerTrial ? uiText('7 дней за 10 ₽', '7 days for 10 RUB')
-        : checking ? uiText('Проверяем предложение', 'Checking offer')
-          : uiText('Пробный период недоступен', 'Offer unavailable');
-  const description = hasAccess
-    ? uiText('Доступ уже активен. Управляйте подпиской на главном экране.', 'Access is already active. Manage your subscription from the home screen.')
-    : alreadyUsed
-      ? uiText('Предложение можно использовать один раз. Выберите основной тариф, чтобы продолжить пользоваться ByMeVPN.', 'The introductory offer is available once. Choose a regular plan to continue using ByMeVPN.')
-      : offerTrial
-        ? uiText('Полный доступ на 7 дней для 2 устройств. Оплата проходит напрямую через защищённую страницу ЮKassa — Telegram для покупки не нужен.', 'Full access for 7 days on 2 devices. Payment opens directly through YooKassa secure checkout; Telegram is not required.')
-        : checking
-          ? uiText('Проверяем доступность предложения для вашего аккаунта.', 'Checking offer availability for your account.')
-          : uiText('Для продолжения выберите основной тариф или обновите статус аккаунта.', 'Choose a regular plan or refresh your account status to continue.');
-  return {
-    heading, description, offerTrial, checkoutEnabled, canPay, alreadyUsed, hasAccess,
-    showCheckout: Boolean(canPay),
-    payDisabled: !canPay || activating,
-    payLabel: activating ? uiText('Создаём счёт…', 'Preparing payment…') : uiText('Оплатить 10 ₽', 'Pay 10 RUB'),
-    showCheck: Boolean(offerTrial && checkoutEnabled),
-    showPlans: true
-  };
-}
 
 function updateTrialScreen() {
   const presentation = trialPagePresentation(
@@ -2578,43 +2501,6 @@ function updateUserUi() {
   reset?.classList?.toggle('hidden', state.user.is_google === true || !email.includes('@') || email === 'user@bymevpn.app');
 }
 
-function renewalStatusPresentation(value) {
-  if (value === true) return {
-    label: uiText('Автопродление включено', 'Auto-renewal enabled'),
-    short: uiText('Включено', 'Enabled'),
-    badgeClass: 'badge-auto-renew'
-  };
-  if (value === false) return {
-    label: uiText('Автопродление отключено', 'Auto-renewal disabled'),
-    short: uiText('Отключено', 'Disabled'),
-    badgeClass: 'renewal-status-neutral'
-  };
-  // Unknown is not an error, a failed payment, or proof of disabled renewal.
-  return {
-    label: uiText('Информация об автопродлении недоступна',
-      'Auto-renewal information unavailable'),
-    short: uiText('Информация недоступна', 'Information unavailable'),
-    badgeClass: 'renewal-status-neutral'
-  };
-}
-
-function renewalPagePresentation(checked, refreshing, enabled, canEnable) {
-  const status = refreshing ? uiText('Проверяем…', 'Checking…')
-    : !checked ? uiText('Не удалось проверить', 'Could not check')
-      : enabled === true ? uiText('Включено', 'On')
-        : enabled === false ? uiText('Отключено', 'Off')
-          : uiText('Не удалось проверить', 'Could not check');
-  return {
-    statusLine: `${uiText('Статус:', 'Status:')} ${status}`,
-    showCancel: checked && enabled === true,
-    showEnable: checked && enabled === false && canEnable === true,
-    showTelegram: false,
-    showPricing: checked && enabled === false && canEnable === false,
-    showSavedMethodHint: checked && enabled === false && canEnable === false,
-    refreshLabel: refreshing ? uiText('Обновляем…', 'Refreshing…')
-      : uiText('Обновить статус', 'Refresh status')
-  };
-}
 
 function updateRenewalUi() {
   const enabled = state.renewalChecked ? state.subscription?.auto_renew : null;

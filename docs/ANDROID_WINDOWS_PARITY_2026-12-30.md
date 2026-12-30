@@ -67,4 +67,4 @@ The production release gate remains NO-GO until the required evidence exists.
 
 ## Frontend module boundaries
 
-The Windows UI now has separate ES modules for per-window state, RU/EN localization, pricing presentation, server-profile selection, subscription/trial/renewal view models and automatic reconnect. This is a staged extraction: `ui/app.js` remains the DOM and native-command orchestrator, so full feature-level decomposition is still open.
+The Windows UI uses a single state store and IPC bridge, RU/EN/system localization, and isolated controllers for account snapshots, settings, protection, server latency, VPN health, automatic reconnect and seasonal presentation. `ui/app.js` remains the DOM and native-command orchestrator; its full auth/commerce/VPN lifecycle decomposition is still open. Android-aligned design tokens are maintained in `ui/styles/tokens.css` and consumed by the base and layout stylesheets.

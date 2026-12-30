@@ -512,7 +512,7 @@ impl Tunnel {
         // A different server, an interrupted/failed start, or a stale WFP
         // policy must pass through the same verified cleanup path. Never
         // overwrite a Failed report and start Xray over un-restored routes.
-        if phase != Phase::Idle || self.protector.switch_status().requested {
+        if phase != Phase::Idle || self.protector.switch_status().blocking {
             self.stop_owned()?;
         }
         self.ensure_engine()?;
@@ -542,7 +542,7 @@ impl Tunnel {
                 self.reset_after_failure(cleanup_problem.is_none());
                 let problem = cleanup_problem
                     .unwrap_or_else(|| Problem::with_message(Code::KillSwitchFailed, error));
-                let still_armed = self.protector.switch_status().requested;
+                let still_armed = self.protector.switch_status().blocking;
                 self.update(|report| {
                     report.phase = Phase::Failed;
                     report.detail = problem.message.clone();
@@ -714,7 +714,9 @@ impl Tunnel {
                 )
             })
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
-        let requested = self.protector.switch_status().requested;
+        let switch = self.protector.switch_status();
+        let requested = switch.requested;
+        let blocking = switch.blocking;
 
         if enabled {
             if !matches!(phase, Phase::Connected | Phase::Repairing) {
@@ -729,13 +731,13 @@ impl Tunnel {
                     "Не удалось определить сервер для аварийной защиты.",
                 )
             })?;
-            if was_enabled && requested {
+            if was_enabled && requested && blocking {
                 return Ok(self.report());
             }
             self.protector.set_endpoint(Some(prepared.endpoint.clone()));
             if let Err(message) = self.protector.arm() {
                 let _ = self.protector.disarm();
-                let still_armed = self.protector.switch_status().requested;
+                let still_armed = self.protector.switch_status().blocking;
                 self.update(|report| report.kill_switch = still_armed);
                 return Err(Problem::with_message(Code::KillSwitchFailed, message));
             }
@@ -744,7 +746,7 @@ impl Tunnel {
             // While a tunnel is active, disabling the switch is an explicit
             // user choice. During Failed/Idle cleanup, however, WFP must stay
             // armed until the adapter's routes and DNS have been restored.
-            if was_enabled || requested {
+            if was_enabled || blocking {
                 self.protector
                     .disarm()
                     .map_err(|message| Problem::with_message(Code::KillSwitchFailed, message))?;
@@ -776,7 +778,7 @@ impl Tunnel {
             .lock()
             .map(|report| (report.phase, report.kill_switch))
             .map_err(|_| Problem::new(Code::ServiceBusy))?;
-        let kernel_switch = self.protector.switch_status().requested;
+        let kernel_switch = self.protector.switch_status().blocking;
         if phase == Phase::Idle && !tracked_switch && !kernel_switch {
             return Ok(());
         }
@@ -808,7 +810,7 @@ impl Tunnel {
             );
         }
         if let Some(problem) = cleanup_failure(&cleanup, gone) {
-            let still_armed = self.protector.switch_status().requested;
+            let still_armed = self.protector.switch_status().blocking;
             self.update(|report| {
                 report.phase = Phase::Failed;
                 report.detail = problem.message.clone();
@@ -834,7 +836,7 @@ impl Tunnel {
             .lock()
             .map(|report| report.kill_switch)
             .unwrap_or(false)
-            || self.protector.switch_status().requested;
+            || self.protector.switch_status().blocking;
         if was_armed {
             if let Err(error) = self.protector.disarm() {
                 let problem = Problem::with_message(Code::KillSwitchFailed, error);
@@ -898,12 +900,12 @@ impl Tunnel {
     /// Releases WFP only after the adapter's routes and DNS are known to be
     /// restored. A failed cleanup deliberately leaves the network protected.
     fn reset_after_failure(&self, network_restored: bool) {
-        if network_restored && self.protector.switch_status().requested {
+        if network_restored && self.protector.switch_status().blocking {
             let _ = self.protector.disarm();
         }
         // A failed disarm must remain visible to the next stop/recovery pass;
         // never clear the lifecycle flag while kernel filters may still exist.
-        let still_armed = self.protector.switch_status().requested;
+        let still_armed = self.protector.switch_status().blocking;
         self.update(|report| {
             report.kill_switch = still_armed;
             report.prepared = None;
@@ -1038,7 +1040,7 @@ impl Tunnel {
         let cleanup = netcheck::cleanup_adapter();
         let gone = wait_until(ADAPTER_RELEASE, || netcheck::adapter_gone());
         if let Some(problem) = cleanup_failure(&cleanup, gone) {
-            let still_armed = self.protector.switch_status().requested;
+            let still_armed = self.protector.switch_status().blocking;
             self.update(|report| {
                 report.phase = Phase::Repairing;
                 report.detail = Phase::Repairing.detail().to_string();
@@ -1062,7 +1064,7 @@ impl Tunnel {
             let visible_problem = cleanup_failure(&cleanup, gone).unwrap_or(problem);
             // Stay in the repair phase: the next watchdog tick retries both
             // network restoration and core launch. Never release WFP here.
-            let still_armed = self.protector.switch_status().requested;
+            let still_armed = self.protector.switch_status().blocking;
             self.update(|report| {
                 report.phase = Phase::Repairing;
                 report.detail = Phase::Repairing.detail().to_string();

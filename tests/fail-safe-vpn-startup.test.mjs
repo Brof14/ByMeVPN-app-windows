@@ -41,7 +41,8 @@ test('Kill Switch reconciliation shares the tunnel operation mutex', () => {
   const method = engine.split('pub fn reconcile_protection(')[1].split('/// Stops the tunnel and returns the machine')[0];
   assert.match(method, /self\s*\.op\s*\.lock\(\)/);
   assert.match(method, /let switch = self\.protector\.switch_status\(\)/);
-  assert.match(method, /phase == Phase::Connected && network_ready && !switch\.requested && switch\.blocking/);
+  assert.match(method, /if switch\.blocking \{\s*if phase == Phase::Connected && network_ready/);
+  assert.match(method, /if switch\.requested \{[\s\S]*?self\.protector\.reconcile\(\)/);
   assert.match(method, /self\.stop_owned\(\)\?/);
 });
 

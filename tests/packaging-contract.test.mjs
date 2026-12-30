@@ -79,16 +79,27 @@ test('packaging refuses to delete or overwrite a non-empty destination', () => {
   assert.doesNotMatch(script, /Remove-Item\s+\$dist\s+-Recurse/);
 });
 
-test('main-branch preview exposes whether Authenticode was actually applied', () => {
+test('main-branch signing happens before payload embedding and installer signing after it', () => {
   const ci = read('.github/workflows/ci.yml');
+  const signer = read('scripts/sign-binaries.ps1');
+  const smoke = read('scripts/smoke-setup.ps1');
   assert.match(ci, /authenticode_signed: \$\{\{ steps\.signing\.outputs\.enabled \}\}/);
-  assert.match(ci, /needs\.package-windows\.outputs\.authenticode_signed == 'true'/);
-  assert.match(ci, /НЕ НАСТРОЕНА для этой сборки/);
-  assert.match(ci, /Не обходите предупреждения SmartScreen и Windows/);
-  assert.match(ci, /не production-релиз/);
-  assert.match(ci, /DNS\/IPv4\/IPv6 утечки/);
+  const check = ci.indexOf('name: Check Authenticode signing configuration');
+  const payloadSign = ci.indexOf('name: Sign GUI and service payload');
+  const buildSetup = ci.indexOf('name: Build the ByMeVPN installer with signed payload');
+  const installerSign = ci.indexOf('name: Sign the final payload-appended installer');
+  const smokeStep = ci.indexOf('name: Install, verify runtime hashes, service, record and uninstall');
+  const packageStep = ci.indexOf('name: Package the installer and checksum only');
+  assert.ok(check >= 0 && payloadSign > check && buildSetup > payloadSign &&
+    installerSign > buildSetup && smokeStep > installerSign && packageStep > smokeStep);
+  assert.match(ci, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Payload/);
+  assert.match(ci, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Installer/);
+  assert.match(signer, /ValidateSet\('Payload', 'Installer'\)/);
+  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe\)/);
+  assert.match(signer, /Expected exactly one completed payload-appended installer/);
+  assert.match(smoke, /BYMEVPN_EXPECT_AUTHENTICODE_SIGNED/);
+  assert.match(smoke, /Get-AuthenticodeSignature/);
 });
-
 test('Authenticode signing refuses partial packages and always removes the PFX', () => {
   const signer = read('scripts/sign-binaries.ps1');
   assert.match(signer, /Expected exactly one payload-appended installer/);

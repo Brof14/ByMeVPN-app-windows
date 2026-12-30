@@ -127,14 +127,7 @@ jobs:
         run: |
           npx --yes @tauri-apps/cli@2 build --no-bundle
 
-      - name: Build the ByMeVPN installer with its payload
-        shell: pwsh
-        run: ./scripts/build-setup.ps1
-
-      # Authenticode runs only when a real, publicly trusted certificate is
-      # configured. It runs after the payload is appended, because the appended
-      # archive is part of the file that gets signed. A self-signed certificate
-      # is never used as a substitute.
+      # Sign the GUI and service before build-setup embeds them into the payload.
       - name: Check Authenticode signing configuration
         id: signing
         shell: pwsh
@@ -149,18 +142,31 @@ jobs:
           }
           "enabled=$($hasCertificate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
-      - name: Sign GUI, service and installer
+      - name: Sign GUI and service payload
         if: steps.signing.outputs.enabled == 'true'
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: ./scripts/sign-binaries.ps1
+        run: ./scripts/sign-binaries.ps1 -Phase Payload
+
+      - name: Build the ByMeVPN installer with signed payload
+        shell: pwsh
+        run: ./scripts/build-setup.ps1
+
+      - name: Sign the final payload-appended installer
+        if: steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: ./scripts/sign-binaries.ps1 -Phase Installer
 
       - name: Install, verify runtime hashes, service, record and uninstall
         shell: pwsh
+        env:
+          BYMEVPN_EXPECT_AUTHENTICODE_SIGNED: ${{ steps.signing.outputs.enabled }}
         run: ./scripts/smoke-setup.ps1
-
       - name: Package .exe installer, checksums and update manifest
         id: artifacts
         # PowerShell 7 reads UTF-8 scripts as UTF-8. Windows PowerShell 5.1

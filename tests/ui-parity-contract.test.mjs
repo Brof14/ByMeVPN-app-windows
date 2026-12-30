@@ -14,6 +14,9 @@ test('home navigation and visual tokens match current Android V2 baseline', () =
   for (const token of ['#0a0f16', '#121c26', '#3ac7a8', '#49bfcc', '#65d7ae']) {
     assert.ok(css.toLowerCase().includes(token), 'Android V2 token missing: ' + token);
   }
+  for (const staleToken of ['#030a1a', '#040c1e', '#07122a', '#0a1836', '#0c1d40', '#0e2046', '#1a2b4c', '#2b4d82']) {
+    assert.ok(!css.toLowerCase().includes(staleToken), 'legacy color remains in base stylesheet: ' + staleToken);
+  }
   assert.match(css, /assets\/byme-logo\.png/);
   assert.match(css, /Roboto-Variable\.ttf/);
   assert.match(css, /--font-family:\s*"ByMe Roboto"/);

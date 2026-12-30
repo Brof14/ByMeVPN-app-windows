@@ -316,9 +316,9 @@ html, body {
 .btn-google {
   width: 100%;
   height: 48px;
-  background: #0e2046;
+  background: var(--bg-surface);
   color: #f3f5f7;
-  border: 1px solid #2b4d82;
+  border: 1px solid var(--border-accent);
   border-radius: 14px;
   display: flex;
   align-items: center;
@@ -1081,9 +1081,9 @@ html, body {
 
 .btn-secondary {
   height: 48px;
-  border: 1px solid #2b4d82;
+  border: 1px solid var(--border-accent);
   border-radius: 14px;
-  background: #0e2046;
+  background: var(--bg-surface);
   color: #f3f5f7;
   font-size: 14px;
   font-weight: 700;
@@ -2045,7 +2045,7 @@ html, body {
   position: absolute;
   cursor: pointer;
   inset: 0;
-  background: #1a2b4c;
+  background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: 24px;
   transition: background-color 0.2s var(--ease-out, ease-out), border-color 0.2s var(--ease-out, ease-out);
@@ -3311,7 +3311,7 @@ button:disabled, input:disabled {
   border-color: #315565;
 }
 .pulse-power-ring.ring-connected {
-  background: radial-gradient(circle, #202f39 0%, #1a2b4c 72%);
+  background: radial-gradient(circle, #202f39 0%, var(--bg-elevated) 72%);
   border-color: #3ac7a8;
   box-shadow: 0 0 25px rgba(58, 199, 168, .15);
 }
@@ -3397,9 +3397,9 @@ button:disabled, input:disabled {
 .btn-google {
   display: flex;
   align-items: center;
-  background: #0e2046;
+  background: var(--bg-surface);
   color: #f3f5f7;
-  border: 1px solid #2b4d82;
+  border: 1px solid var(--border-accent);
   border-radius: 15px;
   min-height: 52px;
 }
@@ -3556,7 +3556,7 @@ button:disabled { cursor: not-allowed; opacity: .48; }
   min-height: 52px;
 }
 .auth-form-fields .btn-primary { min-height: 52px; }
-.auth-card .telegram-banner-box { border-color: #2b4d82; }
+.auth-card .telegram-banner-box { border-color: var(--border-accent); }
 .hero-card-globe-art { display: none; }
 @media (max-height: 650px) {
   .auth-hero-side { min-height: 128px; }

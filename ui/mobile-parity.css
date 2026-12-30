@@ -50,7 +50,7 @@ html, body, .app-root, .app-shell-layout {
   cursor: pointer;
 }
 .android-topbar-back svg { width: 18px; height: 18px; }
-.android-topbar-back:hover { background: #1a2b4c; }
+.android-topbar-back:hover { background: var(--bg-elevated); }
 .android-topbar-back:focus-visible { outline: 2px solid #3ac7a8; outline-offset: 2px; }
 .mobile-header-brand {
   display: inline-flex;
@@ -375,7 +375,7 @@ html, body, .app-root, .app-shell-layout {
   min-height: 106px;
   padding: 17px 15px 17px 19px;
   background: #0b1b1b;
-  border: 1px solid #1a2b4c;
+  border: 1px solid var(--bg-elevated);
   border-radius: 20px;
   text-align: left;
 }
@@ -413,7 +413,7 @@ html, body, .app-root, .app-shell-layout {
 /* Only the code fallback gets the badge fill: a painted flag supplies its own
    background layers, and this rule must not sit on top of them. */
 #tab-home .mobile-location-row .chip-flag:not(.country-flag) {
-  background-color: #0e2046;
+  background-color: var(--bg-surface);
 }
 #tab-home .mobile-server-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 #tab-home .mobile-server-copy strong {
@@ -489,7 +489,7 @@ html, body, .app-root, .app-shell-layout {
   width: 32px;
   height: 32px;
   border-radius: 10px;
-  background: #1a2b4c;
+  background: var(--bg-elevated);
   color: #b6d4d8;
   font-size: 24px;
   cursor: pointer;
@@ -681,7 +681,7 @@ html, body, .app-root, .app-shell-layout {
   padding: 26px 24px;
   border: 1px solid #315565;
   border-radius: 24px;
-  background: linear-gradient(180deg, #1a2b4c, #121c26);
+  background: linear-gradient(180deg, var(--bg-elevated), #121c26);
   text-align: center;
 }
 .trial-success-mark {
@@ -784,7 +784,7 @@ html, body, .app-root, .app-shell-layout {
   height: 64px;
   margin-bottom: 18px;
   border-radius: 21px;
-  background: #1a2b4c;
+  background: var(--bg-elevated);
   color: #3ac7a8;
 }
 #tab-support .android-support-icon svg { width: 30px; height: 30px; }
@@ -985,9 +985,9 @@ html, body, .app-root, .app-shell-layout {
   flex: 0 0 51px;
   width: 51px;
   height: 51px;
-  border: 1px solid #1a2b4c;
+  border: 1px solid var(--bg-elevated);
   border-radius: 16px;
-  background: #1a2b4c;
+  background: var(--bg-elevated);
   color: #a8b2bc;
 }
 #tab-account .profile-avatar-circle svg { width: 25px; height: 25px; }
@@ -1015,7 +1015,7 @@ html, body, .app-root, .app-shell-layout {
   max-width: 112px;
   padding: 7px 9px;
   border-radius: 8px;
-  background: #1a2b4c;
+  background: var(--bg-elevated);
   color: #65d7ae;
   font-size: 10px;
   line-height: 1.2;
@@ -1029,8 +1029,8 @@ html, body, .app-root, .app-shell-layout {
   width: 100%;
   min-height: 0;
   padding: 21px;
-  background: #1a2b4c;
-  border: 1px solid #2b4d82;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-accent);
   border-radius: 21px;
   box-shadow: none;
 }
@@ -1105,9 +1105,9 @@ html, body, .app-root, .app-shell-layout {
   width: 100%;
   padding: 12px 14px;
   /* ByMeSecondaryButton: sapphire surface, subtle border, light text. */
-  border: 1px solid #2b4d82;
+  border: 1px solid var(--border-accent);
   border-radius: 14px;
-  background: #0e2046;
+  background: var(--bg-surface);
   color: #f3f5f7;
   font-size: 13px;
   font-weight: 700;
@@ -1302,7 +1302,7 @@ html, body, .app-root, .app-shell-layout {
 .app-shell-layout .switch-control { width: 43px; height: 25px; }
 .app-shell-layout .switch-slider {
   border-radius: 999px;
-  background: #1a2b4c;
+  background: var(--bg-elevated);
 }
 .app-shell-layout .switch-slider::before {
   top: 3px;
@@ -1529,9 +1529,9 @@ html, body, .app-root, .app-shell-layout {
   min-height: 48px;
   padding-block: 10px;
   /* ByMeSecondaryButton: sapphire surface, subtle border, light text. */
-  border: 1px solid #2b4d82;
+  border: 1px solid var(--border-accent);
   border-radius: 14px;
-  background: #0e2046;
+  background: var(--bg-surface);
   color: #f3f5f7;
   font-size: 13px;
   font-weight: 700;
@@ -1569,7 +1569,7 @@ html, body, .app-root, .app-shell-layout {
   padding: 24px;
   border: 0;
   border-radius: 28px;
-  background: #1a2b4c;
+  background: var(--bg-elevated);
   box-shadow: none;
 }
 #modal-confirm.renewal-confirmation .modal-icon-badge,
@@ -1668,7 +1668,7 @@ html, body, .app-root, .app-shell-layout {
   height: 51px;
   margin: 0;
   padding: 5px;
-  border: 1px solid #1a2b4c;
+  border: 1px solid var(--bg-elevated);
   border-radius: 15px;
   background: #0b1b1b;
 }
@@ -1739,7 +1739,7 @@ html, body, .app-root, .app-shell-layout {
   min-height: 95px;
   margin: 0;
   padding: 16px 18px;
-  border: 1px solid #1a2b4c;
+  border: 1px solid var(--bg-elevated);
   border-radius: 18px;
   background: #0b1b1b;
   color: #f3f5f7;
@@ -1834,7 +1834,7 @@ html, body, .app-root, .app-shell-layout {
   place-items: center;
   min-height: 50px;
   padding: 13px 12px;
-  border: 1px solid #1a2b4c;
+  border: 1px solid var(--bg-elevated);
   border-radius: 14px;
   background: #0b1b1b;
   color: #b6d4d8;
@@ -1938,7 +1938,7 @@ html, body, .app-root, .app-shell-layout {
   height: 4px;
   margin: 0 0 18px;
   border-radius: 5px;
-  background: #2b4d82;
+  background: var(--border-accent);
 }
 #tab-servers .mobile-server-sheet-title {
   display: flex;
@@ -2042,7 +2042,7 @@ html, body, .app-root, .app-shell-layout {
   padding: 12px 14px;
   border: 1px solid #7e8994;
   border-radius: 18px;
-  background: #1a2b4c;
+  background: var(--bg-elevated);
   box-shadow: none;
   text-align: left;
 }
@@ -2079,7 +2079,7 @@ html, body, .app-root, .app-shell-layout {
   flex: 0 0 22px;
   width: 22px;
   height: 22px;
-  border: 1px solid #2b4d82;
+  border: 1px solid var(--border-accent);
   border-radius: 50%;
   background: transparent;
 }
@@ -2892,11 +2892,11 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   max-height: min(94dvh, 780px);
   padding: 12px 20px 24px;
   border-radius: 24px 24px 0 0;
-  background: linear-gradient(180deg, #0a1836 0%, #08142e 100%);
+  background: linear-gradient(180deg, var(--bg-surface) 0%, #08142e 100%);
   scrollbar-width: thin;
   scrollbar-color: #244579 transparent;
 }
-#tab-servers .mobile-sheet-drag { margin-bottom: 14px; background: #2b4d82; }
+#tab-servers .mobile-sheet-drag { margin-bottom: 14px; background: var(--border-accent); }
 #tab-servers .mobile-server-sheet-title { gap: 12px; }
 #tab-servers .mobile-server-sheet-title h2 { font-size: 26px; letter-spacing: -.9px; }
 #tab-servers .server-sheet-actions { display: flex; align-items: center; gap: 8px; }
@@ -2920,7 +2920,7 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
 #tab-servers .mobile-sheet-action { color: #5cc8ff; }
 #tab-servers .mobile-sheet-action svg { width: 18px; height: 18px; }
 #tab-servers .mobile-sheet-action:hover,
-#tab-servers .mobile-sheet-close:hover { border-color: #2b4d82; background: #12284f; color: #f3f5f7; }
+#tab-servers .mobile-sheet-close:hover { border-color: var(--border-accent); background: #12284f; color: #f3f5f7; }
 #tab-servers .mobile-sheet-action:disabled { opacity: .55; cursor: default; }
 #tab-servers .mobile-sheet-action:disabled svg { animation: server-latency-spin 850ms linear infinite; }
 #tab-servers .servers-top-bar { margin: 14px 0 10px; }
@@ -2928,7 +2928,7 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   flex: 1 1 100%;
   height: 44px;
   padding: 0 14px;
-  border: 1px solid #1b3664;
+  border: 1px solid var(--border-subtle);
   border-radius: 14px;
   background: #1a2631;
 }
@@ -2942,7 +2942,7 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   width: 100%;
   min-height: 46px;
   padding: 0 14px;
-  border: 1px solid #1b3664;
+  border: 1px solid var(--border-subtle);
   border-radius: 14px;
   background: #0d1e3f;
   color: #3ac7a8;
@@ -2975,14 +2975,14 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   width: 100%;
   min-height: 68px;
   padding: 10px 14px;
-  border: 1px solid #1b3664;
+  border: 1px solid var(--border-subtle);
   border-radius: 16px;
-  background: #0c1d40;
+  background: var(--bg-surface);
   box-shadow: none;
   text-align: left;
   transition: border-color .16s ease, background .16s ease;
 }
-#tab-servers .recommended-server-card:hover { border-color: #2b4d82; background: #10244a; }
+#tab-servers .recommended-server-card:hover { border-color: var(--border-accent); background: var(--bg-elevated); }
 #tab-servers .recommended-server-card.selected { border: 1.5px solid #3ac7a8; background: rgba(58, 199, 168, .08); }
 #tab-servers .recommended-server-card .rec-server-info { gap: 3px; }
 #tab-servers .recommended-server-card .rec-server-info strong { font-size: 13.5px; font-weight: 700; }
@@ -3031,14 +3031,14 @@ button:active, [role="button"]:active, .btn:active, .btn-primary:active, .btn-go
   min-height: 72px;
   margin: 0;
   padding: 12px 14px;
-  border: 1px solid #1b3664;
+  border: 1px solid var(--border-subtle);
   border-radius: 16px;
-  background: #0c1d40;
+  background: var(--bg-surface);
   box-shadow: none;
   text-align: left;
   transition: border-color .16s ease, background .16s ease;
 }
-#tab-servers .server-stack-item:hover { border-color: #2b4d82; background: #10244a; }
+#tab-servers .server-stack-item:hover { border-color: var(--border-accent); background: var(--bg-elevated); }
 #tab-servers .server-stack-item.selected { border: 1.5px solid #3ac7a8; background: rgba(58, 199, 168, .08); }
 #tab-servers .server-item-flag { display: grid; place-items: center; flex: 0 0 28px; font-size: 24px; line-height: 1.1; }
 #tab-servers .server-item-text { gap: 5px; }

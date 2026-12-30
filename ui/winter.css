@@ -60,7 +60,7 @@
   height: 5px;
   transform: translateX(-50%);
   border-radius: 2px 2px 0 0;
-  background: linear-gradient(90deg, #10203c, #223a5e, #10203c);
+  background: linear-gradient(90deg, var(--bg-surface), var(--border-default), var(--bg-surface));
 }
 @keyframes garland-blink {
   0%, 100% { opacity: 1; }
@@ -142,7 +142,7 @@ html.winter-paused .winter-celebration {
   background: #1b2934;
 }
 .winter-countdown-cell strong { color: #ffe0a1; font-size: 14px; line-height: 1.1; }
-.winter-countdown-cell span { color: #6d86ab; font-size: 7px; font-weight: 650; letter-spacing: 0.35px; }
+.winter-countdown-cell span { color: var(--text-muted); font-size: 7px; font-weight: 650; letter-spacing: 0.35px; }
 .winter-celebration {
   position: relative;
   overflow: hidden;

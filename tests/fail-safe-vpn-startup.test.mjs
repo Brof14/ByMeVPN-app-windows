@@ -39,7 +39,10 @@ test('the service starts the core only after the kill switch is armed', () => {
   assert.match(body, /self\.protector\.set_endpoint\(Some\(prepared\.endpoint\.clone\(\)\)\)/);
   const arm = body.indexOf('self.protector.arm()');
   assert.ok(arm > 0, 'the switch is armed inside the start path');
-  assert.match(body, /self\.reset_after_failure\(\)/, 'a refused arm must abort the start');
+  assert.match(body, /let cleanup = netcheck::cleanup_adapter\(\);[\s\S]*?cleanup_failure\(&cleanup, gone\)/,
+    'a refused arm must restore adapter routes and DNS before disarming');
+  assert.match(body, /self\.reset_after_failure\(cleanup_problem\.is_none\(\)\)/,
+    'a failed cleanup must keep the kernel protection armed');
 });
 
 test('an unproven traffic check keeps a running tunnel instead of failing the connect', () => {
@@ -62,12 +65,14 @@ test('an unproven traffic check keeps a running tunnel instead of failing the co
 test('a refused start rolls routes and DNS back before it reports failure', () => {
   const body = engine.slice(engine.indexOf('fn abort_start('), engine.indexOf('fn reset_after_failure('));
   assert.match(body, /self\.release_core\(\)/);
-  assert.match(body, /netcheck::cleanup_adapter\(\)/);
+  assert.match(body, /let cleanup = netcheck::cleanup_adapter\(\)/);
+  assert.match(body, /cleanup_failure\(&cleanup, gone\)/);
+  assert.match(body, /self\.reset_after_failure\(cleanup_problem\.is_none\(\)\)/);
   assert.match(body, /Phase::Failed/);
   const start = engine.indexOf('pub fn start(');
   assert.match(
-    engine.slice(start, start + 4000),
-    /Err\(error\) => \{\s*self\.abort_start/,
+    engine.slice(start, start + 5000),
+    /let cleanup_problem = self\.abort_start\(&error\);\s*Err\(cleanup_problem\.unwrap_or\(error\)\)/,
   );
 });
 

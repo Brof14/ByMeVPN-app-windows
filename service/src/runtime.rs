@@ -94,23 +94,11 @@ impl Runtime {
                         "Некорректный адрес VPN-сервера.",
                     )
                 })?;
-                self.protector.set_endpoint(Some(endpoint));
-                if !self.protector.endpoint_ready() {
-                    self.protector.set_endpoint(None);
-                    return Err(Problem::with_message(
-                        Code::EndpointUnreachable,
-                        "Не удалось определить адрес VPN-сервера.",
-                    ));
-                }
-                self.tunnel.reconcile_protection()?;
+                self.tunnel.set_endpoint(endpoint)?;
                 Ok(Some(self.status()))
             }
             Command::EndpointClear => {
-                // Endpoint clearing can remove an active WFP allowlist. Route
-                // it through the tunnel lifecycle so a Failed/Idle tunnel first
-                // proves its adapter routes and DNS are restored.
-                self.tunnel.set_kill_switch(false)?;
-                self.protector.set_endpoint(None);
+                self.tunnel.clear_endpoint()?;
                 Ok(Some(self.status()))
             }
             Command::NetworkRecover => {

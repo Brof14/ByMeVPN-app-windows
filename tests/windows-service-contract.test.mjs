@@ -167,10 +167,20 @@ test('KillSwitchReconcile retries stale blocking filters when requested is alrea
   assert.match(runtime, /Command::KillSwitchReconcile => \{\s+self\.tunnel\.reconcile_protection\(\)\?/);
 });
 
-test('EndpointClear cannot disarm WFP outside the tunnel lifecycle', () => {
+test('EndpointSet and EndpointClear are serialized by the tunnel lifecycle', () => {
   const runtime = read('service/src/runtime.rs');
-  assert.match(runtime, /Command::EndpointClear => \{[\s\S]*?self\.tunnel\.set_kill_switch\(false\)\?;[\s\S]*?self\.protector\.set_endpoint\(None\)/);
-  assert.doesNotMatch(runtime, /Command::EndpointClear => \{\s*if self\.protector\.switch_status\(\)\.requested/);
+  const engine = read('service/src/tunnel/engine.rs');
+  assert.match(runtime, /Command::EndpointSet \{ host, port \} => \{[\s\S]*?self\.tunnel\.set_endpoint\(endpoint\)\?/);
+  assert.match(runtime, /Command::EndpointClear => \{\s+self\.tunnel\.clear_endpoint\(\)\?/);
+  const setEndpoint = engine.split('pub fn set_endpoint(')[1].split('/// Clears endpoint state')[0];
+  const clearEndpoint = engine.split('pub fn clear_endpoint(')[1].split('/// Reconciles user intent')[0];
+  assert.match(setEndpoint, /self\s*\.op\s*\.lock\(\)/);
+  assert.match(setEndpoint, /current\.endpoint != endpoint/);
+  assert.match(setEndpoint, /endpoint_ready\(\)/);
+  assert.match(clearEndpoint, /self\s*\.op\s*\.lock\(\)/);
+  assert.match(clearEndpoint, /self\.stop_owned\(\)\?/);
+  assert.match(clearEndpoint, /self\.protector\.set_endpoint\(None\)/);
+  assert.doesNotMatch(runtime, /self\.protector\.set_endpoint\(/);
 });
 
 test('disabling Kill Switch in Failed/Idle state must clean the network before removing WFP', () => {

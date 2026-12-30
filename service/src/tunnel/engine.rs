@@ -767,6 +767,78 @@ impl Tunnel {
         Ok(self.report())
     }
 
+    /// Sets the VPN endpoint while holding the same operation lock as
+    /// connect, stop, Kill Switch changes and watchdog reconciliation.
+    ///
+    /// A different endpoint cannot replace the one used by a live tunnel:
+    /// changing an active WFP allowlist behind the running Xray process could
+    /// strand its remote connection.
+    pub fn set_endpoint(&self, endpoint: crate::protocol::Endpoint) -> Result<TunnelReport, Failure> {
+        let _guard = self
+            .op
+            .lock()
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
+        let (phase, prepared, tracked_switch) = self
+            .report
+            .lock()
+            .map(|report| {
+                (
+                    report.phase,
+                    report.prepared.as_ref().map(Arc::clone),
+                    report.kill_switch,
+                )
+            })
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
+
+        let switch = self.protector.switch_status();
+        if matches!(phase, Phase::Connected | Phase::Repairing) {
+            let current = prepared.ok_or_else(|| Problem::new(Code::ServiceBusy))?;
+            if current.endpoint != endpoint {
+                return Err(Problem::with_message(
+                    Code::ServiceBusy,
+                    "Сначала отключите VPN, чтобы изменить адрес сервера.",
+                ));
+            }
+            // The prepared live session already owns this endpoint. Do not
+            // replace the resolved allowlist while its TCP connection is up.
+            if self.protector.endpoint_ready() {
+                return Ok(self.report());
+            }
+        } else if phase != Phase::Idle || tracked_switch || switch.blocking || switch.requested {
+            self.stop_owned()?;
+        }
+
+        self.protector.set_endpoint(Some(endpoint));
+        if !self.protector.endpoint_ready() {
+            return Err(Problem::with_message(
+                Code::EndpointUnreachable,
+                "Не удалось определить адрес VPN-сервера.",
+            ));
+        }
+        Ok(self.report())
+    }
+
+    /// Clears endpoint state only after the tunnel and its WFP policy have
+    /// gone through the full ordered stop path.
+    pub fn clear_endpoint(&self) -> Result<TunnelReport, Failure> {
+        let _guard = self
+            .op
+            .lock()
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
+        let (phase, tracked_switch) = self
+            .report
+            .lock()
+            .map(|report| (report.phase, report.kill_switch))
+            .map_err(|_| Problem::new(Code::ServiceBusy))?;
+        let switch = self.protector.switch_status();
+
+        if phase != Phase::Idle || tracked_switch || switch.blocking || switch.requested {
+            self.stop_owned()?;
+        }
+        self.protector.set_endpoint(None);
+        Ok(self.report())
+    }
+
     /// Reconciles user intent, WFP state and tunnel state atomically.
     ///
     /// The operation mutex serializes this with manual settings changes,

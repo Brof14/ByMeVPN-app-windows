@@ -379,7 +379,7 @@ test('Android account places devices, plans, and renewal in the management group
 });
 
 test('VPN captures original egress before starting the full tunnel and rolls back failed sessions', () => {
-  const rust = read('src-tauri/src/settings.rs');
+  const rust = readServiceSource();
   const start = rust.indexOf('pub async fn vpn_start(');
   const startupHeader = rust.slice(start, rust.indexOf('let connection_result:', start));
   assert.ok(start > 0);

@@ -147,7 +147,8 @@
 
   function subscriptionRemaining(subscription, now = Date.now()) {
     const seconds = subscription?.seconds_remaining;
-    if (!Number.isFinite(seconds) || seconds <= 0) return null;
+    if (!Number.isFinite(seconds)) return null;
+    if (seconds <= 0) return 0;
     const receivedAt = subscription._receivedAt;
     if (!Number.isFinite(receivedAt)) return seconds;
     return Math.max(0, seconds - Math.floor(Math.max(0, now - receivedAt) / 1000));

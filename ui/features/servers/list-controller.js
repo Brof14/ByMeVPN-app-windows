@@ -26,10 +26,10 @@
     const serverLatencyPresentation = dependencies.serverLatencyPresentation;
     const applyCountryFlag = dependencies.applyCountryFlag;
     const loadAvailableServers = dependencies.loadAvailableServers;
-    const desktopServers = selection.desktopServers;
-    const mobileCandidates = selection.mobileCandidates;
-    const rankCandidates = selection.rankCandidates;
-    const countryProfileServer = profile => selection.countryProfileServer(profile, state.servers);
+    const desktopServers = serverSelection.desktopServers;
+    const mobileCandidates = serverSelection.mobileCandidates;
+    const rankCandidates = serverSelection.rankCandidates;
+    const countryProfileServer = profile => serverSelection.countryProfileServer(profile, state.servers);
     const AUTOMATIC_MEASUREMENT_TTL_MS = 10 * 60 * 1000;
     let serverLatencyAutoAttemptAt = 0;
 

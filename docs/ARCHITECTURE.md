@@ -25,6 +25,7 @@
 - ui/features/billing/presentation.js — точные Android V2 SKU metadata, RU/EN view models автопродления, цены за 30 дней и состояния каталога тарифов; без DOM и Tauri calls.
 - ui/features/access/presentation.js — home/trial access presentation и чистый расчёт remaining seconds/expiry; таймеры и обновления account snapshot остаются в app orchestrator.
 - ui/features/protection/controller.js и settings/controller.js — Kill Switch/WFP presentation и сохранение пользовательских настроек.
+- ui/features/catalog/controller.js — authenticated server catalog, safe local cache, bounded retry, exact Android V2 pricing catalog и device-scoped price matrix.
 - ui/features/servers/latency-presentation.js, servers/presentation.js и servers/selection.js — отображение RTT, протокола/транспорта, безопасных подписей и выбор серверов/профилей.
 - ui/features/vpn/health-controller.js и auto-reconnect.js — наблюдение за состоянием туннеля и ограниченная Android-совместимая политика повторного подключения.
 - ui/features/winter/winter.js — отдельный сезонный слой, не участвующий в VPN lifecycle.

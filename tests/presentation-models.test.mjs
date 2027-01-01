@@ -138,7 +138,8 @@ test('subscription clock preserves unknown and expired states without mutating s
   assert.equal(present.subscriptionRemaining(sub, 1000), 120);
   assert.equal(present.subscriptionRemaining(sub, 31000), 90);
   assert.equal(present.subscriptionRemaining(sub, 121000), 0);
-  assert.equal(present.subscriptionRemaining({ seconds_remaining: 0 }, 1000), null);
+  assert.equal(present.subscriptionRemaining({ seconds_remaining: 0 }, 1000), 0);
+  assert.equal(present.subscriptionExpired({ seconds_remaining: 0 }, 1000), true);
   assert.equal(present.subscriptionExpired(sub, 121000), true);
   assert.equal(sub.seconds_remaining, 120);
 });

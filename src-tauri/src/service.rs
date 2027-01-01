@@ -355,6 +355,11 @@ fn install_id(app: &AppHandle) -> Result<String, String> {
     Ok(id)
 }
 
+#[tauri::command]
+pub fn get_installation_seed(app: AppHandle) -> Result<String, String> {
+    install_id(&app)
+}
+
 fn api_error(status: StatusCode, value: &Value) -> String {
     let detail = value.get("detail").unwrap_or(value);
     let nested = detail.get("error").unwrap_or(detail);

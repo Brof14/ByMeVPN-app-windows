@@ -24,7 +24,7 @@
 - ui/features/access/presentation.js и account/snapshot-controller.js — представление доступа и согласованное обновление снимка аккаунта.
 - ui/features/billing/presentation.js — чистые RU/EN view models автопродления, цены за 30 дней и состояния каталога тарифов; без DOM и Tauri calls.
 - ui/features/protection/controller.js и settings/controller.js — Kill Switch/WFP presentation и сохранение пользовательских настроек.
-- ui/features/servers/latency-presentation.js и servers/presentation.js — отображение RTT, протокола/транспорта и безопасных подписей серверов.
+- ui/features/servers/latency-presentation.js, servers/presentation.js и servers/selection.js — отображение RTT, протокола/транспорта, безопасных подписей и выбор серверов/профилей.
 - ui/features/vpn/health-controller.js и auto-reconnect.js — наблюдение за состоянием туннеля и ограниченная Android-совместимая политика повторного подключения.
 - ui/features/winter/winter.js — отдельный сезонный слой, не участвующий в VPN lifecycle.
 - ui/styles/tokens.css — Android-aligned design tokens; styles.css, mobile-parity.css и desktop-layout.css используют их для общей композиции и адаптации desktop.

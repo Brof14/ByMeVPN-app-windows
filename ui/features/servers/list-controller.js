@@ -229,8 +229,22 @@ function automaticFallbackCandidates(servers) {
 // completed measurement exists the caller falls back to the protocol-ranked
 // catalog candidate instead of sending an unqualified backend auto request.
 function chooseAutomaticServer(servers) {
-  return automaticServerCandidates(servers)
-    .find(serverHasFreshMeasurement) || null;
+  const measured = automaticServerCandidates(servers).filter(serverHasFreshMeasurement);
+  return serverSelection.pickBalancedServer(measured, state.installSeed);
+}
+
+// Select from the fastest measured cluster when one is available. If every
+// probe is unknown or stale, balance the healthy fallback catalog by country
+// and load instead of assigning every installation the same first node.
+function chooseBalancedServer(servers) {
+  const candidates = (Array.isArray(servers) ? servers : [])
+    .filter(server => server && server.supported !== false &&
+      ![-3, -4].includes(Number(server.ping)));
+  const measured = candidates.filter(serverHasFreshMeasurement);
+  return serverSelection.pickBalancedServer(
+    measured.length ? measured : candidates,
+    state.installSeed
+  );
 }
 
 // Only a measurement taken inside the native cache window may rank automatic
@@ -309,6 +323,7 @@ function filterServers(query) {
       automaticServerCandidates,
       automaticFallbackCandidates,
       chooseAutomaticServer,
+      chooseBalancedServer,
       serverHasFreshMeasurement,
       isRetryableAutomaticServerFailure,
       startVpnWithAutomaticFallback,

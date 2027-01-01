@@ -7,6 +7,7 @@ const accessSource = readFileSync(new URL('../ui/features/access/presentation.js
 const billingSource = readFileSync(new URL('../ui/features/billing/presentation.js', import.meta.url), 'utf8');
 const latencySource = readFileSync(new URL('../ui/features/servers/latency-presentation.js', import.meta.url), 'utf8');
 const serverPresentationSource = readFileSync(new URL('../ui/features/servers/presentation.js', import.meta.url), 'utf8');
+const serverSelectionSource = readFileSync(new URL('../ui/features/servers/selection.js', import.meta.url), 'utf8');
 const translate = (ru, en) => ru;
 const expired = subscription => subscription?.status === 'expired';
 
@@ -16,6 +17,7 @@ function boot() {
   runInContext(billingSource, context);
   runInContext(latencySource, context);
   runInContext(serverPresentationSource, context);
+  runInContext(serverSelectionSource, context);
   return context.window;
 }
 
@@ -105,4 +107,36 @@ test('server labels expose protocol/transport clearly without leaking hostnames 
   assert.equal(present.friendlyLabel('Germany'), 'Germany');
   assert.equal(present.friendlyLabel('de.example.com'), '');
   assert.equal(present.friendlyLabel('192.0.2.1:443'), '');
+});
+
+
+test('server selection keeps auto, mobile, desktop and country profiles distinct', () => {
+  const select = boot().ByMeVPNServerSelection.create({
+    mobileProfile: 'mobile',
+    automaticServerProtocolRank: server => {
+      const protocol = String(server?.protocol || '').toLowerCase();
+      const security = String(server?.security || '').toLowerCase();
+      if (protocol === 'vless' && security === 'reality') return 0;
+      if (protocol === 'vless') return 1;
+      if (protocol === 'hysteria2' || protocol === 'hy2') return 2;
+      return 3;
+    }
+  });
+  const servers = [
+    { country_code: 'DE', name: 'de-fast', network: 'tcp', ping: 45 },
+    { country_code: 'DE', name: 'de-reality', network: 'tcp', protocol: 'vless', security: 'reality', ping: 45 },
+    { country_code: 'SE', name: 'se-mobile', network: 'xhttp', ping: 20 },
+    { country_code: 'PL', name: 'pl-unsupported', network: 'tcp', ping: 10, supported: false }
+  ];
+  assert.deepEqual(select.desktopServers(servers).map(s => s.name), ['de-fast', 'de-reality']);
+  assert.equal(select.rankCandidates(servers).find(s => s.country_code === 'DE').name, 'de-fast');
+  assert.deepEqual(select.mobileCandidates(servers).map(s => s.name), ['se-mobile']);
+  assert.equal(select.profileSelection('mobile').network, 'xhttp');
+  assert.equal(select.profileSelection('auto'), null);
+  assert.equal(select.countryProfileServer(
+    { code: 'DE', name: 'Германия', name_en: 'Germany' }, servers
+  ).name, 'Германия');
+  assert.equal(select.countryProfileServer(
+    { code: 'FR', name: 'Франция', name_en: 'France' }, servers
+  ), null);
 });

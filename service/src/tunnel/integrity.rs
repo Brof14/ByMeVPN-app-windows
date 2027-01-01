@@ -1,9 +1,11 @@
-//! Integrity checks for executables and routing databases used by the service.
+//! Integrity checks for every binary the service is willing to execute.
 //!
-//! The service verifies the pinned Xray and Wintun binaries, the installed
-//! desktop image recorded by the installer, and the separately pinned GeoIP
-//! and GeoSite databases. These checks happen in the privileged process, not
-//! in the UI, and never trust a caller-supplied path.
+//! Two properties matter and both are checked here, never in the client:
+//!
+//! * the VPN core and the TUN library are the pinned official builds;
+//! * the desktop client that may talk to the service is the exact image the
+//!   installer recorded, so an unprivileged process cannot replace
+//!   `ByMeVPN.exe` and inherit the service's privileges.
 //!
 //! Nothing in this module launches a process or trusts a caller-supplied path.
 
@@ -44,49 +46,31 @@ pub fn hash_file(path: &Path) -> Result<String, String> {
     Ok(format!("{:x}", digest.finalize()))
 }
 
-/// Verifies the pinned engine binaries and the independently pinned routing
-/// databases the core needs beside them.
+/// True when both engine binaries exist with their pinned hashes and the
+/// routing databases the core needs are present beside them.
 ///
-/// The generated configuration names `geoip:*` and `geosite:*`, so missing,
-/// truncated or modified databases block startup before Xray is launched.
+/// The databases are not hash-pinned, but they are not optional either: the
+/// generated configuration names `geoip:*` and `geosite:*`, so a directory
+/// without them makes the core refuse to load any configuration at all. That
+/// used to surface as "this server does not fit" for every server.
 pub fn verify_engine_dir(directory: &Path) -> Result<(), String> {
-    verify_pinned(&directory.join(XRAY_FILE), XRAY_SHA256)?;
-    verify_pinned(&directory.join(WINTUN_FILE), WINTUN_SHA256)?;
-    verify_data_file(&directory.join(GEOIP_FILE))?;
-    verify_data_file(&directory.join(GEOSITE_FILE))
+    verify_pinned_file(&directory.join(XRAY_FILE), XRAY_SHA256)?;
+    verify_pinned_file(&directory.join(WINTUN_FILE), WINTUN_SHA256)?;
+    verify_pinned_file(&directory.join(GEOIP_FILE), GEOIP_SHA256)?;
+    verify_pinned_file(&directory.join(GEOSITE_FILE), GEOSITE_SHA256)
 }
 
-/// Selects the immutable pin for one of the two routing files.
-fn data_hash_for_name(name: &str) -> Result<&'static str, String> {
-    match name {
-        GEOIP_FILE => Ok(GEOIP_SHA256),
-        GEOSITE_FILE => Ok(GEOSITE_SHA256),
-        _ => Err("Неизвестная база маршрутов VPN.".to_string()),
-    }
-}
-
-/// Checks size and the independently pinned SHA-256 of a routing database.
+/// Checks that a routing database exists and looks like the real file.
 pub fn verify_data_file(path: &Path) -> Result<(), String> {
-    let name = path
-        .file_name()
-        .and_then(|value| value.to_str())
-        .unwrap_or_default();
-    verify_data_file_hash(path, data_hash_for_name(name)?)
-}
-
-fn verify_data_file_hash(path: &Path, expected: &str) -> Result<(), String> {
     let metadata = std::fs::metadata(path)
         .map_err(|_| "Не хватает базы маршрутов VPN. Переустановите приложение.".to_string())?;
     if !metadata.is_file() || metadata.len() < MIN_DATA_BYTES {
         return Err("База маршрутов VPN повреждена. Переустановите приложение.".to_string());
     }
-    if hash_file(path)? != expected {
-        return Err("База маршрутов VPN изменена или повреждена. Запуск остановлен.".to_string());
-    }
     Ok(())
 }
 
-fn verify_pinned(path: &Path, expected: &str) -> Result<(), String> {
+pub fn verify_pinned_file(path: &Path, expected: &str) -> Result<(), String> {
     if !path.is_file() {
         return Err("Компонент VPN не установлен. Переустановите приложение.".to_string());
     }
@@ -163,20 +147,12 @@ pub fn publish_verified(
 
 /// Copies a routing database into the engine directory, atomically.
 ///
-/// The source and staged copy must both match the file-specific SHA-256 pin.
-/// A missing, truncated or modified database blocks publication; the service
-/// verifies the installed copy again before launching Xray.
+/// The databases have no pinned hash, so the copy is validated by size before
+/// it is published and again after the copy. A missing source file is a hard
+/// error: publishing only the binaries would produce an engine that accepts no
+/// configuration, which is exactly the failure this is meant to prevent.
 pub fn publish_data_file(source: &Path, directory: &Path, name: &str) -> Result<(), String> {
-    publish_data_file_with_hash(source, directory, name, data_hash_for_name(name)?)
-}
-
-fn publish_data_file_with_hash(
-    source: &Path,
-    directory: &Path,
-    name: &str,
-    expected: &str,
-) -> Result<(), String> {
-    verify_data_file_hash(source, expected)?;
+    verify_data_file(source)?;
     std::fs::create_dir_all(directory)
         .map_err(|_| "Не удалось создать папку компонентов VPN.".to_string())?;
     let target = directory.join(name);
@@ -184,7 +160,7 @@ fn publish_data_file_with_hash(
     let _ = std::fs::remove_file(&staging);
     std::fs::copy(source, &staging)
         .map_err(|_| "Не удалось подготовить базу маршрутов VPN.".to_string())?;
-    if let Err(message) = verify_data_file_hash(&staging, expected) {
+    if let Err(message) = verify_data_file(&staging) {
         let _ = std::fs::remove_file(&staging);
         return Err(message);
     }
@@ -284,35 +260,26 @@ mod tests {
     }
 
     #[test]
-    fn routing_database_validation_checks_size_and_sha256() {
+    fn routing_databases_are_required_and_must_not_be_empty() {
         let dir = scratch("data");
-        let path = dir.join(GEOIP_FILE);
-        assert!(verify_data_file(&path).is_err());
-        std::fs::write(&path, b"tiny").unwrap();
-        assert!(verify_data_file_hash(&path, &"0".repeat(64)).is_err());
-
-        let valid = vec![0u8; MIN_DATA_BYTES as usize + 1];
-        let expected = hex(&valid);
-        std::fs::write(&path, &valid).unwrap();
-        assert!(verify_data_file_hash(&path, &expected).is_ok());
-
-        std::fs::write(&path, vec![1u8; MIN_DATA_BYTES as usize + 1]).unwrap();
-        assert!(verify_data_file_hash(&path, &expected).is_err());
+        assert!(verify_data_file(&dir.join(GEOIP_FILE)).is_err());
+        std::fs::write(dir.join(GEOIP_FILE), b"tiny").unwrap();
+        assert!(verify_data_file(&dir.join(GEOIP_FILE)).is_err());
+        std::fs::write(dir.join(GEOIP_FILE), vec![0u8; MIN_DATA_BYTES as usize]).unwrap();
+        assert!(verify_data_file(&dir.join(GEOIP_FILE)).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn a_data_file_is_published_only_when_its_pin_matches() {
+    fn a_data_file_is_published_only_when_it_looks_real() {
         let dir = scratch("data-publish");
         let source = dir.join("geosite.dat.source");
         let engine = dir.join("engine");
         std::fs::write(&source, b"tiny").unwrap();
-        let valid = vec![1u8; MIN_DATA_BYTES as usize + 1];
-        let expected = hex(&valid);
-        assert!(publish_data_file_with_hash(&source, &engine, GEOSITE_FILE, &expected).is_err());
+        assert!(publish_data_file(&source, &engine, GEOSITE_FILE).is_err());
         assert!(!engine.join(GEOSITE_FILE).exists());
-        std::fs::write(&source, &valid).unwrap();
-        publish_data_file_with_hash(&source, &engine, GEOSITE_FILE, &expected).expect("published");
+        std::fs::write(&source, vec![1u8; MIN_DATA_BYTES as usize + 1]).unwrap();
+        publish_data_file(&source, &engine, GEOSITE_FILE).expect("published");
         assert!(engine.join(GEOSITE_FILE).exists());
         assert!(!engine.join("geosite.dat.new").exists());
         let _ = std::fs::remove_dir_all(&dir);

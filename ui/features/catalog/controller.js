@@ -18,7 +18,6 @@
     const setTimeoutFn = dependencies.setTimeout || root.setTimeout.bind(root);
     const clearTimeoutFn = dependencies.clearTimeout || root.clearTimeout.bind(root);
     const SERVER_CATALOG_RETRY_DELAYS_MS = [8_000, 30_000];
-    const VERIFIED_PLAN_TYPES = root.ByMeVPNBillingPresentation.planTypes;
     const PRICING_MATRIX = { 2: {}, 5: {}, 10: {} };
     let serverCatalogInFlight = null;
     let serverCatalogRetryTimer = null;

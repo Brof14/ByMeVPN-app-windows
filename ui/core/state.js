@@ -6,6 +6,7 @@ window.ByMeVPNState = {
   servers: [],
   latencyRefreshing: false,
   measurementsAt: 0,
+  installSeed: '',
   selectedServer: {
     code: 'auto',
     name: 'Автоматически',

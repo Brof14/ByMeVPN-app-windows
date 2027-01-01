@@ -15,6 +15,7 @@ const desktopLayout = read('ui/desktop-layout.css');
 const native = readServiceSource();
 const nativeMain = read('src-tauri/src/main.rs');
 const protectionController = read('ui/features/protection/controller.js');
+const splitTunnelController = read('ui/features/split-tunnel/controller.js');
 
 function harness(native = async () => null, overrides = {}) {
   const calls = [];
@@ -426,9 +427,9 @@ test('Split tunneling mirrors Android: catalog screen, master toggle, and recone
   assert.match(html, /id="row-open-split-tunnel"/);
   // The Advanced screen links to it, and Back returns there.
   assert.match(source, /'tab-split-tunnel': 'tab-advanced'/);
-  assert.match(source, /invoke\('list_installed_apps'\)/);
-  assert.match(source, /key: 'splitTunnelingApps'/);
-  assert.match(source, /key: 'splitTunneling'/);
+  assert.match(splitTunnelController, /invoke\('list_installed_apps'\)/);
+  assert.match(splitTunnelController, /key: 'splitTunnelingApps'/);
+  assert.match(splitTunnelController, /key: 'splitTunneling'/);
   // The router only reads real Windows executable paths.
-  assert.match(source, /endsWith\('\.exe'\)/);
+  assert.match(splitTunnelController, /endsWith\('\.exe'\)/);
 });

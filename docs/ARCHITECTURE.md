@@ -29,6 +29,7 @@
 - ui/features/vpn/health-controller.js и auto-reconnect.js — наблюдение за состоянием туннеля и ограниченная Android-совместимая политика повторного подключения.
 - ui/features/winter/winter.js — отдельный сезонный слой, не участвующий в VPN lifecycle.
 - ui/features/update/controller.js — in-app update state, проверка версии, native progress events, handoff и отображение подтверждённого результата установки.
+- ui/features/split-tunnel/controller.js — каталог установленных EXE, фильтрация/рендеринг исключений, сериализованное сохранение настроек и восстановление сети после применения split tunneling.
 - ui/styles/tokens.css — Android-aligned design tokens; styles.css, mobile-parity.css и desktop-layout.css используют их для общей композиции и адаптации desktop.
 
 ### Tauri / Rust

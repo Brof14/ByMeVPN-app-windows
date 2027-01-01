@@ -767,11 +767,11 @@ function setupEventListeners() {
     }
   });
   document.getElementById('recommended-server-auto')?.addEventListener('click', () => {
-    state.autoSelectedServer = chooseAutomaticServer(state.servers);
+    state.autoSelectedServer = chooseBalancedServer(automaticFallbackCandidates(state.servers));
     void selectServer({ code: 'auto', name: 'Автоматически', country: '', flag: '🌐', ping: 0 });
   });
   document.getElementById('recommended-server-mobile')?.addEventListener('click', () => {
-    state.autoSelectedServer = mobileCandidates(state.servers)[0] || null;
+    state.autoSelectedServer = chooseBalancedServer(mobileCandidates(state.servers));
     void selectServer(profileSelection(MOBILE_PROFILE));
   });
   // The quick bypass strip must not be a dead end: Android exposes the
@@ -1640,22 +1640,24 @@ async function toggleVpn(allowServerSwitch = false, automaticReconnect = false) 
     }
 
     try {
-      // Match Android's automatic selection: use the fastest measured node,
-      // otherwise pick a concrete catalog candidate instead of letting the
-      // backend choose an uncontrolled server. The candidate is still a
-      // guess, so the automatic fallback below remains in place.
+      if (state.selectedServer.code === 'auto' || state.selectedServer.code === MOBILE_PROFILE) {
+        await ensureInstallationSeed();
+      }
+      // Match Android's automatic selection: choose from the fastest measured
+      // cluster and distribute installations across countries. With no fresh
+      // measurement, use the lowest-load healthy catalog pool instead.
       // A stale measurement is not a reason to connect blind: refresh it in
       // the background while this connect uses the protocol-ranked candidate.
       if (state.selectedServer.code === 'auto' && !state.servers.some(serverHasFreshMeasurement)) {
         autoMeasureServerLatencyIfNeeded();
       }
       const autoTarget = state.selectedServer.code === 'auto' && !state.serversStale
-        ? (chooseAutomaticServer(state.servers) || automaticFallbackCandidates(state.servers)[0] || null)
+        ? chooseBalancedServer(automaticFallbackCandidates(state.servers))
         : null;
       // The mobile mode is automatic too, but only over XHTTP nodes: that is
       // where the mux keep-alive and the QUIC filter pay off on a tethered link.
       const mobileTarget = state.selectedServer.code === MOBILE_PROFILE
-        ? (mobileCandidates(state.servers)[0] || null) : null;
+        ? chooseBalancedServer(mobileCandidates(state.servers)) : null;
       state.autoSelectedServer = autoTarget || mobileTarget || null;
       updateVpnUi();
       const code = state.selectedServer.code === 'auto'
@@ -2095,8 +2097,7 @@ function updateVpnUi() {
   // "Automatic".
   const autoCandidate = s.code === 'auto'
     ? (state.autoSelectedServer
-      || (state.servers.length ? chooseAutomaticServer(state.servers) : null)
-      || (state.servers.length ? automaticFallbackCandidates(state.servers)[0] : null))
+      || (state.servers.length ? chooseBalancedServer(automaticFallbackCandidates(state.servers)) : null))
     : null;
   const cardServer = s.code === 'auto' ? (autoCandidate || null) : s;
   applyCountryFlag(homeFlag, cardServer || s);
@@ -2730,6 +2731,37 @@ const serverSelection = window.ByMeVPNServerSelection.create({
   mobileProfile: MOBILE_PROFILE
 });
 
+let installationSeedPromise = null;
+
+async function ensureInstallationSeed() {
+  if (state.installSeed) return state.installSeed;
+  if (!installationSeedPromise) {
+    installationSeedPromise = invoke('get_installation_seed')
+      .then(value => typeof value === 'string' ? value.trim() : '')
+      .catch(() => '');
+  }
+
+  let seed = await installationSeedPromise;
+  if (!seed) {
+    try {
+      const key = 'bymevpn.install-seed';
+      const storage = window.localStorage;
+      seed = storage.getItem(key) || '';
+      if (!seed && typeof window.crypto?.getRandomValues === 'function') {
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        seed = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+        storage.setItem(key, seed);
+      }
+    } catch (_) {
+      // The native install ID is the primary seed; this is only its browser fallback.
+    }
+  }
+
+  state.installSeed = seed || 'bymevpn-auto';
+  return state.installSeed;
+}
+
 function isMobileNode(server) {
   return serverSelection.isMobileNode(server);
 }
@@ -2880,6 +2912,10 @@ function automaticFallbackCandidates(servers) {
 
 function chooseAutomaticServer(servers) {
   return serverListController.chooseAutomaticServer(servers);
+}
+
+function chooseBalancedServer(servers) {
+  return serverListController.chooseBalancedServer(servers);
 }
 
 function serverHasFreshMeasurement(server) {

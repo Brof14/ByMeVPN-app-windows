@@ -41,10 +41,15 @@
     if (server.profile === 'country') {
       return (language === 'en' ? server.name_en : server.name) || server.code;
     }
-    if (language !== 'en') return server.name || server.code;
-    if (server.name_en && server.name_en !== server.country_en) return server.name_en;
-    const country = server.country_en || server.name || server.code;
-    return server.city_en ? country + ' • ' + server.city_en : country;
+    if (language !== 'en') {
+      return friendlyLabel(server.name) || friendlyLabel(server.country) || server.code;
+    }
+    const serverName = friendlyLabel(server.name_en);
+    if (serverName && serverName !== server.country_en) return serverName;
+    const country = friendlyLabel(server.country_en) ||
+      friendlyLabel(server.country) || friendlyLabel(server.name) || server.code;
+    const city = friendlyLabel(server.city_en);
+    return city ? country + ' • ' + city : country;
   }
 
   function automaticSubtitle(selectedServer, vpnConnected, metrics, autoSelectedServer, text) {
@@ -54,7 +59,7 @@
         ? (metrics?.server_name || '')
         : (autoSelectedServer?.name || '')).trim();
     const selectedName = friendlyLabel(rawName) ||
-      (vpnConnected && selectedServer?.code === 'auto' ? String(metrics?.country || '').trim() : '');
+      (vpnConnected && selectedServer?.code === 'auto' ? friendlyLabel(metrics?.country) : '');
     if (!selectedName) return text('Подберём сервер', 'We will choose a server');
     const ping = Number(autoSelectedServer?.ping) || Number(autoSelectedServer?.rtt_ms) || 0;
     const suffix = Number.isFinite(ping) && ping > 0 ? ` · ${ping} ms` : '';

@@ -160,8 +160,7 @@ fn vless_never_silently_downgrades_server_encryption() {
 #[test]
 fn vless_mlkem_encryption_is_passed_through_without_downgrade() {
     let mut config = session();
-    let encryption =
-        "mlkem768x25519plus.native.1rtt.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    let encryption = "mlkem768x25519plus.native.1rtt.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     config["encryption"] = json!(encryption);
     let generated = build_tun_config(&config).unwrap();
     assert_eq!(
@@ -484,8 +483,7 @@ fn xray_accepts_attested_tun_config_with_local_http_proxy() {
         .join("../vendor/runtime/windows-x64/xray.exe");
     let mut config = build_tun_config(&session()).unwrap();
     add_attestation_http_inbound(&mut config, 38271, "byme", "random-secret").unwrap();
-    let path =
-        std::env::temp_dir().join(format!("bymevpn-attestation-{}.json", Uuid::new_v4()));
+    let path = std::env::temp_dir().join(format!("bymevpn-attestation-{}.json", Uuid::new_v4()));
     std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
     let result = std::process::Command::new(&root)
         .args(["run", "-test", "-config"])
@@ -522,8 +520,7 @@ fn xray_accepts_generated_synthetic_configuration() {
         "Xray rejected the generated test configuration"
     );
 
-    let path_ext =
-        std::env::temp_dir().join(format!("bymevpn-test-ext-{}.json", Uuid::new_v4()));
+    let path_ext = std::env::temp_dir().join(format!("bymevpn-test-ext-{}.json", Uuid::new_v4()));
     std::fs::write(
         &path_ext,
         serde_json::to_vec(
@@ -686,8 +683,7 @@ fn split_tunnel_rule_precedes_every_other_route() {
         "C:\\Program Files\\Steam\\steam.exe".to_string(),
     ];
     let config =
-        build_tun_config_split(&session(), true, "recommended", "cloudflare", &apps, true)
-            .unwrap();
+        build_tun_config_split(&session(), true, "recommended", "cloudflare", &apps, true).unwrap();
     let rules = config["routing"]["rules"].as_array().unwrap();
     assert_eq!(rules[0]["type"], "field");
     assert_eq!(rules[0]["outboundTag"], "direct");
@@ -706,9 +702,9 @@ fn split_tunnel_rule_precedes_every_other_route() {
     // Android parity: Russian names first, then Russian addresses. The
     // address rule is what matches on TUN traffic, so a build without it
     // stopped opening Russian sites altogether.
-    assert!(rules.iter().any(
-        |rule| rule["ip"] == json!(["geoip:ru"]) && rule["outboundTag"] == json!("direct")
-    ));
+    assert!(rules
+        .iter()
+        .any(|rule| rule["ip"] == json!(["geoip:ru"]) && rule["outboundTag"] == json!("direct")));
     let domain_index = rules
         .iter()
         .position(|rule| rule["domain"][0] == json!("geosite:category-ru"))
@@ -854,9 +850,9 @@ fn ads_are_blocked_on_every_profile_by_default() {
     for country in ["cloudflare", "adguard", "google"] {
         let config = build_tun_config_ext(&session(), true, "recommended", country).unwrap();
         let ads = rule_index(&config, |rule| {
-            rule["domain"].as_array().is_some_and(|names| {
-                names.iter().any(|name| name == "geosite:category-ads-all")
-            })
+            rule["domain"]
+                .as_array()
+                .is_some_and(|names| names.iter().any(|name| name == "geosite:category-ads-all"))
         })
         .expect("ad blocking must be on by default");
         assert_eq!(config["routing"]["rules"][ads]["outboundTag"], "block");

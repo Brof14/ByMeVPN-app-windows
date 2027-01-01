@@ -28,6 +28,7 @@
 - ui/features/servers/latency-presentation.js, servers/presentation.js и servers/selection.js — отображение RTT, протокола/транспорта, безопасных подписей и выбор серверов/профилей.
 - ui/features/vpn/health-controller.js и auto-reconnect.js — наблюдение за состоянием туннеля и ограниченная Android-совместимая политика повторного подключения.
 - ui/features/winter/winter.js — отдельный сезонный слой, не участвующий в VPN lifecycle.
+- ui/features/update/controller.js — in-app update state, проверка версии, native progress events, handoff и отображение подтверждённого результата установки.
 - ui/styles/tokens.css — Android-aligned design tokens; styles.css, mobile-parity.css и desktop-layout.css используют их для общей композиции и адаптации desktop.
 
 ### Tauri / Rust

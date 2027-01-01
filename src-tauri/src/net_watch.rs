@@ -41,6 +41,12 @@ pub fn requires_immediate_probe(event: NetworkEvent) -> bool {
     )
 }
 
+/// Emits one reconnect hint only after an authoritative connected-to-disconnected
+/// transition. An unavailable status read must not be coerced into a drop.
+pub fn should_emit_disconnect(previously_connected: bool, connected: bool) -> bool {
+    previously_connected && !connected
+}
+
 #[cfg(windows)]
 mod sys {
     #[link(name = "iphlpapi")]
@@ -114,6 +120,13 @@ mod tests {
         assert!(requires_immediate_probe(NetworkEvent::Lost));
         assert!(requires_immediate_probe(NetworkEvent::Restored));
         assert!(!requires_immediate_probe(NetworkEvent::Unchanged));
+    }
+
+    #[test]
+    fn disconnect_hints_require_a_confirmed_state_transition() {
+        assert!(should_emit_disconnect(true, false));
+        assert!(!should_emit_disconnect(false, false));
+        assert!(!should_emit_disconnect(true, true));
     }
 
     #[test]

@@ -62,10 +62,17 @@ jobs:
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/diagnose-vpn.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/build-setup.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/build-setup-template.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/smoke-setup.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
           [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/package-installers.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/update-upgrade-smoke.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/sign-binaries.ps1), [ref]$tokens, [ref]$errors) | Out-Null
+          if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/build-service.ps1), [ref]$tokens, [ref]$errors) | Out-Null
           if ($errors.Count -gt 0) { $errors | ForEach-Object { Write-Error $_.Message }; exit 1 }
 
       - name: Check Rust formatting
@@ -186,7 +193,9 @@ jobs:
 
   package-windows:
     name: Build the Windows .exe installer
-    needs: [frontend, test]
+    needs: [frontend, test, service]
+    outputs:
+      authenticode_signed: ${{ steps.signing.outputs.enabled }}
     runs-on: windows-latest
     permissions:
       contents: read
@@ -210,11 +219,45 @@ jobs:
       - name: Build the desktop application
         shell: pwsh
         run: npx --yes @tauri-apps/cli@2 build --no-bundle
-      - name: Build the ByMeVPN installer with its payload
+      - name: Build installer template and standalone uninstaller
+        shell: pwsh
+        run: ./scripts/build-setup-template.ps1
+      # Sign the GUI, service and standalone uninstaller before ZIP embedding.
+      - name: Check Authenticode signing configuration
+        id: signing
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $hasCertificate = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_BASE64)
+          $hasPassword = -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERTIFICATE_PASSWORD)
+          if ($hasCertificate -ne $hasPassword) {
+              throw "Authenticode signing is partially configured. Both certificate and password secrets are required."
+          }
+          "enabled=$($hasCertificate.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+      - name: Sign GUI, service and standalone uninstaller payload
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: ./scripts/sign-binaries.ps1 -Phase Payload
+      - name: Build the ByMeVPN installer with signed payload
         shell: pwsh
         run: ./scripts/build-setup.ps1
+      - name: Sign the final payload-appended installer
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.signing.outputs.enabled == 'true'
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: ./scripts/sign-binaries.ps1 -Phase Installer
       - name: Install, verify runtime hashes, service, record and uninstall
         shell: pwsh
+        env:
+          BYMEVPN_EXPECT_AUTHENTICODE_SIGNED: ${{ steps.signing.outputs.enabled }}
         run: ./scripts/smoke-setup.ps1
       - name: Package the installer and checksum only
         shell: pwsh
@@ -251,13 +294,25 @@ jobs:
           draft: true
           fail_on_unmatched_files: true
           body: |
-            ## Windows preview — checked CI build
-            Download the ByMeVPN `.exe` installer. It includes the verified Xray/Wintun runtime and routing databases; a SHA-256 file is provided for verification.
+            ## ByMeVPN для Windows 0.0.17 — тестовая предварительная сборка
 
-            WARNING: This is an experimental preview, not an independently verified leak-proof VPN. Real Windows 10/11 network tests, DNS/IPv6 checks, true Kill Switch, sleep/reconnect and code-signing acceptance remain incomplete.
-            The current desktop executable requests Administrator privileges. Never disable Windows security controls to install it.
+            Установщик включает приложение, привилегированную службу, Xray, Wintun и закреплённые базы GeoIP/GeoSite. SHA-256 установщика находится в `SHA256SUMS.txt`.
 
-            See [release blockers](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/RELEASE_BLOCKERS.md).
+            **Изменения**
+            - Отдельная служба управляет VPN-движком, маршрутами, DNS и WFP.
+            - Автоматическое переподключение с ограниченной задержкой повторов.
+            - Настройка Kill Switch отделена от фактического состояния фильтров WFP.
+            - Обновлены правила прямой маршрутизации российских доменов и дизайн.
+
+            **Проверки CI:** frontend, Rust/backend, Windows service/IPC/WFP, сборка установщика, установка, проверка runtime-хешей и удаление прошли в CI.
+
+            **Ограничения:** это экспериментальная сборка, не production-релиз. DNS/IPv4/IPv6 утечки, реальная работа Kill Switch при обрывах, сон/пробуждение и длительная стабильность ещё не проверены на пользовательских Windows 10/11. Не считайте VPN защиту от утечек подтверждённой.
+
+            Приложение запускается без прав администратора. Установщик использует UAC для установки службы. Не отключайте Defender, SmartScreen или другие средства защиты Windows.
+
+            **Authenticode:** ${{ needs.package-windows.outputs.authenticode_signed == 'true' && 'приложение, служба, отдельный uninstaller и установщик подписаны одним доверенным издателем; проверьте издателя в Windows.' || 'НЕ НАСТРОЕНА для этой сборки; Windows может показать неизвестного издателя. Не обходите предупреждения SmartScreen и Windows.' }}
+
+            Перед стабильным выпуском обязательны аппаратные сетевые испытания и выполнение [production release gate](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/PRODUCTION_RELEASE_GATE.md). Полный список — в [release blockers](https://github.com/Brof14/ByMeVPN-app-windows/blob/main/docs/RELEASE_BLOCKERS.md).
           files: |
             dist/*.exe
             dist/SHA256SUMS.txt

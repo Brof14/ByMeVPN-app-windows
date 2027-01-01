@@ -1,12 +1,14 @@
 import test from 'node:test';
+import { readServiceSource } from './helpers/service-source.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const rust = read('src-tauri/src/service.rs');
+const rust = readServiceSource();
 const oauth = read('src-tauri/src/google_desktop.rs');
 const probes = read('src-tauri/src/egress.rs');
 const ui = read('ui/app.js');
+const health = read('ui/features/vpn/health-controller.js');
 const css = read('ui/styles.css');
 const main = read('src-tauri/src/main.rs');
 const html = read('ui/index.html');
@@ -44,8 +46,8 @@ test('external IP probe outage is not a proven leak', () => {
 test('VPN UI only claims protection when native egress verification passed', () => {
   assert.match(rust, /pub verified: bool/);
   assert.match(ui, /state\.vpnVerified = metrics\?\.verified === true/);
-  assert.match(ui, /state\.vpnVerified = status\.verified === true/);
-  assert.match(ui, /status\?\.connected === true && status\?\.verified === true/);
+  assert.match(health, /state\.vpnVerified = status\.verified === true/);
+  assert.match(health, /status\?\.connected === true && status\?\.verified === true/);
   assert.match(ui, /uiText\('VPN подключён', 'VPN connected'\)/);
   // Клиент никогда не видит внутренних проверок: заголовок и галочка просто
   // называют состояние подключения. Единственное исключение — туннель, через
@@ -115,9 +117,10 @@ test('desktop opens in a compact resizable window and UI polls conservatively', 
   assert.ok(w.width <= 1100 && w.height <= 760);
   assert.ok(w.minWidth <= w.width && w.minHeight <= w.height);
   assert.notEqual(w.maximized, true);
-  assert.match(ui, /\}, 5000\);\s*state\.pollInterval = interval;\s*\}\s*\/\/ Pause heavy polling/);
-  assert.match(ui, /sequence !== state\.vpnSequence/);
-  assert.match(ui, /state\.pollInterval !== interval/);
+  assert.match(health, /\}, 5000\);\s*state\.pollInterval = interval;/);
+  assert.match(health, /sequence !== state\.vpnSequence/);
+  assert.match(health, /state\.pollInterval !== interval/);
+  assert.match(ui, /vpnHealthController\.checkVpnStatus\(\)/);
   assert.match(css, /Compact native desktop window/);
 });
 

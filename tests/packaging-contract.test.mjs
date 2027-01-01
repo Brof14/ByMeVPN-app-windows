@@ -11,6 +11,9 @@ test('the installer payload carries the whole VPN runtime', () => {
   assert.deepEqual(config.bundle.targets, []);
   const script = read('scripts/build-setup.ps1');
   assert.match(script, /'ByMeVPN\.exe'/);
+  assert.match(script, /Copy-Item -LiteralPath \$uninstallerTemplate -Destination \(Join-Path \$payload 'Uninstall\.exe'\)/);
+  assert.doesNotMatch(script, /Copy-Item -LiteralPath \$setup -Destination \(Join-Path \$payload 'Uninstall\.exe'\)/);
+  assert.match(read('scripts/build-setup-template.ps1'), /Copy-Item -LiteralPath \$built -Destination \$uninstaller/);
   assert.match(script, /'service\/ByMeVPNService\.exe'/);
   assert.match(script, /'vendor\/runtime\/windows-x64'/);
   for (const name of ['xray.exe', 'wintun.dll', 'geoip.dat', 'geosite.dat']) {
@@ -63,22 +66,13 @@ test('the installer smoke test checks files, service, record and uninstall', () 
   }
 });
 
-test('CI and release package only the one installer and checksum', () => {
-  const ci = read('.github/workflows/ci.yml');
-  const release = read('.github/workflows/release.yml');
-  assert.match(ci, /\.\/scripts\/build-setup\.ps1/);
-  assert.match(ci, /\.\/scripts\/smoke-setup\.ps1/);
-  assert.match(release, /\.\/scripts\/build-setup\.ps1/);
-  assert.match(release, /\.\/scripts\/smoke-setup\.ps1/);
-  assert.match(ci, /tauri-apps\/cli@2 build --no-bundle/);
-  assert.match(release, /tauri-apps\/cli@2 build --no-bundle/);
-  assert.match(ci, /dist\/\*\.exe/);
-  assert.match(release, /dist\/\*\.exe/);
-  assert.doesNotMatch(ci, /dist\/\*\.msi|nsis/i);
-  assert.doesNotMatch(release, /\.msi|ByMeVPN-portable-win-x64\.zip/);
-  assert.match(ci, /node --test tests\/\*\.test\.mjs/);
+test('release acceptance matrix matches the custom installer and manifest workflows', () => {
+  const matrix = read('docs/RELEASE_ACCEPTANCE_MATRIX.md');
+  assert.match(matrix, /custom self-extracting `\.exe` installer/);
+  assert.match(matrix, /not NSIS/);
+  assert.match(matrix, /not part of the main-branch preview artifact/);
+  assert.doesNotMatch(matrix, /Tauri NSIS build/);
 });
-
 test('packaging refuses to delete or overwrite a non-empty destination', () => {
   const script = read('scripts/package-installers.ps1');
   assert.match(script, /ByMeVPN_\$\(\$config\.version\)_x64-setup\.exe/);
@@ -86,4 +80,56 @@ test('packaging refuses to delete or overwrite a non-empty destination', () => {
   assert.match(script, /BYMEVPN_DIST_DIR/);
   assert.match(script, /Refusing to overwrite non-empty output directory/);
   assert.doesNotMatch(script, /Remove-Item\s+\$dist\s+-Recurse/);
+});
+
+test('main-branch signing happens before payload embedding and installer signing after it', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const release = read('.github/workflows/release.yml');
+  const signer = read('scripts/sign-binaries.ps1');
+  const smoke = read('scripts/smoke-setup.ps1');
+  const setupBuild = ci.indexOf('name: Build installer template and standalone uninstaller');
+  const releaseSetupBuild = release.indexOf('name: Build installer template and standalone uninstaller');
+  const releaseCheck = release.indexOf('name: Check Authenticode signing configuration');
+  const releasePayloadSign = release.indexOf('name: Sign GUI, service and standalone uninstaller payload');
+  const releaseBuildSetup = release.indexOf('name: Build the ByMeVPN installer with signed payload');
+  const releaseInstallerSign = release.indexOf('name: Sign the final payload-appended installer');
+  assert.match(ci, /authenticode_signed: \$\{\{ steps\.signing\.outputs\.enabled \}\}/);
+  const check = ci.indexOf('name: Check Authenticode signing configuration');
+  const payloadSign = ci.indexOf('name: Sign GUI, service and standalone uninstaller payload');
+  const buildSetup = ci.indexOf('name: Build the ByMeVPN installer with signed payload');
+  const installerSign = ci.indexOf('name: Sign the final payload-appended installer');
+  const smokeStep = ci.indexOf('name: Install, verify runtime hashes, service, record and uninstall');
+  const packageStep = ci.indexOf('name: Package the installer and checksum only');
+  assert.ok(releaseSetupBuild >= 0 && releaseSetupBuild < releaseCheck && releaseCheck < releasePayloadSign &&
+    releasePayloadSign < releaseBuildSetup && releaseBuildSetup < releaseInstallerSign);
+  assert.ok(setupBuild >= 0 && setupBuild < check && check >= 0 && payloadSign > check && buildSetup > payloadSign &&
+    installerSign > buildSetup && smokeStep > installerSign && packageStep > smokeStep);
+  assert.match(ci, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Payload/);
+  assert.match(ci, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Installer/);
+  assert.match(signer, /ValidateSet\('Payload', 'Installer'\)/);
+  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$uninstallerExe\)/);
+  assert.match(signer, /Expected exactly one completed payload-appended installer/);
+  assert.match(smoke, /BYMEVPN_EXPECT_AUTHENTICODE_SIGNED/);
+  assert.match(smoke, /Get-AuthenticodeSignature/);
+  assert.match(smoke, /\$signatureTargets = @\(\$installer, \$app, \$service, \$uninstaller\)/);
+});
+test('Authenticode signing validates each phase and always removes the PFX', () => {
+  const signer = read('scripts/sign-binaries.ps1');
+  assert.match(signer, /ValidateSet\('Payload', 'Installer'\)/);
+  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$uninstallerExe\)/);
+  assert.match(signer, /Expected exactly one completed payload-appended installer/);
+  assert.match(signer, /\$targets = @\(\$installers\[0\]\.FullName\)/);
+  assert.match(signer, /Required Authenticode target is missing/);
+  assert.match(signer, /\$signature\.Status -ne 'Valid' -or -not \$signature\.SignerCertificate/);
+  assert.match(signer, /finally \{[\s\S]*?Remove-Item -LiteralPath \$pfx -Force/);
+});
+test('upgrade smoke uses the same --update handoff as the in-app updater', () => {
+  const script = read('scripts/update-upgrade-smoke.ps1');
+  const setup = read('setup/src/main.rs');
+  assert.match(script, /handoff-request\.json/);
+  assert.match(script, /parent_pid = 0/);
+  assert.match(script, /--update/);
+  assert.match(script, /payload_replaced/);
+  assert.match(setup, /"--update"[\s\S]{0,240}options\.update/);
+  assert.doesNotMatch(script, /ArgumentList @\("--silent", "--dir", \$installRoot/);
 });

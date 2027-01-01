@@ -1,1066 +1,119 @@
 /**
- * ByMeVPN Desktop Client - Production Frontend Engine
- * Parity: ByMeVPN Android V2 & Windows Architecture
+ * ByMeVPN Desktop Client
+ * Product behavior and visual baseline: ByMeVPN Android V2
  */
 
-// Safe Tauri IPC Bridge
-const invoke = async (cmd, args = {}) => {
-  const invoker =
-    window.__TAURI__?.core?.invoke ||
-    window.__TAURI__?.invoke ||
-    window.__TAURI_INTERNALS__?.invoke;
-  if (invoker) {
-    return await invoker(cmd, args);
-  }
-  // Production must never silently simulate auth, settings or VPN connection.
-  // The dedicated qa-preview/ build has its own fixtures and does not ship.
-  throw new Error('Приложение ByMeVPN должно быть открыто через Windows-клиент.');
-};
+const invoke = window.ByMeVPNInvoke;
 
 // State Store
-const state = {
-  user: null,
-  subscription: null,
-  devices: [],
-  servers: [],
-  latencyRefreshing: false,
-  measurementsAt: 0,
-  selectedServer: {
-    code: 'auto',
-    name: 'Автоматически',
-    country: '',
-    flag: '🌐',
-    ping: 0
-  },
-  autoSelectedServer: null,
-  selectedDevicesCount: 2,
-  selectedPlanCode: 'month',
-  vpnConnected: false,
-  connectedSeconds: 0,
-  metrics: {
-    download_mbps: 0,
-    upload_mbps: 0,
-    ping_ms: 0
-  },
-  connectionBusy: false,
-  cancelRequested: false,
-  updateInstalling: false,
-  serverSwitchBusy: false,
-  vpnSequence: 0,
-  connectionError: null,
-  authBusy: false,
-  sessionEpoch: 0,
-  vpnVerified: false,
-  vpnPhase: "idle",
-  pollBusy: false,
-  pollFailures: 0,
-  statusMisses: 0,
-  catalogReady: false,
-  pricingLoading: false,
-  pricingLoadError: '',
-  serversStale: false,
-  devicesSupported: false,
-  devicesLoaded: false,
-  devicesUnavailable: false,
-  devicesRefreshing: false,
-  devicesRefreshGeneration: 0,
-  availableDeviceCounts: [],
-  paymentBusy: false,
-  renewalBusy: false,
-  renewalRefreshing: false,
-  renewalChecked: false,
-  renewalGeneration: null,
-  renewalCanEnable: false,
-  trialBusy: false,
-  trialPreparing: false,
-  trialError: '',
-  trialPageChecking: false,
-  trialReturnTab: 'tab-account',
-  trialOffer: null,
-  trialPayBusy: false,
-  trialPaymentStarted: false,
-  trialAutoRenew: null,
-  whitelistLoading: false,
-  whitelistPurchaseEnabled: false,
-  whitelistPackages: [],
-  whitelistSelectedGb: 20,
-  whitelistPaying: false,
-  whitelistChecking: false,
-  whitelistOrderId: null,
-  whitelistPaymentUrl: null,
-  whitelistPaymentStatus: null,
-  whitelistProfileUrl: null,
-  whitelistError: '',
-  whitelistRequestId: null,
-  pricingReturnTab: 'tab-home',
-  supportReturnTab: 'tab-account',
-  splitApps: [],
-  splitAppsLoaded: false,
-  splitAppsLoading: false,
-  splitQuery: '',
-  splitPending: false,
-  subscriptionRefreshCount: 0,
-  pendingCheckout: null,
-  preferredServerCode: 'auto',
-  settings: {
-    autoStart: false,
-    autoConnect: false,
-    stayConnectedInBackground: true,
-    bypassRu: true,
-    splitTunneling: false,
-    splitTunnelingApps: [],
-    adBlock: 'recommended',
-    dnsMode: 'cloudflare',
-    killSwitch: false,
-    language: 'system',
-    favoriteServers: []
-  },
-  connectStartedAt: 0,
-  lastConnectMs: 0,
-  drops: 0,
-  recoveries: 0,
-  repairBusy: false,
-  killSwitchStatus: null,
-  currentTab: 'tab-home',
-  serverSearchQuery: '',
-  activeAccountId: null,
-  timerInterval: null,
-  pollInterval: null
-};
+const state = window.ByMeVPNState;
 
-const SERVER_CATALOG_RETRY_DELAYS_MS = [8_000, 30_000];
-let serverCatalogInFlight = null;
-let serverCatalogRetryTimer = null;
-let serverCatalogRetryAttempt = 0;
-let serverCatalogRetryOwner = null;
-let serverLatencyAutoAttemptAt = 0;
+const autoReconnectController = typeof window.ByMeVpnAutoReconnect === 'function'
+  ? new window.ByMeVpnAutoReconnect({
+    isEnabled: () => state.settings.autoReconnect === true,
+    isConnected: () => state.vpnConnected === true,
+    isBusy: () => state.connectionBusy || state.serverSwitchBusy,
+    isEligible: () => Boolean(state.user) &&
+      ['active', 'trial', 'grace'].includes(state.subscription?.status) &&
+      !subscriptionExpired(state.subscription),
+    checkStatus: () => checkVpnStatus(),
+    reconnect: () => toggleVpn(false, true),
+    onRetry: () => {
+      state.connectionError = uiText(I18N.ru.auto_reconnect_retry, I18N.en.auto_reconnect_retry);
+      updateVpnUi();
+    },
+    onStopped: reason => {
+      state.autoReconnectPending = false;
+      if (state.vpnConnected) {
+        state.connectionError = null;
+      } else if (reason === 'ineligible' &&
+          state.connectionError === I18N.ru.auto_reconnect_retry) {
+        state.connectionError = uiText(I18N.ru.auto_reconnect_manual, I18N.en.auto_reconnect_manual);
+      }
+      updateVpnUi();
+    }
+  })
+  : { start: () => false, cancel: () => false };
+
 // Measurements held in state can outlive the native ten-minute cache when the
 // window stays open. Treat them as stale so automatic selection does not pick
 // a node that is no longer the fastest.
-const AUTOMATIC_MEASUREMENT_TTL_MS = 10 * 60 * 1000;
 
-// Prices are strictly hydrated from the authenticated API. No local fake offers.
-const PRICING_MATRIX = { 2: {}, 5: {}, 10: {} };
+
+const catalogController = window.ByMeVPNCatalogController.create({
+  state,
+  invoke,
+  uiText,
+  showToast,
+  updatePricingMatrixUi,
+  profileSelection,
+  chooseAutomaticServer,
+  syncProfileButtons,
+  renderServersList,
+  updateVpnUi,
+  subscriptionExpired,
+  storage: typeof localStorage !== 'undefined' ? localStorage : window.localStorage,
+  setTimeout,
+  clearTimeout
+});
+const PRICING_MATRIX = catalogController.pricingMatrix;
+const VERIFIED_PLAN_TYPES = window.ByMeVPNBillingPresentation.planTypes;
+
+// Kept as wrappers for existing screen handlers; all stateful catalog behavior
+// lives in the feature controller.
+function loadAvailableServers(options = {}) {
+  return catalogController.loadAvailableServers(options);
+}
+
+function clearServerCatalogRetry() {
+  return catalogController.clearServerCatalogRetry();
+}
+
+function scheduleServerCatalogRetry(epoch, accountId) {
+  return catalogController.scheduleServerCatalogRetry(epoch, accountId);
+}
+
+function fetchServerCatalog(epoch, options) {
+  return catalogController.fetchServerCatalog(epoch, options);
+}
+
+function serverCatalogErrorMessage(error) {
+  return catalogController.serverCatalogErrorMessage(error);
+}
+
+function sanitizeCachedServerCatalog(value, fresh = false) {
+  return catalogController.sanitizeCachedServerCatalog(value, fresh);
+}
+
+function readServerCatalogCache() {
+  return catalogController.readServerCatalogCache();
+}
+
+function saveServerCatalogCache(servers) {
+  return catalogController.saveServerCatalogCache(servers);
+}
+
+function loadPricingCatalog() {
+  return catalogController.loadPricingCatalog();
+}
+
+function pricingCatalogErrorMessage(error) {
+  return catalogController.pricingCatalogErrorMessage(error);
+}
+
+Object.defineProperty(globalThis, 'serverCatalogRetryTimer', {
+  configurable: true,
+  get: () => catalogController.serverCatalogRetryTimer
+});
+if (window !== globalThis) {
+  Object.defineProperty(window, 'serverCatalogRetryTimer', {
+    configurable: true,
+    get: () => catalogController.serverCatalogRetryTimer
+  });
+}
 
 // Translations Dictionary (RU / EN)
-const I18N = {
-  ru: {
-    trial_description_short: "7 дней полного доступа за 10 ₽ через ЮKassa в приложении.",
-    paywall_premium: "ПРЕМИУМ",
-    gift_three_months: "+ 3 в подарок",
-    duration_30days: "30 дней",
-    back_to_settings: "Назад к настройкам",
-    back: "Назад",
-    telegram_opened_bot: "Откройте Telegram-бота",
-    telegram_finish_login: "Нажмите START или подтвердите вход в боте.",
-    trial_activate_three: "Оформить 7 дней за 10 ₽",
-    trial_page_title: "Пробный доступ",
-    trial_page_heading: "7 дней за 10 ₽",
-    trial_page_description: "Полный доступ на 7 дней для 2 устройств. Оплата проходит напрямую через защищённую страницу ЮKassa — Telegram для покупки не нужен.",
-    trial_page_used_heading: "Пробный период использован",
-    trial_page_used_note: "Предложение можно использовать один раз. Выберите основной тариф, чтобы продолжить пользоваться ByMeVPN.",
-    trial_page_activate: "Оплатить 10 ₽",
-    trial_page_activating: "Создаём счёт…",
-    trial_page_plans: "Посмотреть тарифы",
-    trial_feature_1: "7 дней доступа за 10 ₽",
-    trial_feature_2: "До 2 устройств",
-    trial_feature_3: "Все доступные серверы и протоколы",
-    trial_feature_4: "ЮKassa: автопродление 119 ₽ за 30 дней только при явном согласии.",
-    trial_payment_via: "Оплата через ЮKassa",
-    trial_consent_text: "Согласен на автопродление: 119 ₽ за каждые следующие 30 дней. Отключить можно в настройках подписки.",
-    trial_pay_action: "Оплатить 10 ₽",
-    trial_check_action: "Проверить статус оплаты",
-    trial_perk_devices: "До 2 устройств",
-    trial_perk_yookassa: "Оплата 10 ₽ через ЮKassa в приложении",
-    trial_active_title: "Подписка активна",
-    trial_checking_title: "Проверяем предложение",
-    trial_unavailable_title: "Пробный период недоступен",
-    whitelist_title: "Белые списки",
-    whitelist_desc: "Дополнительный трафик для сервисов из белых списков.",
-    whitelist_pay_note: "Оплата напрямую через ЮKassa.",
-    whitelist_need_plan: "Покупка пакета доступна после оформления основной подписки ByMeVPN.",
-    whitelist_disabled: "Покупка из приложения пока не включена на сервере.",
-    whitelist_pay_action: "Оплатить пакет",
-    whitelist_check_action: "Проверить статус оплаты",
-    whitelist_open_payment: "Открыть страницу оплаты",
-    whitelist_open_profile: "Профиль пакета готов. Открыть ссылку",
-    whitelist_buy_again: "Купить ещё пакет",
-    whitelist_choose_plan: "Выбрать основную подписку",
-    whitelist_preparing: "Создаём счёт…",
-    whitelist_paid: "Пакет оплачен и активирован.",
-    whitelist_review: "Платёж проверяется поддержкой. Не оплачивайте повторно.",
-    whitelist_return: "После оплаты вернитесь сюда и проверьте статус.",
-    whitelist_loading: "Загружаем пакеты…",
-    whitelist_load_error: "Не удалось загрузить пакеты.",
-    account_manage_whitelist: "Белые списки",
-    account_manage_whitelist_desc: "Пакеты 10–100 ГБ · от 39 ₽",
-    new_year_countdown: "До Нового года",
-    new_year_days: "дн",
-    new_year_hours: "ч",
-    new_year_minutes: "мин",
-    new_year_title: "С Новым годом!",
-    new_year_note: "Спасибо, что вы с ByMeVPN.",
-    new_year_window_note: "Пусть этот год начнётся ярко.",
-    flyby_caption_1: "С наступающим!",
-    flyby_caption_2: "Скорость. Анонимность. Честность.",
-    flyby_caption_3: "ByMeVPN — всегда на связи",
-    back_to_account: "Назад к аккаунту",
-    settings_headline: "Приложение работает за вас.",
-    settings_intro: "Основные настройки уже подобраны. При желании их можно изменить.",
-    settings_connection_label: "Подключение",
-    settings_language_section: "Язык приложения",
-    settings_advanced_section: "Дополнительно",
-    settings_default_tip: "Не уверены, что выбрать? Оставьте настройки по умолчанию.",
-    settings_more_title: "Расширенные настройки",
-    settings_more_desc: "DNS, исключения приложений, уведомления",
-    back_to_advanced: "Назад к настройкам",
-    split_page_title: "Раздельное туннелирование",
-    split_title: "Раздельное туннелирование",
-    split_summary_off: "Исключить приложения из VPN",
-    split_toggle_title: "Исключения для приложений",
-    split_toggle_desc: "Отмеченные приложения идут напрямую без VPN",
-    split_pending_text: "Переподключите VPN, чтобы применить список",
-    split_pending_action: "Обновить",
-    split_reset: "Сбросить",
-    split_search_placeholder: "Поиск приложения…",
-    advanced_desktop_title: "Настройки Windows",
-    advanced_desktop_intro: "Дополнительные параметры для компьютера.",
-    window_minimize: "Свернуть",
-    window_maximize: "Развернуть",
-    window_close: "Закрыть",
-    window_hide_tray: "Свернуть в область уведомлений",
-    vpn_toggle_label: "Переключить VPN",
-    routing_settings_tooltip: "Настройки маршрутизации",
-    trial_badge_simple: "3 ДНЯ БЕСПЛАТНО",
-    trial_try_byme: "Попробуйте ByMeVPN бесплатно",
-    trial_no_card: "БЕЗ ПРИВЯЗКИ КАРТЫ",
-    trial_try_three: "Попробуйте 3 дня бесплатно",
-    trial_all_locations: "Полный доступ ко всем локациям для новых пользователей",
-    trial_no_cancel: "Все серверы сразу • Без оплаты и карты",
-    background_unavailable_tip: "Открыть ByMeVPN можно из области уведомлений Windows",
-    killswitch_unavailable_tip: "Аварийная защита работает в приложении ByMeVPN для Windows",
-    renewal_intro: "Отключение автопродления не отменяет уже оплаченную подписку. Чтобы подключить его, оформите оплату в приложении и разрешите сохранение способа оплаты.",
-    renewal_billing_unavailable: "Дата следующего списания, сумма и привязанная карта не предоставляются текущим API приложения. Мы не показываем неподтверждённые данные.",
-    renewal_status_prefix: "Статус:",
-    renewal_checking: "Проверяем…",
-    renewal_status_on: "Включено",
-    renewal_status_off: "Отключено",
-    renewal_unavailable: "Не удалось проверить",
-    renewal_enable: "Включить автопродление",
-    renewal_setup_telegram: "Перейти к тарифам",
-    renewal_saved_method_hint: "Для автопродления нужен ранее сохранённый способ оплаты с вашим согласием.",
-    renewal_refreshing: "Обновляем…",
-    support_contact_desc: "Напишите нам о проблеме или задайте вопрос по работе ByMeVPN.",
-    support_contact_telegram: "Написать в поддержку",
-    support_contact_email: "Написать по email",
-    support_telegram_unavailable: "Не удалось открыть Telegram. Напишите на support@bymevpn.com.",
-    support_email_copied: "Адрес поддержки скопирован: support@bymevpn.com",
-    support_mail_unavailable: "Не удалось открыть почту. Адрес поддержки: support@bymevpn.com.",
-    devices_upgrade_title: "Нужно больше устройств?",
-    devices_upgrade_action: "Выбрать тариф",
-    devices_other_label: "ДРУГИЕ УСТРОЙСТВА",
-    devices_unavailable_title: "Список устройств временно недоступен",
-    devices_unavailable_desc: "Мы не меняли лимит и не удаляли устройства. Повторите загрузку.",
-    devices_retry: "Повторить",
-    devices_retry_loading: "Загружаем…",
-    devices_current_name: "Компьютер с Windows",
-    devices_current_details: "Windows · это устройство",
-    devices_current_confirmed: "Это устройство",
-    devices_current_pending: "Ещё не подтверждено сервером",
-    devices_progress_label: "Использование лимита устройств",
-    devices_loading_hint: "Загружаем список устройств с сервера.",
-    devices_no_registered: "Зарегистрированных устройств пока нет.",
-    devices_only_current: "Пока отображается только это устройство.",
-    devices_hint_unavailable: "Не удалось получить подтверждённый список с сервера.",
-    devices_upgrade_limit_title: "ЛИМИТ УСТРОЙСТВ ДОСТИГНУТ",
-    devices_upgrade_needed_title: "НУЖНО БОЛЬШЕ УСТРОЙСТВ?",
-    devices_upgrade_help: "Лимит можно увеличить, выбрав тариф на 5 или 10 устройств в приложении.",
-    devices_upgrade_bot_hint: "В боте откройте подписку → Мои устройства → Увеличить лимит.",
-    devices_add_title: "ДОБАВИТЬ УСТРОЙСТВО",
-    devices_add_desc: "Войдите в ByMeVPN на другом устройстве с тем же аккаунтом. Оно появится здесь после регистрации на сервере.",
-    support_feedback_title: "Нашли баг или есть идея?",
-    support_feedback_row: "Написать в поддержку",
-    support_feedback_row_desc: "За найденный баг или принятую идею — дни VPN в подарок",
-    support_info: "Информация",
-    support_about: "О приложении",
-    support_about_desc: "Версия и контакты",
-    support_legal: "Документы и приватность",
-    support_legal_desc: "Условия использования",
-    support_open_telegram: "Написать в поддержку",
-    paywall_activate_title: "Активируйте ByMeVPN",
-    paywall_trial_desc: "Без привязки карты • Все серверы сразу",
-    paywall_choose_plan: "Или выберите тариф:",
-    paywall_pay_yookassa: "Оплатить через ЮKassa",
-    paywall_pay_telegram: "Оплатить через Telegram-бота",
-    telegram_auth_confirm: "Подтвердите вход в Telegram-боте",
-    telegram_auth_open: "Открыть бота в Telegram",
-    paywall_12months: "12 месяцев",
-    paywall_1month: "1 месяц",
-    system_language: 'Системный',
-    subpage_devices_title: "Мои устройства",
-    devices_of: "из",
-    devices_stat_hint: "Количество подключённых устройств ограничено вашим тарифом.",
-    renewal_title: "Автопродление",
-    renewal_cancel: "Отключить автопродление",
-    renewal_refresh: "Обновить статус",
-    renewal_enable_confirm_title: "Включить автопродление?",
-    renewal_enable_confirm_desc: "Будут использованы только ранее сохранённый способ оплаты и данное вами согласие. Списание произойдёт при продлении подписки. Отключить можно в любой момент.",
-    renewal_enable_confirm_action: "Включить",
-    renewal_cancel_confirm_title: "Отключить автопродление?",
-    renewal_cancel_confirm_desc: "Следующего автоматического списания не будет. Оплаченный доступ сохранится до конца срока.",
-    renewal_cancel_confirm_action: "Отключить",
-    support_page_title: "Помощь",
-    support_hero_title: "Мы рядом, если\nнужна помощь",
-    support_resources: "Полезное",
-    support_footer: "Поддержка ByMeVPN",
-    error_support_title: "Не получается подключиться?",
-    error_support_desc: "Напишите нам — поможем разобраться",
-    support_news_title: "Новости ByMeVPN",
-    support_news_desc: "Обновления и новые локации",
-    support_fix_title: "Если VPN не работает",
-    support_repair_title: "Починить VPN",
-    support_repair_desc: "Восстановит сеть и соединение",
-    support_report_title: "Отчёт для поддержки",
-    support_report_desc: "Технические данные без паролей и ключей",
-    support_report_hint: "Отправьте этот текст в поддержку. Паролей, ключей и адресов серверов здесь нет.",
-    support_report_copy: "Скопировать",
-    support_report_close: "Закрыть",
-    advanced_page_title: "Дополнительные настройки",
-    advanced_engine_title: "Параметры Xray и Wintun",
-    advanced_engine_desc: "Сведения о системном VPN-туннеле",
-    advanced_driver_title: "Сетевой драйвер Wintun",
-    advanced_driver_desc: "Драйвер TUN для Windows x64",
-    advanced_dns_wfp_title: "Защита DNS (WFP)",
-    advanced_dns_wfp_desc: "Работа DNS зависит от маршрутов Windows; требуется проверка",
-    advanced_unverified: "Не проверено",
-    advanced_route_title: "Маршрут к VPN-серверу",
-    advanced_route_desc: "Прямое соединение с VPN-сервером, чтобы избежать зацикливания",
-    advanced_configured: "Настроено в Xray",
-    advanced_lan_title: "Локальные сети напрямую",
-    advanced_lan_desc: "Частные IP-адреса открываются напрямую",
-    paywall_speed_claim: "Скорость зависит от сети и сервера",
-    paywall_dns_claim: "DNS-фильтрация зависит от выбранного режима",
-    paywall_subtitle_safe: "Доступ к совместимым VPN-серверам без сложной настройки",
-
-    no_plan_title_line1: "VPN для ваших устройств",
-    account_subscription_eyebrow: "ПОДПИСКА BYMEVPN",
-    account_days_suffix: " дн.",
-    account_days_caption: "до окончания доступа",
-    account_your_plan: "Ваш тариф",
-    account_renew_subscription: "Продлить подписку",
-    account_access_eyebrow: "ВАШ ДОСТУП",
-    account_inactive_title: "Подписка не активна",
-    account_inactive_desc: "Выберите тариф, чтобы подключиться к ByMeVPN.",
-    account_free_trial: "Оформить 7 дней за 10 ₽",
-    account_view_plans: "Посмотреть тарифы",
-    account_management_section: "Управление",
-    account_manage_plans: "Тарифы и оплата",
-    account_manage_plans_desc: "Выбрать или продлить тариф",
-    account_settings_subtitle: "Данные профиля, выход и удаление",
-    account_manage_renewal: "Автопродление",
-    account_manage_renewal_desc: "Посмотреть статус и управлять",
-    account_settings_overline: "ВАШ ПРОФИЛЬ",
-    account_settings_intro: "Данные профиля и управление аккаунтом",
-    account_settings_identity: "Профиль",
-    account_settings_billing: "Подписка",
-    account_field_name: "Имя",
-    account_field_email: "Email",
-    account_settings_app: "Приложение",
-    account_settings_help: "Помощь",
-    account_settings_security: "Безопасность",
-    account_settings_refresh_desc: "Получить актуальные данные аккаунта",
-    account_settings_copy_desc: "Идентификатор для поддержки",
-    account_settings_billing_desc: "Статус и условия продления",
-    account_settings_app_desc: "Подключение, язык и параметры",
-    account_settings_advanced_desc: "Сеть, маршруты и диагностика",
-    account_settings_help_desc: "Связаться со службой поддержки",
-    account_settings_logout_desc: "Завершить текущий сеанс",
-    account_password_reset: "Сменить пароль",
-    account_password_reset_desc: "Получить ссылку на почту",
-    account_settings_delete_desc: "Удалить аккаунт и доступ к VPN",
-    language_short_title: "Язык",
-    language_dialog_title: "Язык приложения",
-    language_dialog_desc: "Выберите язык приложения.",
-    pricing_choose_plan: "Выберите тариф",
-    pricing_one_plan: "Одна подписка для всех ваших устройств",
-    pricing_devices_kicker: "СКОЛЬКО УСТРОЙСТВ?",
-    pricing_term_kicker: "СРОК ПОДПИСКИ",
-    pricing_payment_kicker: "СПОСОБ ОПЛАТЫ",
-    pricing_payment_method: "Карта или СБП через ЮKassa",
-    pricing_retry: "Повторить загрузку",
-    pricing_total: "К оплате сейчас",
-    pricing_price_unconfirmed: "Цена не подтверждена",
-    pricing_pay_action: "Оплатить",
-    pricing_secure: "Безопасная оплата через ЮKassa",
-    server_sheet_title: "Серверы",
-    server_sheet_desc: "Выберите страну или доверьтесь автоматике.",
-    server_sheet_footnote: "Отображаются только серверы, доступные по вашей подписке.",
-    server_measure_latency: "Проверить задержку",
-    server_latency_checking: "Проверяем…",
-    server_latency_help: "Задержка — это время ответа самого сервера. VPN включать не нужно.",
-    home_connection_kicker: "ВАШЕ ПОДКЛЮЧЕНИЕ",
-    vpn_unverified_help: "VPN подключён, но сайты не открываются. Попробуйте другую страну или проверьте соединение.",
-    vpn_health_action: "Проверить снова",
-    vpn_health_title: "Проверка подключения",
-    vpn_health_desc: "Проверка выполняется локально. Пароли и ключи не отображаются.",
-    vpn_health_refresh: "Проверить повторно",
-    service_title: "Служба VPN",
-    service_checking: "Проверяем состояние…",
-    service_unavailable: "Служба VPN недоступна. Переустановите приложение.",
-    service_ready: "готова к подключению",
-    service_connected: "соединение установлено",
-    service_failed: "соединение не работает",
-    service_ipv4_inside: "IPv4 через VPN",
-    service_ipv4_outside: "IPv4 не защищён",
-    service_ipv6_inside: "IPv6 защищён",
-    service_ipv6_outside: "IPv6 без защиты",
-    service_dns_inside: "DNS через VPN",
-    service_dns_outside: "DNS не подтверждён",
-    diagnostics_copy: "Скопировать отчёт",
-    diagnostics_copied: "Отчёт скопирован. В нём нет ключей и личных данных.",
-    diagnostics_copy_failed: "Не удалось скопировать отчёт.",
-    diagnostics_logs: "Открыть журнал",
-    home_location_title: "ТЕКУЩЕЕ МЕСТОПОЛОЖЕНИЕ",
-    home_server_connected: "Подключено",
-    no_plan_title_line2: "Одно касание.",
-    no_plan_desc: "Подключайтесь, когда вам нужен VPN.",
-    no_plan_perk_connection: "VPN-подключение",
-    no_plan_perk_simple: "Простое управление",
-    no_plan_trial_badge: "7 ДНЕЙ ЗА 10 ₽",
-    no_plan_trial_heading: "7 дней за 10 ₽",
-    no_plan_trial_desc: "7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.",
-    no_plan_trial_button: "Оформить за 10 ₽",
-    no_plan_pricing_button: "Посмотреть все тарифы",
-    no_plan_telegram_restore: "Подписка оформлена в Telegram? Войти через Telegram",
-    trial_success_title: "Оплата подтверждена!",
-    trial_success_desc: "Вам доступны 7 дней ByMeVPN. Приятного пользования!",
-    trial_success_servers_pending: "Список серверов обновляется — он появится на главном экране.",
-    trial_success_continue: "К подключению",
-    pay_telegram_bot: "Оплатить через Telegram-бота",
-    feature_speed_title: "Скорость зависит от сервера и сети",
-    feature_speed_desc: "Реальная скорость зависит от вашего подключения",
-    feature_protocol_title: "VLESS + Reality",
-    feature_protocol_desc: "Доступен на совместимых серверах Windows",
-    feature_adblock_title: "Блокировка рекламы",
-    feature_adblock_desc: "Выберите режим фильтрации в настройках",
-    feature_devices_title: "Тарифы на 2, 5 и 10 устройств",
-    feature_devices_desc: "Лимит зависит от выбранного тарифа",
-    refresh_servers: "Обновить серверы",
-    terms_prefix: "Нажимая «Оплатить», вы соглашаетесь с ",
-    terms_link: "Условиями использования",
-    terms_and: " и ",
-    privacy_link: "Политикой конфиденциальности",
-    email_placeholder: "Email",
-    password_placeholder: "Пароль",
-    new_password_placeholder: "Придумайте пароль",
-    repeat_password_placeholder: "Повторите пароль",
-    name_placeholder: "Имя пользователя",
-    server_search_placeholder: "Поиск сервера или страны...",
-    dns_title: 'DNS-провайдер',
-    dns_desc: 'Изменения применятся при следующем подключении VPN',
-    autoconnect_title: 'Подключаться автоматически',
-    autoconnect_desc: 'Автоматически включать VPN после входа в приложение, если подписка активна',
-    account_settings_title: 'Аккаунт и безопасность',
-    account_refresh: 'Обновить данные',
-    account_copy_id: 'Скопировать ID',
-    account_id_label: 'ID аккаунта',
-    account_id_copied: 'ID аккаунта скопирован',
-    account_id_copy_failed: 'Не удалось скопировать ID аккаунта',
-    account_app_settings: 'Настройки приложения',
-    account_advanced: 'Дополнительные настройки',
-    slogan: 'Скорость. Анонимность. Честность.',
-    perk_fast: 'Быстрое подключение',
-    perk_easy: 'Простое управление',
-    auth_login_slogan: 'Вход или регистрация',
-    auth_register_slogan: 'Создайте защищенный аккаунт',
-    auth_telegram_title: 'Войти через Telegram',
-    auth_telegram_desc: 'Подтвердите вход в боте. Для восстановления подписки используйте прежний Telegram-аккаунт.',
-    auth_telegram_continue: 'Продолжить через Telegram',
-    auth_retry_session: 'Повторить проверку аккаунта',
-    auth_register_divider: 'ИЛИ ПО ПОЧТЕ',
-    auth_already_registered: 'Уже есть аккаунт?',
-    auth_reset_title: 'Восстановление пароля',
-    auth_reset_success: 'Если аккаунт с этим email существует, мы отправим ссылку для смены пароля.',
-    auth_reset_intro: 'Введите email аккаунта. Ссылка придёт на почту.',
-    auth_reset_send: 'Отправить',
-    login_title: 'Вход',
-    reset_password: 'Забыли пароль?',
-    login_subtitle: 'Войдите в свой аккаунт ByMeVPN',
-    continue_google: 'Продолжить с Google',
-    or_email: 'или',
-    get_code: 'Получить код',
-    sign_in: 'Войти',
-    tg_prompt: 'Уже пользовались через Telegram-бота?',
-    tg_login_btn: 'Продолжить с Telegram',
-    no_account: 'Нет аккаунта?',
-    register_link: 'Зарегистрироваться ›',
-    register_title: 'Регистрация',
-    register_subtitle: 'Создайте аккаунт ByMeVPN',
-    create_account: 'Создать аккаунт',
-    have_account: 'Есть аккаунт?',
-    login_link: 'Войти ›',
-    nav_connection: 'Главная',
-    nav_account: 'Аккаунт',
-    nav_settings: 'Настройки',
-    protection_active: 'VPN подключён',
-    vpn_connected: 'VPN подключён',
-    conn_secured: 'Соединение установлено',
-    download: 'Скачивание',
-    upload: 'Отправка',
-    latency: 'Задержка',
-    card_server: 'Сервер',
-    card_sub: 'Подписка',
-    change_server: 'Сменить сервер',
-    active: 'Активна',
-    manage_sub: 'Управлять',
-    ru_bypass_label: 'Российские сервисы работают напрямую',
-    vpn_off: 'VPN выключен',
-    vpn_off_desc: 'Нажмите, чтобы подключиться',
-    connect: 'Подключиться',
-    disconnect: 'Отключить',
-    try_bymevpn: 'Попробовать ByMeVPN',
-    trial_perks: '3 дня полного доступа ко всем серверам без ограничений скорости. Без привязки карты.',
-    activate_1rub: 'Попробовать бесплатно',
-    view_all_plans: 'Посмотреть все тарифы ›',
-    trial_access_headline: 'Бесплатный пробный доступ',
-    trial_for_new: '7 дней полного доступа за 10 ₽ для новых пользователей',
-    trial_then_price: '0 ₽ к списанию • Без привязки банковской карты',
-    select_device_count: 'Выберите количество устройств',
-    devices_2: '2 устройства',
-    devices_5: '5 устройств',
-    devices_10: '10 устройств',
-    plan_1m: '1 месяц',
-    plan_3m: '3 месяца',
-    plan_6m: '6 месяцев',
-    plan_12m: '12 месяцев',
-    plus_1_gift: '+ 1 в подарок',
-    plus_2_gift: '+ 2 в подарок',
-    plus_3_gift: '+ 3 в подарок',
-    best_price: 'ЛУЧШАЯ ЦЕНА',
-    pay_via_yookassa: 'Оплатить через ЮKassa',
-    payment_methods_text: 'СБП, карты, SberPay, T-Pay',
-    auto_renew_note: 'Проверьте условия продления перед оплатой. Управляйте автопродлением в разделе «Аккаунт».',
-    terms_agreement: 'Нажимая «Оплатить», вы соглашаетесь с Условиями использования и Политикой конфиденциальности.',
-    back: 'Назад',
-    server_auto: 'Автоматически',
-    server_auto_desc: 'Подберём сервер с наименьшей задержкой',
-    profile_fastest: 'Авто · Самый быстрый',
-    profile_mobile: 'Авто · Мобильный интернет',
-    profile_mobile_desc: 'Устойчивее при раздаче с телефона',
-    ad_block_title: 'Блокировка рекламы',
-    ad_block_desc: 'Убирает рекламу и трекеры на всех серверах',
-    available_servers: 'СТРАНЫ',
-    autorenew_on: 'Статус автопродления',
-    renew: 'Продлить',
-    manage_subscription: 'Управлять подпиской',
-    devices: 'Устройства',
-    this_pc: 'Windows • Этот компьютер',
-    online: 'Онлайн',
-    current_device: 'Текущее устройство',
-    seen_hours: 'Был(а) 2 часа назад',
-    seen_days: 'Был(а) 3 дня назад',
-    support_title: 'Поддержка',
-    support_desc: 'Если у вас возникли вопросы или нужна помощь — мы всегда рядом.',
-    write_support: 'Написать в поддержку',
-    logout: 'Выйти из аккаунта',
-    delete_account: 'Удалить аккаунт',
-    set_general_title: 'Основное',
-    set_general_desc: 'Удобная работа с ByMeVPN',
-    autostart_title: 'Запускать вместе с системой',
-    autostart_desc: 'ByMeVPN будет включаться автоматически при запуске компьютера',
-    background_title: 'Оставаться подключённым в фоне',
-    background_desc: 'Закрытие окна скроет приложение в область уведомлений и оставит VPN включённым.',
-    update_check_title: 'Проверить обновления',
-    update_check_idle: 'Установлена последняя версия',
-    update_check_action: 'Проверить',
-    bypass_title: 'Российские сайты напрямую',
-    bypass_desc: 'Локальные сайты открываются без VPN',
-    set_security_title: 'Комфорт и защита',
-    set_security_desc: 'Больше свободы и безопасности в интернете',
-    adblock_title: 'Блокировка рекламы',
-    adblock_desc: 'Убирает рекламу на сайтах и в приложениях',
-    adblock_off: 'Выкл.',
-    adblock_basic: 'Базовая',
-    adblock_recommended: 'Рекомендуется',
-    killswitch_title: 'Аварийная защита',
-    killswitch_desc: 'Проверяем состояние…',
-    killswitch_off: 'Выключена. Обычный интернет работает как всегда.',
-    killswitch_arming: 'Готовим защиту…',
-    killswitch_active: 'Включена: обход VPN заблокирован.',
-    killswitch_recovering: 'Восстанавливаем защиту…',
-    killswitch_failed: 'Не удалось включить защиту.',
-    killswitch_recovery: 'Нужно восстановить защиту.',
-    killswitch_unavailable: 'Служба защиты недоступна. Переустановите ByMeVPN.',
-    support_info_title: 'Поддержка и информация',
-    support_info_desc: 'Мы всегда рядом',
-    tile_telegram: 'Поддержка в Telegram',
-    tile_privacy: 'Политика конфиденциальности',
-    tile_terms: 'Условия использования',
-    app_language: 'Язык приложения',
-    tg_modal_title: 'Вход через Telegram',
-    google_modal_title: 'Вход через Google',
-    cancel: 'Отмена',
-    confirm: 'Подтвердить'
-  },
-  en: {
-    trial_description_short: "7 days of full access for 10 RUB through YooKassa in the app.",
-    paywall_premium: "PREMIUM",
-    gift_three_months: "+ 3 bonus months",
-    duration_30days: "30 days",
-    back_to_settings: "Back to settings",
-    back: "Back",
-    telegram_opened_bot: "Open Telegram bot",
-    telegram_finish_login: "Press START or confirm the sign-in in the bot.",
-    trial_activate_three: "Get 7 days for 10 RUB",
-    trial_page_title: "Introductory offer",
-    trial_page_heading: "7 days for 10 RUB",
-    trial_page_description: "Full access for 7 days on 2 devices. Payment opens directly through YooKassa secure checkout; Telegram is not required.",
-    trial_page_used_heading: "Introductory offer used",
-    trial_page_used_note: "The introductory offer is available once. Choose a regular plan to continue using ByMeVPN.",
-    trial_page_activate: "Pay 10 RUB",
-    trial_page_activating: "Preparing payment…",
-    trial_page_plans: "View plans",
-    trial_feature_1: "7 days of access for 10 RUB",
-    trial_feature_2: "Up to 2 devices",
-    trial_feature_3: "All available servers and protocols",
-    trial_feature_4: "YooKassa: renewal at 119 RUB per 30 days only with explicit consent.",
-    trial_payment_via: "Payment via YooKassa",
-    trial_consent_text: "I agree to auto-renewal at 119 RUB every following 30 days. It can be cancelled in subscription settings.",
-    trial_pay_action: "Pay 10 RUB",
-    trial_check_action: "Check payment status",
-    trial_perk_devices: "Up to 2 devices",
-    trial_perk_yookassa: "Pay 10 RUB through YooKassa in the app",
-    trial_active_title: "Subscription active",
-    trial_checking_title: "Checking offer",
-    trial_unavailable_title: "Offer unavailable",
-    whitelist_title: "Allowlist traffic",
-    whitelist_desc: "Additional traffic for services available through mobile network allowlists.",
-    whitelist_pay_note: "Direct payment through YooKassa.",
-    whitelist_need_plan: "A package can be purchased after activating a regular ByMeVPN subscription.",
-    whitelist_disabled: "In-app purchases have not been enabled on the server yet.",
-    whitelist_pay_action: "Pay for package",
-    whitelist_check_action: "Check payment status",
-    whitelist_open_payment: "Open payment page",
-    whitelist_open_profile: "Package profile is ready. Open link",
-    whitelist_buy_again: "Buy another package",
-    whitelist_choose_plan: "Choose a main subscription",
-    whitelist_preparing: "Preparing payment…",
-    whitelist_paid: "Package paid and activated.",
-    whitelist_review: "Payment is under review. Do not pay again.",
-    whitelist_return: "Return here after payment and check its status.",
-    whitelist_loading: "Loading packages…",
-    whitelist_load_error: "Could not load packages.",
-    account_manage_whitelist: "Allowlist traffic",
-    account_manage_whitelist_desc: "10–100 GB packages · from 39 RUB",
-    new_year_countdown: "New Year in",
-    new_year_days: "d",
-    new_year_hours: "h",
-    new_year_minutes: "min",
-    new_year_title: "Happy New Year!",
-    new_year_note: "Thank you for being with ByMeVPN.",
-    new_year_window_note: "Let the year begin with a little magic.",
-    flyby_caption_1: "Wishing you a bright New Year!",
-    flyby_caption_2: "Speed. Privacy. Honesty.",
-    flyby_caption_3: "ByMeVPN — stay connected",
-    back_to_account: "Back to account",
-    settings_headline: "The app works for you.",
-    settings_intro: "The defaults are ready to use. You can change them here.",
-    settings_connection_label: "Connection",
-    settings_language_section: "App language",
-    settings_advanced_section: "Advanced",
-    settings_default_tip: "Not sure? Keep the default settings.",
-    settings_more_title: "Advanced settings",
-    settings_more_desc: "DNS, split tunneling, notifications",
-    back_to_advanced: "Back to settings",
-    split_page_title: "Split tunneling",
-    split_title: "Split tunneling",
-    split_summary_off: "Bypass VPN for selected apps",
-    split_toggle_title: "App bypass",
-    split_toggle_desc: "Selected apps connect directly without VPN",
-    split_pending_text: "Reconnect VPN to apply updated app rules",
-    split_pending_action: "Reconnect",
-    split_reset: "Reset",
-    split_search_placeholder: "Search apps…",
-    advanced_desktop_title: "Windows settings",
-    advanced_desktop_intro: "More options for your computer.",
-    window_minimize: "Minimize",
-    window_maximize: "Maximize",
-    window_close: "Close",
-    window_hide_tray: "Hide to notification area",
-    vpn_toggle_label: "Toggle VPN",
-    routing_settings_tooltip: "Routing settings",
-    trial_badge_simple: "3 DAYS FREE",
-    trial_try_byme: "Try ByMeVPN for free",
-    trial_no_card: "NO CREDIT CARD",
-    trial_try_three: "Try 3 days free",
-    trial_all_locations: "Access all available locations for new users",
-    trial_no_cancel: "All servers • No payment or card",
-    background_unavailable_tip: "Open ByMeVPN from the Windows notification area",
-    killswitch_unavailable_tip: "The kill switch runs in the ByMeVPN Windows app",
-    renewal_intro: "Turning off auto-renewal does not cancel paid access. To enable it, use the Telegram bot.",
-    renewal_billing_unavailable: "The current app API does not supply the next charge date, amount, or linked card. Unverified billing details are not displayed.",
-    renewal_status_prefix: "Status:",
-    renewal_checking: "Checking…",
-    renewal_status_on: "On",
-    renewal_status_off: "Off",
-    renewal_unavailable: "Could not check",
-    renewal_enable: "Enable auto-renewal",
-    renewal_setup_telegram: "Go to plans",
-    renewal_saved_method_hint: "Auto-renewal requires a previously saved payment method with your consent.",
-    renewal_refreshing: "Refreshing…",
-    support_contact_desc: "Contact us with a question or a problem using ByMeVPN.",
-    support_contact_telegram: "Contact support",
-    support_contact_email: "Contact by email",
-    support_telegram_unavailable: "Could not open Telegram. Email support@bymevpn.com.",
-    support_email_copied: "Support address copied: support@bymevpn.com",
-    support_mail_unavailable: "Could not open an email app. Contact support@bymevpn.com.",
-    devices_upgrade_title: "Need more devices?",
-    devices_upgrade_action: "Choose a plan",
-    devices_other_label: "OTHER DEVICES",
-    devices_unavailable_title: "Device list is temporarily unavailable",
-    devices_unavailable_desc: "Your device limit and registered devices were not changed. Try loading again.",
-    devices_retry: "Retry",
-    devices_retry_loading: "Loading…",
-    devices_current_name: "Windows PC",
-    devices_current_details: "Windows · this device",
-    devices_current_confirmed: "This device",
-    devices_current_pending: "Not yet confirmed by the server",
-    devices_progress_label: "Device limit usage",
-    devices_loading_hint: "Loading the device list from the server.",
-    devices_no_registered: "No registered devices yet.",
-    devices_only_current: "Only this device is shown for now.",
-    devices_hint_unavailable: "Could not retrieve the confirmed device list.",
-    devices_upgrade_limit_title: "DEVICE LIMIT REACHED",
-    devices_upgrade_needed_title: "NEED MORE DEVICES?",
-    devices_upgrade_help: "Upgrades to 5 or 10 devices are prorated over your remaining subscription period. Choose a limit and review the final price in the Telegram bot.",
-    devices_upgrade_bot_hint: "In the bot: Subscription → My devices → Upgrade device limit.",
-    devices_add_title: "ADD A DEVICE",
-    devices_add_desc: "Sign in to ByMeVPN on another device with the same account. It will appear here once registered with the server.",
-    support_feedback_title: "Found a bug or have an idea?",
-    support_feedback_row: "Message support on Telegram",
-    support_feedback_row_desc: "VPN days free for a confirmed bug or an accepted idea",
-    support_info: "Information",
-    support_about: "About the app",
-    support_about_desc: "Version and contact",
-    support_legal: "Privacy and documents",
-    support_legal_desc: "Terms of service",
-    support_open_telegram: "Contact support",
-    paywall_activate_title: "Activate ByMeVPN",
-    paywall_trial_desc: "No card required • All servers",
-    paywall_choose_plan: "Or choose a plan:",
-    paywall_pay_yookassa: "Pay with YooKassa",
-    paywall_pay_telegram: "Pay via Telegram bot",
-    telegram_auth_confirm: "Confirm sign-in in Telegram",
-    telegram_auth_open: "Open Telegram bot",
-    paywall_12months: "12 months",
-    paywall_1month: "1 month",
-    system_language: 'System',
-    subpage_devices_title: "My devices",
-    devices_of: "of",
-    devices_stat_hint: "Your plan limits the number of connected devices.",
-    renewal_title: "Auto-renewal",
-    renewal_cancel: "Turn off auto-renewal",
-    renewal_refresh: "Refresh status",
-    renewal_enable_confirm_title: "Enable auto-renewal?",
-    renewal_enable_confirm_desc: "Only your previously saved payment method and consent will be used. The charge is scheduled for subscription renewal. You can turn it off at any time.",
-    renewal_enable_confirm_action: "Enable",
-    renewal_cancel_confirm_title: "Turn off auto-renewal?",
-    renewal_cancel_confirm_desc: "There will be no next automatic charge. Your paid access remains until expiry.",
-    renewal_cancel_confirm_action: "Turn off",
-    support_page_title: "Support",
-    support_hero_title: "We're here\nto help",
-    support_resources: "Useful links",
-    support_footer: "ByMeVPN support",
-    error_support_title: "Having trouble connecting?",
-    error_support_desc: "Contact us and we will help",
-    support_news_title: "ByMeVPN news",
-    support_news_desc: "Updates and new locations",
-    support_fix_title: "If the VPN does not work",
-    support_repair_title: "Repair the VPN",
-    support_repair_desc: "Restores the network and the connection",
-    support_report_title: "Support report",
-    support_report_desc: "Technical data without passwords or keys",
-    support_report_hint: "Send this text to support. It contains no passwords, keys or server addresses.",
-    support_report_copy: "Copy",
-    support_report_close: "Close",
-    advanced_page_title: "Advanced settings",
-    advanced_engine_title: "Xray and Wintun settings",
-    advanced_engine_desc: "System VPN tunnel details",
-    advanced_driver_title: "Wintun network driver",
-    advanced_driver_desc: "TUN driver for Windows x64",
-    advanced_dns_wfp_title: "DNS protection (WFP)",
-    advanced_dns_wfp_desc: "DNS routing depends on Windows and requires testing",
-    advanced_unverified: "Not verified",
-    advanced_route_title: "VPN server route",
-    advanced_route_desc: "Direct VPN server route to avoid tunneling loops",
-    advanced_configured: "Configured in Xray",
-    advanced_lan_title: "Direct local networks",
-    advanced_lan_desc: "Private IP addresses use direct routes",
-    paywall_speed_claim: "Speed depends on your network and server",
-    paywall_dns_claim: "DNS filtering depends on the selected mode",
-    paywall_subtitle_safe: "Compatible VPN servers without complex setup",
-
-    no_plan_title_line1: "VPN for your devices",
-    account_subscription_eyebrow: "BYMEVPN SUBSCRIPTION",
-    account_days_suffix: " days",
-    account_days_caption: "until access expires",
-    account_your_plan: "Your plan",
-    account_renew_subscription: "Renew subscription",
-    account_access_eyebrow: "YOUR ACCESS",
-    account_inactive_title: "Subscription inactive",
-    account_inactive_desc: "Choose a plan to connect to ByMeVPN.",
-    account_free_trial: "Get 7 days for 10 RUB",
-    account_view_plans: "View plans",
-    account_management_section: "Management",
-    account_manage_plans: "Plans and payment",
-    account_manage_plans_desc: "Choose or renew a plan",
-    account_settings_subtitle: "Profile details, sign out and deletion",
-    account_manage_renewal: "Auto-renewal",
-    account_manage_renewal_desc: "View and manage renewal",
-    account_settings_overline: "YOUR PROFILE",
-    account_settings_intro: "Profile details and account management",
-    account_settings_identity: "Profile",
-    account_settings_billing: "Subscription",
-    account_field_name: "Name",
-    account_field_email: "Email",
-    account_settings_app: "Application",
-    account_settings_help: "Help",
-    account_settings_security: "Security",
-    account_settings_refresh_desc: "Fetch the latest account details",
-    account_settings_copy_desc: "Identifier for contacting support",
-    account_settings_billing_desc: "Renewal status and terms",
-    account_settings_app_desc: "Connection, language and preferences",
-    account_settings_advanced_desc: "Network, routing and diagnostics",
-    account_settings_help_desc: "Contact support",
-    account_settings_logout_desc: "End the current session",
-    account_password_reset: "Change password",
-    account_password_reset_desc: "Receive a reset link by email",
-    account_settings_delete_desc: "Delete your account and VPN access",
-    language_short_title: "Language",
-    language_dialog_title: "App language",
-    language_dialog_desc: "Choose the app language.",
-    pricing_choose_plan: "Choose a plan",
-    pricing_one_plan: "One plan for all your devices",
-    pricing_devices_kicker: "HOW MANY DEVICES?",
-    pricing_term_kicker: "SUBSCRIPTION LENGTH",
-    pricing_payment_kicker: "PAYMENT METHOD",
-    pricing_payment_method: "Card or SBP via YooKassa",
-    pricing_retry: "Retry loading",
-    pricing_total: "Amount due",
-    pricing_price_unconfirmed: "Price not confirmed",
-    pricing_pay_action: "Pay",
-    pricing_secure: "Secure checkout via YooKassa",
-    server_sheet_title: "Servers",
-    server_sheet_desc: "Choose a country or use automatic selection.",
-    server_sheet_footnote: "Only servers in your subscription are shown.",
-    server_measure_latency: "Measure latency",
-    server_latency_checking: "Checking…",
-    server_latency_help: "Latency is the server's own response time. VPN does not need to be connected.",
-    home_connection_kicker: "YOUR CONNECTION",
-    vpn_unverified_help: "The VPN is connected, but sites do not load. Try another country or check the connection.",
-    vpn_health_action: "Check again",
-    vpn_health_title: "Connection diagnostics",
-    vpn_health_desc: "Local checks only. Passwords and keys are not displayed.",
-    vpn_health_refresh: "Check again",
-    service_title: "VPN service",
-    service_checking: "Checking the current state…",
-    service_unavailable: "The VPN service is unavailable. Reinstall the app.",
-    service_ready: "ready to connect",
-    service_connected: "connected",
-    service_failed: "connection failed",
-    service_ipv4_inside: "IPv4 through the VPN",
-    service_ipv4_outside: "IPv4 unprotected",
-    service_ipv6_inside: "IPv6 protected",
-    service_ipv6_outside: "IPv6 unprotected",
-    service_dns_inside: "DNS through the VPN",
-    service_dns_outside: "DNS unconfirmed",
-    diagnostics_copy: "Copy report",
-    diagnostics_copied: "Report copied. It contains no keys or personal data.",
-    diagnostics_copy_failed: "The report could not be copied.",
-    diagnostics_logs: "Open log",
-    home_location_title: "CURRENT LOCATION",
-    home_server_connected: "Connected",
-    no_plan_title_line2: "One tap away.",
-    no_plan_desc: "Connect whenever you need a VPN.",
-    no_plan_perk_connection: "VPN connection",
-    no_plan_perk_simple: "Simple controls",
-    no_plan_trial_badge: "7 DAYS FOR 10 RUB",
-    no_plan_trial_heading: "7 days for 10 RUB",
-    no_plan_trial_desc: "7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.",
-    no_plan_trial_button: "Get started · 10 RUB",
-    no_plan_pricing_button: "See all plans",
-    no_plan_telegram_restore: "Subscribed in Telegram? Sign in with Telegram",
-    trial_success_title: "Your free trial is active!",
-    trial_success_desc: "You have 3 days of ByMeVPN. Enjoy!",
-    trial_success_servers_pending: "Your server list is refreshing and will appear on Home.",
-    trial_success_continue: "Go to VPN",
-    pay_telegram_bot: "Pay via Telegram bot",
-    feature_speed_title: "Speed depends on your server and network",
-    feature_speed_desc: "Actual speeds depend on your connection",
-    feature_protocol_title: "VLESS + Reality",
-    feature_protocol_desc: "Available on compatible Windows servers",
-    feature_adblock_title: "Ad blocking",
-    feature_adblock_desc: "Choose a filtering mode in Settings",
-    feature_devices_title: "Plans for 2, 5 or 10 devices",
-    feature_devices_desc: "The limit depends on your plan",
-    refresh_servers: "Refresh servers",
-    terms_prefix: "By selecting Pay, you accept the ",
-    terms_link: "Terms of Service",
-    terms_and: " and ",
-    privacy_link: "Privacy Policy",
-    email_placeholder: "Email address",
-    password_placeholder: "Password",
-    new_password_placeholder: "Create password",
-    repeat_password_placeholder: "Confirm password",
-    name_placeholder: "Display name",
-    server_search_placeholder: "Search servers or countries...",
-    dns_title: 'DNS provider',
-    dns_desc: 'Changes take effect the next time you connect to VPN',
-    autoconnect_title: 'Connect automatically',
-    autoconnect_desc: 'Automatically start VPN after opening the app when the subscription is active',
-    account_settings_title: 'Account and security',
-    account_refresh: 'Refresh account',
-    account_copy_id: 'Copy account ID',
-    account_id_label: 'Account ID',
-    account_id_copied: 'Account ID copied',
-    account_id_copy_failed: 'Could not copy account ID',
-    account_app_settings: 'App settings',
-    account_advanced: 'Advanced settings',
-    slogan: 'Speed. Anonymity. Honesty.',
-    perk_fast: 'Fast connection',
-    perk_easy: 'Simple controls',
-    auth_login_slogan: 'Sign in or register',
-    auth_register_slogan: 'Create a secure account',
-    auth_telegram_title: 'Sign in with Telegram',
-    auth_telegram_desc: 'Confirm the sign-in in the bot. Use your original Telegram account to restore a subscription.',
-    auth_telegram_continue: 'Continue with Telegram',
-    auth_retry_session: 'Retry account verification',
-    auth_register_divider: 'OR USE EMAIL',
-    auth_already_registered: 'Already have an account?',
-    auth_reset_title: 'Password recovery',
-    auth_reset_success: 'If an account with this email exists, we will send a password reset link.',
-    auth_reset_intro: 'Enter your account email. The link will arrive by email.',
-    auth_reset_send: 'Send',
-    login_title: 'Sign In',
-    reset_password: 'Forgot password?',
-    login_subtitle: 'Sign in to your ByMeVPN account',
-    continue_google: 'Continue with Google',
-    or_email: 'or',
-    get_code: 'Get code',
-    sign_in: 'Sign In',
-    tg_prompt: 'Already used our Telegram bot?',
-    tg_login_btn: 'Continue with Telegram',
-    no_account: "Don't have an account?",
-    register_link: 'Sign Up ›',
-    register_title: 'Create Account',
-    register_subtitle: 'Register your ByMeVPN account',
-    create_account: 'Create Account',
-    have_account: 'Already have an account?',
-    login_link: 'Sign In ›',
-    nav_connection: 'Home',
-    nav_account: 'Account',
-    nav_settings: 'Settings',
-    protection_active: 'VPN connected',
-    vpn_connected: 'VPN connected',
-    conn_secured: 'Connection established',
-    download: 'Download',
-    upload: 'Upload',
-    latency: 'Latency',
-    card_server: 'Server',
-    card_sub: 'Subscription',
-    change_server: 'Change server',
-    active: 'Active',
-    manage_sub: 'Manage',
-    ru_bypass_label: 'Direct routing for local services',
-    vpn_off: 'VPN is Off',
-    vpn_off_desc: 'Click to establish secure connection',
-    connect: 'Connect',
-    disconnect: 'Disconnect',
-    try_bymevpn: 'Try ByMeVPN Free',
-    trial_perks: '3 days of full access to all servers with no speed limits. No credit card required.',
-    activate_1rub: 'Start 3-Day Free Trial',
-    view_all_plans: 'View all plans ›',
-    trial_access_headline: 'Free Trial Access',
-    trial_for_new: '7 days of full access for 10 RUB for new users',
-    trial_then_price: '0 ₽ charged • No card required',
-    select_device_count: 'Select number of devices',
-    devices_2: '2 devices',
-    devices_5: '5 devices',
-    devices_10: '10 devices',
-    plan_1m: '1 month',
-    plan_3m: '3 months',
-    plan_6m: '6 months',
-    plan_12m: '12 months',
-    plus_1_gift: '+ 1 free month',
-    plus_2_gift: '+ 2 free months',
-    plus_3_gift: '+ 3 free months',
-    best_price: 'BEST VALUE',
-    pay_via_yookassa: 'Pay with YooKassa',
-    payment_methods_text: 'SBP, Cards, SberPay, T-Pay',
-    auto_renew_note: 'Review renewal terms before checkout. Manage auto-renewal from Account.',
-    terms_agreement: 'By clicking "Pay", you agree to Terms of Service and Privacy Policy.',
-    back: 'Back',
-    server_auto: 'Automatic',
-    server_auto_desc: 'We pick the server with the lowest delay',
-    profile_fastest: 'Auto · Fastest',
-    profile_mobile: 'Auto · Mobile data',
-    profile_mobile_desc: 'Steadier when tethering from a phone',
-    ad_block_title: 'Ad blocking',
-    ad_block_desc: 'Removes ads and trackers on every server',
-    available_servers: 'COUNTRIES',
-    autorenew_on: 'Auto-renewal status',
-    renew: 'Extend',
-    manage_subscription: 'Manage subscription',
-    devices: 'Devices',
-    this_pc: 'Windows • This PC',
-    online: 'Online',
-    current_device: 'Current device',
-    seen_hours: 'Seen 2 hours ago',
-    seen_days: 'Seen 3 days ago',
-    support_title: 'Support',
-    support_desc: 'Need help or have questions? Our support team is always ready.',
-    write_support: 'Contact Support',
-    logout: 'Log Out',
-    delete_account: 'Delete account',
-    set_general_title: 'General',
-    set_general_desc: 'Comfortable experience with ByMeVPN',
-    autostart_title: 'Launch on Windows startup',
-    autostart_desc: 'ByMeVPN starts automatically with your system',
-    background_title: 'Stay connected in background',
-    background_desc: 'Closing the window hides the app in the system tray and keeps VPN connected.',
-    update_check_title: 'Check for updates',
-    update_check_idle: 'You are on the latest version',
-    update_check_action: 'Check',
-    bypass_title: 'Russian sites directly',
-    bypass_desc: 'Russian sites bypass the VPN tunnel',
-    set_security_title: 'Comfort & Protection',
-    set_security_desc: 'Greater freedom and security on the Internet',
-    adblock_title: 'Ad Blocker',
-    adblock_desc: 'Filters out banners and trackers',
-    adblock_off: 'Off',
-    adblock_basic: 'Basic',
-    adblock_recommended: 'Recommended',
-    killswitch_title: 'Kill Switch',
-    killswitch_desc: 'Checking the current state…',
-    killswitch_off: 'Off. Normal internet works as usual.',
-    killswitch_arming: 'Preparing protection…',
-    killswitch_active: 'On: bypassing the VPN is blocked.',
-    killswitch_recovering: 'Restoring protection…',
-    killswitch_failed: 'Protection could not be enabled.',
-    killswitch_recovery: 'Protection needs repair.',
-    killswitch_unavailable: 'The protection service is unavailable. Reinstall ByMeVPN.',
-    support_info_title: 'Help & Legal',
-    support_info_desc: 'Always by your side',
-    tile_telegram: 'Telegram Support',
-    tile_privacy: 'Privacy Policy',
-    tile_terms: 'Terms of Use',
-    app_language: 'App Language',
-    tg_modal_title: 'Telegram Sign-in',
-    google_modal_title: 'Google Sign-in',
-    cancel: 'Cancel',
-    confirm: 'Confirm'
-  }
-};
+const I18N = window.ByMeVPNI18N;
 
 // The boot screen is plain HTML in index.html, so it paints before this module
 // runs. It is removed by the first real screen, and by this deadline, so a slow
@@ -1215,296 +268,27 @@ function bindTrayNavigation() {
     if (tab.startsWith('tab-')) switchTab(tab);
   });
   if (ready && typeof ready.catch === 'function') ready.catch(() => {});
-}
 
-async function loadAvailableServers(options = {}) {
-  const epoch = state.sessionEpoch;
-  if (!options.automaticRetry) clearServerCatalogRetry();
-
-  const inFlight = serverCatalogInFlight;
-  if (inFlight?.epoch === epoch) {
-    if (!options.forceProbe || inFlight.forceProbe) return inFlight.promise;
-    return inFlight.promise.catch(() => false).then(() => {
-      if (epoch !== state.sessionEpoch) return false;
-      return loadAvailableServers(options);
-    });
-  }
-
-  const entry = { epoch, forceProbe: options.forceProbe === true, promise: null };
-  entry.promise = loadAvailableServersOnce(options, epoch).finally(() => {
-    if (serverCatalogInFlight === entry) serverCatalogInFlight = null;
+  // The native watchdog continues to inspect the tunnel while the window is
+  // hidden. It emits only a disconnect hint; the UI re-reads the authoritative
+  // status before changing state or attempting a reconnect.
+  const recovery = listen('vpn-watchdog-disconnected', () => {
+    if (document.hidden && state.vpnConnected && !state.connectionBusy) {
+      void checkVpnStatus();
+    }
   });
-  serverCatalogInFlight = entry;
-  return entry.promise;
-}
-
-async function loadAvailableServersOnce(options, epoch) {
-  try {
-    const servers = await fetchServerCatalog(epoch, options);
-    if (epoch !== state.sessionEpoch) return false;
-    if (!Array.isArray(servers)) throw new Error('Invalid server catalog');
-    state.servers = servers;
-    if (servers.some(server => Number(server?.ping) > 0 || Number(server?.rtt_ms) > 0)) {
-      state.measurementsAt = Date.now();
-    }
-    state.serversStale = false;
-    saveServerCatalogCache(state.servers);
-    const preferred = state.servers.find(s => s.code === state.preferredServerCode && s.supported !== false) ||
-      profileSelection(state.preferredServerCode);
-    // Never relabel a live tunnel when the server catalog refreshes.
-    // The selected endpoint changes only after a successful stop/switch flow.
-    if (!state.vpnConnected && !state.connectionBusy) {
-      state.selectedServer = preferred || {
-        code: 'auto', name: 'Автоматически', country: '', flag: '🌐', ping: 0
-      };
-      state.autoSelectedServer = state.selectedServer.code === 'auto'
-        ? chooseAutomaticServer(state.servers) : null;
-    }
-    syncProfileButtons();
-    renderServersList();
-    updateVpnUi();
-    const hasSupportedServer = state.servers.some(server => server.supported !== false);
-    if (hasSupportedServer) clearServerCatalogRetry();
-    else if (!options.automaticRetry) scheduleServerCatalogRetry(epoch, String(state.user?.id ?? ''));
-    return hasSupportedServer;
-  } catch (err) {
-    if (epoch !== state.sessionEpoch) return false;
-    if (!state.servers.length) state.servers = readServerCatalogCache();
-    state.serversStale = state.servers.length > 0;
-    if (!state.vpnConnected && !state.connectionBusy) {
-      const preferred = state.servers.find(s => s.code === state.preferredServerCode && s.supported !== false) ||
-        profileSelection(state.preferredServerCode);
-      state.selectedServer = preferred || {
-        code: 'auto', name: 'Автоматически', country: '', flag: '🌐', ping: 0
-      };
-      state.autoSelectedServer = state.selectedServer.code === 'auto'
-        ? chooseAutomaticServer(state.servers) : null;
-    }
-    syncProfileButtons();
-    if (!options.automaticRetry) {
-      showToast(state.serversStale
-        ? uiText('Не удалось обновить серверы. Показаны последние сохранённые локации; для подключения нужна сеть.',
-          'Could not refresh servers. Showing the last saved locations; a network connection is required to connect.')
-        : serverCatalogErrorMessage(err), true);
-      scheduleServerCatalogRetry(epoch, String(state.user?.id ?? ''));
-    }
-    return false;
-  }
-}
-
-function clearServerCatalogRetry() {
-  if (serverCatalogRetryTimer !== null) clearTimeout(serverCatalogRetryTimer);
-  serverCatalogRetryTimer = null;
-  serverCatalogRetryAttempt = 0;
-  serverCatalogRetryOwner = null;
-}
-
-function canRetryServerCatalog(epoch, accountId) {
-  const subscription = state.subscription;
-  return Boolean(state.user?.id) && epoch === state.sessionEpoch &&
-    String(state.user.id) === accountId &&
-    ['active', 'trial', 'grace'].includes(subscription?.status) &&
-    !subscriptionExpired(subscription) && !state.vpnConnected &&
-    !state.connectionBusy && (state.servers.length === 0 || state.serversStale);
-}
-
-function scheduleServerCatalogRetry(epoch, accountId) {
-  if (!canRetryServerCatalog(epoch, accountId)) {
-    clearServerCatalogRetry();
-    return;
-  }
-  if (serverCatalogRetryOwner &&
-      (serverCatalogRetryOwner.epoch !== epoch || serverCatalogRetryOwner.accountId !== accountId)) {
-    clearServerCatalogRetry();
-  }
-  serverCatalogRetryOwner = { epoch, accountId };
-  if (serverCatalogRetryTimer !== null) return;
-  const delay = SERVER_CATALOG_RETRY_DELAYS_MS[serverCatalogRetryAttempt];
-  if (delay === undefined) return;
-  serverCatalogRetryAttempt += 1;
-  serverCatalogRetryTimer = setTimeout(async () => {
-    serverCatalogRetryTimer = null;
-    if (!canRetryServerCatalog(epoch, accountId)) {
-      clearServerCatalogRetry();
-      return;
-    }
-    const loaded = await loadAvailableServers({ automaticRetry: true });
-    if (loaded || !canRetryServerCatalog(epoch, accountId)) {
-      clearServerCatalogRetry();
-      return;
-    }
-    scheduleServerCatalogRetry(epoch, accountId);
-  }, delay);
-  serverCatalogRetryTimer?.unref?.();
-}
-
-const SERVER_CATALOG_CACHE_KEY = 'bymevpn.server-catalog.v1';
-const SERVER_CATALOG_FIELDS = [
-  'name', 'name_en', 'country', 'country_en', 'country_code', 'city', 'city_en', 'flag',
-  'protocol', 'security'
-];
-
-function sanitizeCachedServerCatalog(value, fresh = false) {
-  if (!Array.isArray(value)) return [];
-  return value.slice(0, 200).flatMap(server => {
-    if (!server || typeof server !== 'object' ||
-        typeof server.code !== 'string' || !/^[a-z0-9._-]{1,64}$/i.test(server.code) ||
-        typeof server.supported !== 'boolean') return [];
-    const safe = { code: server.code, supported: server.supported };
-    for (const field of SERVER_CATALOG_FIELDS) {
-      if (typeof server[field] === 'string') safe[field] = server[field].slice(0, 100);
-    }
-    if (['tcp_rtt', 'vpn_https', 'tcp_connect'].includes(server.ping_method)) {
-      safe.ping_method = server.ping_method;
-    }
-    // A fresh measurement (Android: 10 minute cache window) stays visible;
-    // an old catalog never presents stale latency as current.
-    safe.ping = 0;
-    safe.rtt_ms = 0;
-    if (fresh) {
-      for (const field of ['ping', 'rtt_ms', 'rtt_min_ms', 'rtt_max_ms', 'rtt_loss_percent']) {
-        const number = Number(server[field]);
-        if (Number.isFinite(number) && Math.abs(number) <= 100000) safe[field] = number;
-      }
-    }
-    return [safe];
-  });
-}
-
-function readServerCatalogCache() {
-  try {
-    const cached = JSON.parse(localStorage.getItem(SERVER_CATALOG_CACHE_KEY) || 'null');
-    const savedAt = Number(cached?.savedAt || 0);
-    const age = Date.now() - savedAt;
-    const fresh = !Array.isArray(cached) && savedAt > 0 && age >= 0 && age < 10 * 60 * 1000;
-    return sanitizeCachedServerCatalog(Array.isArray(cached) ? cached : cached?.servers, fresh);
-  } catch (_) {
-    return [];
-  }
-}
-
-function saveServerCatalogCache(servers) {
-  try {
-    const safe = sanitizeCachedServerCatalog(servers, true);
-    if (safe.length) localStorage.setItem(SERVER_CATALOG_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), servers: safe }));
-  } catch (_) {
-    // Storage is only a convenience; the live API remains authoritative.
-  }
-}
-
-async function fetchServerCatalog(epoch, { forceProbe = false } = {}) {
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      return await invoke('get_servers', forceProbe ? { forceProbe: true } : {});
-    } catch (error) {
-      const raw = String(typeof error === 'string' ? error : error?.message || '');
-      const retryable = /HTTP (?:429|5\d\d)|timeout|истекло время ожидания|не удалось установить защищённое TLS-соединение|ошибка сетевого обмена|не удалось связаться с ByMeVPN API/i.test(raw);
-      if (attempt !== 0 || !retryable) throw error;
-      await new Promise(resolve => setTimeout(resolve, 500));
-      if (epoch !== state.sessionEpoch) return null;
-    }
-  }
-  return null;
-}
-
-function serverCatalogErrorMessage(error) {
-  const raw = String(typeof error === 'string' ? error : error?.message || '');
-  if (/HTTP 401|UNAUTHORIZED|сначала войдите|сеанс истёк/i.test(raw)) {
-    return uiText('Сеанс API истёк. Обновите аккаунт или войдите снова.',
-      'The API session expired. Refresh your account or sign in again.');
-  }
-  if (/DEVICE_LIMIT/i.test(raw)) {
-    return uiText('Достигнут лимит устройств. Удалите старое устройство или увеличьте лимит в Telegram-боте.',
-      'Device limit reached. Remove an old device or upgrade the limit in the Telegram bot.');
-  }
-  if (/HTTP 403|SUBSCRIPTION_REQUIRED/i.test(raw)) {
-    return uiText('Серверы недоступны для текущего статуса подписки. Обновите аккаунт.',
-      'Servers are unavailable for the current subscription. Refresh your account.');
-  }
-  if (/HTTP 404|не вернул список доступных локаций/i.test(raw)) {
-    return uiText('API не вернул список серверов. Обновите приложение или повторите позже.',
-      'The API did not return a server list. Update the app or try again later.');
-  }
-  if (/HTTP (?:429|5\d\d)|timeout|истекло время ожидания/i.test(raw)) {
-    return uiText('Сервис серверов временно недоступен. Список будет загружен при повторной попытке.',
-      'The server service is temporarily unavailable. Retry to load the list.');
-  }
-  return uiText('Не удалось связаться с API серверов. Проверьте интернет и нажмите «Обновить».',
-    'Could not reach the server API. Check your internet and press “Refresh”.');
-}
-
-// Android V2 offers exact device-scoped SKUs; prices are never extrapolated.
-const VERIFIED_PLAN_TYPES = Object.freeze({
-  month: { sku: '1m', days: 30, months: 1 },
-  quarter: { sku: '3m', days: 90, months: 3 },
-  half_year: { sku: '6m', days: 180, months: 6 },
-  year: { sku: '12m', days: 360, months: 12 }
-});
-
-async function loadPricingCatalog() {
-  const epoch = state.sessionEpoch;
-  state.catalogReady = false;
-  state.pricingLoading = true;
-  state.pricingLoadError = '';
-  state.availableDeviceCounts = [];
-  updatePricingMatrixUi();
-  try {
-    // The native broker aggregates authenticated Android V2 catalog tiers.
-    const plans = await invoke('get_plans');
-    if (epoch !== state.sessionEpoch) return;
-    if (!Array.isArray(plans)) throw new Error('Invalid Android V2 catalog');
-    const catalog = { 2: {}, 5: {}, 10: {} };
-    for (const devices of [2, 5, 10]) {
-      for (const [key, meta] of Object.entries(VERIFIED_PLAN_TYPES)) {
-        const planCode = meta.sku + '_d' + devices;
-        const offer = plans.find(p => p.code === planCode &&
-          p.devices === devices && p.days === meta.days &&
-          Number.isSafeInteger(p.price_rub) && p.price_rub > 0);
-        if (!offer) continue;
-        catalog[devices][key] = {
-          price: offer.price_rub, days: offer.days, planCode,
-          purchaseEnabled: offer.purchase_enabled === true
-        };
-      }
-    }
-    state.availableDeviceCounts = [2, 5, 10].filter(devices =>
-      Object.keys(catalog[devices]).length > 0);
-    if (!state.availableDeviceCounts.length) throw new Error('No verified mobile V2 plans');
-    for (const devices of [2, 5, 10]) PRICING_MATRIX[devices] = catalog[devices];
-    state.catalogReady = true;
-  } catch (err) {
-    if (epoch !== state.sessionEpoch) return;
-    state.catalogReady = false;
-    state.availableDeviceCounts = [];
-    state.pricingLoadError = pricingCatalogErrorMessage(err);
-    for (const devices of [2, 5, 10]) PRICING_MATRIX[devices] = {};
-  }
-  if (epoch !== state.sessionEpoch) return;
-  state.pricingLoading = false;
-  updatePricingMatrixUi();
-}
-
-function pricingCatalogErrorMessage(error) {
-  const raw = String(typeof error === 'string' ? error : error?.message || '');
-  if (/HTTP 404|каталог недоступен|not deployed/i.test(raw)) {
-    return uiText('Покупка пока недоступна. Попробуйте позже.', 'Purchases are temporarily unavailable. Please try again later.');
-  }
-  return uiText('Не удалось загрузить тарифы. Попробуйте ещё раз.', 'Could not load plans. Please try again.');
+  if (recovery && typeof recovery.catch === 'function') recovery.catch(() => {});
 }
 
 // UI State Toggles: Auth vs App Shell
 let subscriptionExpiryTimer = null;
 
 function subscriptionRemaining(sub) {
-  const seconds = sub?.seconds_remaining;
-  if (!Number.isFinite(seconds) || seconds <= 0) return null;
-  const syncedAt = sub._receivedAt;
-  if (!Number.isFinite(syncedAt)) return seconds;
-  return Math.max(0, seconds - Math.floor(Math.max(0, Date.now() - syncedAt) / 1000));
+  return window.ByMeVPNAccessPresentation.subscriptionRemaining(sub, Date.now());
 }
 
 function subscriptionExpired(sub) {
-  return subscriptionRemaining(sub) === 0;
+  return window.ByMeVPNAccessPresentation.subscriptionExpired(sub, Date.now());
 }
 
 function setSubscription(value) {
@@ -1621,6 +405,10 @@ function switchTab(tabId) {
   document.querySelectorAll('.tab-content').forEach(tab => {
     tab.classList.toggle('active', tab.id === tabId);
   });
+
+  // Service/Kernel status is only needed on the advanced settings screen.
+  // Never poll the SYSTEM service while the user is on Home or Account.
+  if (tabId === 'tab-advanced') void refreshAdvancedStatus();
 
   // Update top header title
   const titleEl = document.getElementById('page-title');
@@ -1979,11 +767,11 @@ function setupEventListeners() {
     }
   });
   document.getElementById('recommended-server-auto')?.addEventListener('click', () => {
-    state.autoSelectedServer = chooseAutomaticServer(state.servers);
+    state.autoSelectedServer = chooseBalancedServer(automaticFallbackCandidates(state.servers));
     void selectServer({ code: 'auto', name: 'Автоматически', country: '', flag: '🌐', ping: 0 });
   });
   document.getElementById('recommended-server-mobile')?.addEventListener('click', () => {
-    state.autoSelectedServer = mobileCandidates(state.servers)[0] || null;
+    state.autoSelectedServer = chooseBalancedServer(mobileCandidates(state.servers));
     void selectServer(profileSelection(MOBILE_PROFILE));
   });
   // The quick bypass strip must not be a dead end: Android exposes the
@@ -2100,6 +888,8 @@ function setupEventListeners() {
   // Settings switches
   document.getElementById('set-autostart')?.addEventListener('change', (e) => handleSettingChange('autoStart', e.target.checked));
   document.getElementById('set-autoconnect')?.addEventListener('change', e => handleSettingChange('autoConnect', e.target.checked));
+  document.getElementById('set-auto-reconnect')?.addEventListener('change', e =>
+    handleSettingChange('autoReconnect', e.target.checked));
   document.getElementById('set-background')?.addEventListener('change', (e) => handleSettingChange('stayConnectedInBackground', e.target.checked));
   // Ads are blocked on every profile by default; the switch exists only for a
   // customer who needs a referral or cashback link to open.
@@ -2112,14 +902,11 @@ function setupEventListeners() {
   document.getElementById('set-killswitch')?.addEventListener('change', (e) => {
     void setKillSwitchEnabled(e.target.checked === true);
   });
-  void refreshKillSwitchStatus();
-  void refreshServiceStatus();
   setInterval(() => {
-    if (!document.hidden) {
-      void refreshKillSwitchStatus();
-      void refreshServiceStatus();
+    if (!document.hidden && state.currentTab === 'tab-advanced') {
+      void refreshAdvancedStatus();
     }
-  }, 6000);
+  }, 15_000);
   document.getElementById('set-dns-mode')?.addEventListener('change', e => handleSettingChange('dnsMode', e.target.value));
 
   // Language buttons
@@ -2779,9 +1566,13 @@ async function cancelVpnConnect() {
   await invoke('vpn_cancel_connect').catch(() => {});
 }
 
-// VPN starts and stops only from a user action. A failed attempt is shown as
-// an error; it is never retried in the background.
-async function toggleVpn(allowServerSwitch = false) {
+// Manual VPN actions are user-driven. A confirmed unexpected disconnect may
+// start the separate, cancellable Android-aligned recovery controller.
+async function toggleVpn(allowServerSwitch = false, automaticReconnect = false) {
+  if (!automaticReconnect) {
+    autoReconnectController.cancel('user-action');
+    state.autoReconnectPending = false;
+  }
   if (state.connectionBusy) {
     if (canCancelConnect()) await cancelVpnConnect();
     return;
@@ -2849,22 +1640,24 @@ async function toggleVpn(allowServerSwitch = false) {
     }
 
     try {
-      // Match Android's automatic selection: use the fastest measured node,
-      // otherwise pick a concrete catalog candidate instead of letting the
-      // backend choose an uncontrolled server. The candidate is still a
-      // guess, so the automatic fallback below remains in place.
+      if (state.selectedServer.code === 'auto' || state.selectedServer.code === MOBILE_PROFILE) {
+        await ensureInstallationSeed();
+      }
+      // Match Android's automatic selection: choose from the fastest measured
+      // cluster and distribute installations across countries. With no fresh
+      // measurement, use the lowest-load healthy catalog pool instead.
       // A stale measurement is not a reason to connect blind: refresh it in
       // the background while this connect uses the protocol-ranked candidate.
       if (state.selectedServer.code === 'auto' && !state.servers.some(serverHasFreshMeasurement)) {
         autoMeasureServerLatencyIfNeeded();
       }
       const autoTarget = state.selectedServer.code === 'auto' && !state.serversStale
-        ? (chooseAutomaticServer(state.servers) || automaticFallbackCandidates(state.servers)[0] || null)
+        ? chooseBalancedServer(automaticFallbackCandidates(state.servers))
         : null;
       // The mobile mode is automatic too, but only over XHTTP nodes: that is
       // where the mux keep-alive and the QUIC filter pay off on a tethered link.
       const mobileTarget = state.selectedServer.code === MOBILE_PROFILE
-        ? (mobileCandidates(state.servers)[0] || null) : null;
+        ? chooseBalancedServer(mobileCandidates(state.servers)) : null;
       state.autoSelectedServer = autoTarget || mobileTarget || null;
       updateVpnUi();
       const code = state.selectedServer.code === 'auto'
@@ -2895,8 +1688,10 @@ async function toggleVpn(allowServerSwitch = false) {
         showToast(uiText('Подключение отменено.', 'Connection canceled.'));
       } else {
         const errMsg = typeof err === 'string' ? err : (err?.message || 'Не удалось подключиться');
-        state.connectionError = errMsg;
-        showToast(errMsg, true);
+        state.connectionError = automaticReconnect
+          ? uiText(I18N.ru.auto_reconnect_retry, I18N.en.auto_reconnect_retry)
+          : errMsg;
+        if (!automaticReconnect) showToast(errMsg, true);
         // HTTP 403 may be caused by HWID or unavailable 3x-ui; never erase
         // entitlement or advertise a new purchase solely because VPN failed.
         if (errMsg.includes('подписки')) void refreshAccountSnapshot();
@@ -2912,178 +1707,35 @@ async function toggleVpn(allowServerSwitch = false) {
   }
 }
 
-async function checkVpnStatus() {
-  if (state.connectionBusy) return;
-  const epoch = state.sessionEpoch;
-  const sequence = state.vpnSequence;
-  try {
-    const status = await invoke('vpn_status');
-    if (epoch !== state.sessionEpoch || sequence !== state.vpnSequence || state.connectionBusy) return;
-    const wasConnected = state.vpnConnected;
-    if (status && status.connected) {
-      state.vpnVerified = status.verified === true;
-      state.vpnConnected = true;
-      state.vpnPhase = 'connected';
-      state.connectedSeconds = status.connected_seconds || 0;
-      state.metrics = status;
-      startLiveTimer();
-      startStatusPolling();
-    } else {
-      // Служба может отдать «не подключено» на время своей починки или
-      // перестройки маршрутов. Одно такое чтение — ещё не потеря туннеля;
-      // только два подряд означают, что подключаться надо заново.
-      if (wasConnected) {
-        state.statusMisses += 1;
-        if (state.statusMisses < 2) {
-          state.vpnVerified = false;
-          updateVpnUi();
-          return;
-        }
-      }
-      state.statusMisses = 0;
-      state.vpnVerified = false;
-      state.vpnConnected = false;
-      if (state.timerInterval) {
-        clearInterval(state.timerInterval);
-        state.timerInterval = null;
-      }
-      if (state.pollInterval) {
-        clearInterval(state.pollInterval);
-        state.pollInterval = null;
-      }
-      if (wasConnected) void handleServerDrop(status?.proof);
-    }
-    updateVpnUi();
-  } catch (err) {
-    // Ignore offline error
-  }
+const vpnHealthController = window.ByMeVPNVpnHealthController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  I18N,
+  updateVpnUi,
+  autoReconnectController,
+  refreshAccountSnapshot
+});
+
+function checkVpnStatus() {
+  return vpnHealthController.checkVpnStatus();
 }
 
-// A dropped tunnel is reported once and waits for the user. The service still
-// repairs a running tunnel on its own; the window never reconnects or switches
-// servers without a click.
 function handleServerDrop(proof) {
-  state.drops += 1;
-  if (state.timerInterval) {
-    clearInterval(state.timerInterval);
-    state.timerInterval = null;
-  }
-  if (state.pollInterval) {
-    clearInterval(state.pollInterval);
-    state.pollInterval = null;
-  }
-  state.vpnConnected = false;
-  state.vpnVerified = false;
-  state.vpnPhase = 'idle';
-  state.connectionError = proof === 'network_recovery_required'
-    ? uiText('Сеть восстановлена. Нажмите, чтобы подключиться снова.',
-      'The network is back. Click to connect again.')
-    : uiText('Соединение с сервером прервано. Нажмите, чтобы подключиться снова.',
-      'The connection to the server was lost. Click to connect again.');
-  updateVpnUi();
+  return vpnHealthController.handleServerDrop(proof);
 }
 
 function startStatusPolling() {
-  if (state.pollInterval) clearInterval(state.pollInterval);
-  const epoch = state.sessionEpoch;
-  const interval = setInterval(async () => {
-    if (epoch !== state.sessionEpoch || state.pollInterval !== interval) {
-      clearInterval(interval);
-      if (state.pollInterval === interval) state.pollInterval = null;
-      return;
-    }
-    if (state.vpnConnected && !state.connectionBusy &&
-        !document.hidden && !state.pollBusy) {
-      const sequence = state.vpnSequence;
-      state.pollBusy = true;
-      try {
-        const status = await invoke('vpn_status');
-        if (epoch !== state.sessionEpoch || sequence !== state.vpnSequence ||
-            state.connectionBusy || state.pollInterval !== interval) return;
-        state.pollFailures = 0;
-        state.vpnVerified = status?.connected === true && status?.verified === true;
-        if (status) {
-          const wasConnected = state.vpnConnected;
-          const connected = status.connected === true;
-          // One "not connected" reading is not a lost tunnel: the service
-          // reports it while it repairs the adapter or moves routes. Two in a
-          // row mean the VPN is really down. The reason in `proof` no longer
-          // shortens this, because a single busy probe used to trigger a
-          // reconnect while the tunnel was already coming back.
-          if (connected) {
-            state.statusMisses = 0;
-          } else if (wasConnected) {
-            state.statusMisses += 1;
-          }
-          if (!connected && wasConnected && state.statusMisses < 2) {
-            state.metrics = status;
-            return;
-          }
-          state.vpnConnected = connected;
-          state.metrics = status;
-          state.connectedSeconds = status.connected_seconds || 0;
-          if (state.vpnConnected) {
-            state.vpnPhase = 'connected';
-            state.connectionError = null;
-            startLiveTimer();
-            updateVpnUi();
-          } else if (wasConnected) {
-            updateVpnUi();
-            void handleServerDrop(status?.proof);
-          }
-        }
-      } catch (err) {
-        if (epoch === state.sessionEpoch && sequence === state.vpnSequence &&
-            state.pollInterval === interval && !state.connectionBusy) {
-          state.pollFailures += 1;
-          if (state.pollFailures >= 3) {
-            state.vpnVerified = false;
-            updateVpnUi();
-          }
-        }
-      } finally {
-        state.pollBusy = false;
-      }
-    }
-  }, 5000);
-  state.pollInterval = interval;
+  return vpnHealthController.startStatusPolling();
 }
 
-// Pause heavy polling when app window is hidden/minimized
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    if (state.pollInterval) {
-      clearInterval(state.pollInterval);
-      state.pollInterval = null;
-    }
-    if (state.timerInterval) {
-      clearInterval(state.timerInterval);
-      state.timerInterval = null;
-    }
-  } else {
-    if (state.vpnConnected && !state.pollInterval) startStatusPolling();
-    if (state.vpnConnected && !state.timerInterval) startLiveTimer();
-    if (state.user) void refreshAccountSnapshot();
-  }
-});
-
 function startLiveTimer() {
-  if (state.timerInterval) clearInterval(state.timerInterval);
-  state.timerInterval = setInterval(() => {
-    state.connectedSeconds++;
-    const timerEl = document.getElementById('vpn-live-timer');
-    if (timerEl) {
-      timerEl.textContent = formatTime(state.connectedSeconds);
-    }
-  }, 1000);
+  return vpnHealthController.startLiveTimer();
 }
 
 function formatTime(seconds) {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+  return vpnHealthController.formatTime(seconds);
 }
 
 // Follow Android's System/RU/EN preference. Unsupported OS locales fall back to RU.
@@ -3166,66 +1818,12 @@ function localizedToast(text) {
 }
 
 function homeNoPlanPresentation(sub, trialBusy = false, subscriptionBusy = false) {
-  const reason = String(sub?.trial_unavailable_reason ?? sub?.trialUnavailableReason ?? '');
-  if (!sub || sub.status === 'unknown') {
-    return {
-      heading: subscriptionBusy
-        ? uiText('Проверяем подписку…', 'Checking subscription…')
-        : uiText('Не удалось проверить подписку', 'Could not check subscription'),
-      description: subscriptionBusy
-        ? uiText('Загружаем данные аккаунта.', 'Loading account details.')
-        : uiText('Повторите проверку, чтобы обновить данные аккаунта.', 'Retry to refresh your account details.'),
-      button: subscriptionBusy
-        ? uiText('Проверяем…', 'Checking…')
-        : uiText('Повторить проверку', 'Retry status check'),
-      action: 'refresh', disabled: subscriptionBusy
-    };
-  }
-  if (trialBusy) {
-    return {
-      heading: uiText('7 дней за 10 ₽', '7 days for 10 RUB'),
-      description: uiText('7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.',
-        '7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.'),
-      button: uiText('Создаём счёт…', 'Preparing payment…'), action: 'trial', disabled: true
-    };
-  }
-  if (reason === 'trial_already_used') {
-    return {
-      heading: uiText('Пробный период использован', 'Trial period used'),
-      description: uiText('Пробный период уже использован. Выберите тариф, чтобы продолжить пользоваться VPN.',
-        'Your introductory period has been used. Choose a plan to continue using VPN.'),
-      button: uiText('Посмотреть тарифы', 'View plans'),
-      action: 'plans', disabled: false
-    };
-  }
-  if (reason === 'trial_activation_pending') {
-    return {
-      heading: uiText('Проверяем активацию', 'Checking activation'),
-      description: uiText('Обновите статус через некоторое время.', 'Refresh your status in a little while.'),
-      button: uiText('Обновить статус', 'Refresh status'), action: 'refresh', disabled: false
-    };
-  }
-  if (['eligibility_check_unavailable', 'device_confirmation_required', 'subscription_check_unavailable'].includes(reason)) {
-    return {
-      heading: uiText('Подписка не активна', 'Subscription inactive'),
-      description: uiText('Не удалось проверить доступность предложения. Попробуйте ещё раз.',
-        'Could not verify offer eligibility. Please try again.'),
-      button: uiText('Обновить статус', 'Refresh status'), action: 'refresh', disabled: false
-    };
-  }
-  if (sub.trial_available === true) {
-    return {
-      heading: uiText('7 дней за 10 ₽', '7 days for 10 RUB'),
-      description: uiText('7 дней полного доступа за 10 ₽. Далее — 119 ₽ за 30 дней, только при отдельном согласии на автопродление.',
-        '7 days of full access for 10 RUB. Then 119 RUB per 30 days, only with separate auto-renewal consent.'),
-      button: uiText('Оформить за 10 ₽', 'Get started · 10 RUB'), action: 'trial', disabled: false
-    };
-  }
-  return {
-    heading: uiText('Доступ не активен', 'Access inactive'),
-    description: uiText('Выберите подходящий тариф.', 'Choose a plan that works for you.'),
-    button: uiText('Посмотреть тарифы', 'View plans'), action: 'plans', disabled: false
-  };
+  return window.ByMeVPNAccessPresentation.homeNoPlan(
+    sub,
+    trialBusy,
+    subscriptionBusy,
+    uiText
+  );
 }
 
 function updateNoPlanPresentation() {
@@ -3270,35 +1868,15 @@ function handleHomeNoPlanAction() {
 }
 
 function trialPagePresentation(sub, checking = false, activating = false, signedIn = true, offer = null) {
-  const reason = String(sub?.trial_unavailable_reason ?? sub?.trialUnavailableReason ?? '');
-  const unknown = !sub || sub.status === 'unknown' || subscriptionExpired(sub);
-  const hasAccess = ['active', 'trial', 'grace'].includes(sub?.status) && !subscriptionExpired(sub);
-  const alreadyUsed = reason === 'trial_already_used';
-  const offerTrial = Boolean(sub && !hasAccess && !unknown && sub.trial_available === true);
-  const checkoutEnabled = offer?.checkout_enabled === true && offer?.available === true;
-  const canPay = Boolean(signedIn && offerTrial && checkoutEnabled && !checking && !activating);
-  const heading = hasAccess ? uiText('Подписка активна', 'Subscription active')
-    : alreadyUsed ? uiText('Пробный период использован', 'Introductory offer used')
-      : offerTrial ? uiText('7 дней за 10 ₽', '7 days for 10 RUB')
-        : checking ? uiText('Проверяем предложение', 'Checking offer')
-          : uiText('Пробный период недоступен', 'Offer unavailable');
-  const description = hasAccess
-    ? uiText('Доступ уже активен. Управляйте подпиской на главном экране.', 'Access is already active. Manage your subscription from the home screen.')
-    : alreadyUsed
-      ? uiText('Предложение можно использовать один раз. Выберите основной тариф, чтобы продолжить пользоваться ByMeVPN.', 'The introductory offer is available once. Choose a regular plan to continue using ByMeVPN.')
-      : offerTrial
-        ? uiText('Полный доступ на 7 дней для 2 устройств. Оплата проходит напрямую через защищённую страницу ЮKassa — Telegram для покупки не нужен.', 'Full access for 7 days on 2 devices. Payment opens directly through YooKassa secure checkout; Telegram is not required.')
-        : checking
-          ? uiText('Проверяем доступность предложения для вашего аккаунта.', 'Checking offer availability for your account.')
-          : uiText('Для продолжения выберите основной тариф или обновите статус аккаунта.', 'Choose a regular plan or refresh your account status to continue.');
-  return {
-    heading, description, offerTrial, checkoutEnabled, canPay, alreadyUsed, hasAccess,
-    showCheckout: Boolean(canPay),
-    payDisabled: !canPay || activating,
-    payLabel: activating ? uiText('Создаём счёт…', 'Preparing payment…') : uiText('Оплатить 10 ₽', 'Pay 10 RUB'),
-    showCheck: Boolean(offerTrial && checkoutEnabled),
-    showPlans: true
-  };
+  return window.ByMeVPNAccessPresentation.trialPage(
+    sub,
+    checking,
+    activating,
+    signedIn,
+    offer,
+    subscriptionExpired,
+    uiText
+  );
 }
 
 function updateTrialScreen() {
@@ -3421,6 +1999,8 @@ function updateVpnUi() {
         ? (state.cancelRequested
           ? uiText('Отмена…', 'Canceling…')
           : uiText('Подключение…', 'Connecting…'))
+      : state.autoReconnectPending
+        ? uiText('Восстанавливаем соединение…', 'Restoring connection…')
       : state.connectionError
         ? uiText('Не удалось подключиться', 'Could not connect')
       : uiText('VPN выключен', 'VPN off');
@@ -3440,11 +2020,14 @@ function updateVpnUi() {
         uiText('Останавливаем соединение…', 'Stopping the connection…') :
       state.vpnPhase === 'connecting' ?
         uiText('Нажмите ещё раз, чтобы отменить', 'Tap again to cancel') :
-        uiText('Нажмите, чтобы подключиться', 'Click to connect');
+      state.autoReconnectPending
+        ? uiText('Восстанавливаем подключение автоматически', 'Automatically restoring the connection')
+        : uiText('Нажмите, чтобы подключиться', 'Click to connect');
     if (btn) btn.textContent = state.vpnPhase === 'connecting' ?
         uiText('Подключаемся...', 'Connecting...') : state.vpnPhase === 'disconnecting' ?
-          uiText('Отключаем...', 'Disconnecting...') : state.connectionError ?
-            uiText('Повторить', 'Try again') : uiText('Подключиться', 'Connect');
+          uiText('Отключаем...', 'Disconnecting...') : state.autoReconnectPending
+            ? uiText('Повторить сейчас', 'Retry now') : state.connectionError ?
+              uiText('Повторить', 'Try again') : uiText('Подключиться', 'Connect');
     ringOff?.classList.remove('ring-off');
     ringOff?.classList.add('ring-ready');
     promoBox?.classList.add('hidden');
@@ -3460,10 +2043,11 @@ function updateVpnUi() {
   const connectionError = document.getElementById('home-connection-error');
   if (connectionError) {
     const showError = !isConn && hasPlan && !accessUnknown && !!state.connectionError;
+    const reconnecting = showError && state.autoReconnectPending && state.settings.autoReconnect === true;
     connectionError.textContent = showError ? state.connectionError : '';
     connectionError.classList.toggle('hidden', !showError);
-    connectionError.classList.remove('reconnecting');
-    connectionError.setAttribute('role', 'alert');
+    connectionError.classList.toggle('reconnecting', reconnecting);
+    connectionError.setAttribute('role', reconnecting ? 'status' : 'alert');
   }
 
   // Android's error state offers the same support entry as its Support tab.
@@ -3513,8 +2097,7 @@ function updateVpnUi() {
   // "Automatic".
   const autoCandidate = s.code === 'auto'
     ? (state.autoSelectedServer
-      || (state.servers.length ? chooseAutomaticServer(state.servers) : null)
-      || (state.servers.length ? automaticFallbackCandidates(state.servers)[0] : null))
+      || (state.servers.length ? chooseBalancedServer(automaticFallbackCandidates(state.servers)) : null))
     : null;
   const cardServer = s.code === 'auto' ? (autoCandidate || null) : s;
   applyCountryFlag(homeFlag, cardServer || s);
@@ -3616,41 +2199,13 @@ function updateUserUi() {
 }
 
 function renewalStatusPresentation(value) {
-  if (value === true) return {
-    label: uiText('Автопродление включено', 'Auto-renewal enabled'),
-    short: uiText('Включено', 'Enabled'),
-    badgeClass: 'badge-auto-renew'
-  };
-  if (value === false) return {
-    label: uiText('Автопродление отключено', 'Auto-renewal disabled'),
-    short: uiText('Отключено', 'Disabled'),
-    badgeClass: 'renewal-status-neutral'
-  };
-  // Unknown is not an error, a failed payment, or proof of disabled renewal.
-  return {
-    label: uiText('Информация об автопродлении недоступна',
-      'Auto-renewal information unavailable'),
-    short: uiText('Информация недоступна', 'Information unavailable'),
-    badgeClass: 'renewal-status-neutral'
-  };
+  return window.ByMeVPNBillingPresentation.renewalStatus(value, uiText);
 }
 
 function renewalPagePresentation(checked, refreshing, enabled, canEnable) {
-  const status = refreshing ? uiText('Проверяем…', 'Checking…')
-    : !checked ? uiText('Не удалось проверить', 'Could not check')
-      : enabled === true ? uiText('Включено', 'On')
-        : enabled === false ? uiText('Отключено', 'Off')
-          : uiText('Не удалось проверить', 'Could not check');
-  return {
-    statusLine: `${uiText('Статус:', 'Status:')} ${status}`,
-    showCancel: checked && enabled === true,
-    showEnable: checked && enabled === false && canEnable === true,
-    showTelegram: false,
-    showPricing: checked && enabled === false && canEnable === false,
-    showSavedMethodHint: checked && enabled === false && canEnable === false,
-    refreshLabel: refreshing ? uiText('Обновляем…', 'Refreshing…')
-      : uiText('Обновить статус', 'Refresh status')
-  };
+  return window.ByMeVPNBillingPresentation.renewalPage(
+    checked, refreshing, enabled, canEnable, uiText
+  );
 }
 
 function updateRenewalUi() {
@@ -4071,40 +2626,15 @@ function escapeHtml(str) {
 
 // Pricing Matrix UI Calculation
 function priceNoteForOffer(code, offer) {
-  if (!offer || !Number.isFinite(offer.price) || offer.price <= 0 || !Number.isFinite(offer.days) || offer.days <= 0) return uiText('Тариф пока недоступен', 'Plan unavailable');
-  // Android displays the server-confirmed price per 30 days, rounded up.
-  const monthly = Math.ceil(offer.price * 30 / offer.days);
-  const price = uiText(`${monthly} ₽`, `${monthly} RUB`);
-  if (code === 'month') return uiText(`${price} за месяц`, `${price} per month`);
-  return uiText(`${price} / месяц`, `${price}/month`);
+  return window.ByMeVPNBillingPresentation.priceNoteForOffer(code, offer, uiText);
 }
 
 function androidBestValuePlan(offers) {
-  const codes = Object.keys(VERIFIED_PLAN_TYPES);
-  const confirmed = codes.map(code => ({ code, offer: offers?.[code], terms: VERIFIED_PLAN_TYPES[code] }));
-  if (confirmed.some(({ offer, terms }) => !offer || !Number.isSafeInteger(offer.price) || offer.price <= 0 || offer.days !== terms.days)) return null;
-  return confirmed.reduce((best, current) =>
-    current.offer.price / current.terms.days < best.offer.price / best.terms.days ? current : best
-  ).code;
+  return window.ByMeVPNBillingPresentation.androidBestValuePlan(offers);
 }
 
 function pricingCatalogPresentation(appState, offers) {
-  if (appState.pricingLoading) {
-    return {
-      message: appState.catalogReady
-        ? uiText('Обновляем цены…', 'Updating prices…')
-        : uiText('Загружаем тарифы…', 'Loading plans…'),
-      retry: false
-    };
-  }
-  if (appState.pricingLoadError) return { message: appState.pricingLoadError, retry: true };
-  if (!appState.catalogReady || !Object.keys(offers || {}).length) {
-    return {
-      message: uiText('Тарифы для выбранного числа устройств пока недоступны.', 'Plans for the selected number of devices are not available yet.'),
-      retry: true
-    };
-  }
-  return { message: '', retry: false };
+  return window.ByMeVPNBillingPresentation.pricingCatalog(appState, offers, uiText);
 }
 
 function updatePricingMatrixUi() {
@@ -4197,38 +2727,59 @@ const COUNTRY_PROFILES = [
   { code: 'SE', name: 'Швеция', name_en: 'Sweden' }
 ];
 
-function isMobileNode(server) {
-  return String(server?.network || '').toLowerCase() === 'xhttp';
+const serverSelection = window.ByMeVPNServerSelection.create({
+  mobileProfile: MOBILE_PROFILE
+});
+
+let installationSeedPromise = null;
+
+async function ensureInstallationSeed() {
+  if (state.installSeed) return state.installSeed;
+  if (!installationSeedPromise) {
+    installationSeedPromise = invoke('get_installation_seed')
+      .then(value => typeof value === 'string' ? value.trim() : '')
+      .catch(() => '');
+  }
+
+  let seed = await installationSeedPromise;
+  if (!seed) {
+    try {
+      const key = 'bymevpn.install-seed';
+      const storage = window.localStorage;
+      seed = storage.getItem(key) || '';
+      if (!seed && typeof window.crypto?.getRandomValues === 'function') {
+        const bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        seed = Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
+        storage.setItem(key, seed);
+      }
+    } catch (_) {
+      // The native install ID is the primary seed; this is only its browser fallback.
+    }
+  }
+
+  state.installSeed = seed || 'bymevpn-auto';
+  return state.installSeed;
 }
 
-// The regular nodes, unless the subscription only offers mobile ones.
+function isMobileNode(server) {
+  return serverSelection.isMobileNode(server);
+}
+
 function desktopServers(servers) {
-  const supported = Array.isArray(servers) ? servers.filter(s => s && s.supported !== false) : [];
-  const main = supported.filter(server => !isMobileNode(server));
-  return main.length ? main : supported;
+  return serverSelection.desktopServers(servers);
 }
 
 function rankCandidates(list) {
-  const latency = server => Number(server.ping) > 0
-    ? Number(server.ping) : Number.POSITIVE_INFINITY;
-  return [...(Array.isArray(list) ? list : [])].sort((a, b) =>
-    latency(a) - latency(b) || automaticServerProtocolRank(a) - automaticServerProtocolRank(b));
+  return serverSelection.rankCandidates(list);
 }
 
 function mobileCandidates(servers) {
-  return rankCandidates((Array.isArray(servers) ? servers : [])
-    .filter(server => server && server.supported !== false && isMobileNode(server)));
+  return serverSelection.mobileCandidates(servers);
 }
 
-// The saved choice may name a profile instead of a catalog node, so restoring
-// it must not depend on the catalog still containing that code.
 function profileSelection(code) {
-  if (code !== MOBILE_PROFILE) return null;
-  return {
-    code: MOBILE_PROFILE, name: 'Авто · Мобильный интернет',
-    name_en: 'Auto · Mobile data', country: '', country_en: '',
-    flag: '📶', ping: 0, protocol: 'vless', security: '', network: 'xhttp'
-  };
+  return serverSelection.profileSelection(code);
 }
 
 function syncProfileButtons() {
@@ -4244,126 +2795,42 @@ function syncProfileButtons() {
 }
 
 function modeHintText() {
-  const code = state.selectedServer?.code;
-  // One short line: a sentence that explains how the mode works belongs in the
-  // picker, not under the name of the server in the dock.
-  if (code === MOBILE_PROFILE) {
-    return uiText('Для раздачи с телефона', 'For phone tethering');
-  }
-  if (code === 'auto') {
-    return uiText('Ближайший по скорости', 'Fastest right now');
-  }
-  return uiText('Постоянный сервер', 'Fixed server');
+  return window.ByMeVPNServerPresentation.modeHint(state.selectedServer?.code, MOBILE_PROFILE, uiText);
 }
 
-// One row per country, backed by its best reachable server. The row is a real
-// catalog node, so connecting, reconnecting and failover keep their existing
-// meaning; only the label shows the country instead of a node name.
 function countryProfileServer(profile) {
-  const matches = desktopServers(state.servers)
-    .filter(server => String(server.country_code || '').toUpperCase() === profile.code);
-  if (!matches.length) return null;
-  return {
-    ...rankCandidates(matches)[0],
-    name: profile.name,
-    name_en: profile.name_en,
-    country: profile.name,
-    country_en: profile.name_en,
-    country_code: profile.code,
-    profile: 'country'
-  };
+  return serverSelection.countryProfileServer(profile, state.servers);
 }
 
 // Render Servers
 function serverDisplayName(server) {
-  if (!server || server.code === 'auto') return uiText('Автоматически', 'Automatic');
-  // A country row is labelled by its country, never by a node name.
-  if (server.profile === 'country') {
-    return (effectiveLanguage() === 'en' ? server.name_en : server.name) || server.code;
-  }
-  if (effectiveLanguage() !== 'en') return server.name || server.code;
-  if (server.name_en && server.name_en !== server.country_en) return server.name_en;
-  const country = server.country_en || server.name || server.code;
-  return server.city_en ? country + ' • ' + server.city_en : country;
+  return window.ByMeVPNServerPresentation.displayName(server, effectiveLanguage(), uiText);
 }
 
 function serverProtocolLabel(server) {
-  const protocol = String(server?.protocol || 'vless').toLowerCase();
-  const security = String(server?.security || '').toLowerCase();
-  if (protocol === 'hysteria2' || protocol === 'hy2') return 'Hysteria 2';
-  if (protocol === 'vless' && security === 'reality') return 'VLESS Reality';
-  if (protocol === 'vless' && security === 'tls') return 'VLESS TLS';
-  return protocol.toUpperCase();
+  return window.ByMeVPNServerPresentation.protocolLabel(server);
 }
 
-// Android names the transport under the protocol chip, so a server card
-// explains how the tunnel actually runs instead of only naming the protocol.
 function serverTransportLabel(server) {
-  const network = String(server?.network || '').toLowerCase();
-  if (network === 'grpc') return 'gRPC';
-  if (network === 'xhttp') return 'XHTTP';
-  if (network === 'ws') return 'WebSocket';
-  if (network === 'httpupgrade') return 'HTTPUpgrade';
-  if (network === 'hysteria' || network === 'udp') return 'QUIC';
-  if (network === 'tcp' || network === 'raw') return 'TCP';
-  return '';
+  return window.ByMeVPNServerPresentation.transportLabel(server);
 }
 
 function friendlyServerLabel(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  // Hide technical hostnames, domains, IPs and ports from the client-facing UI.
-  if (/[.:\/]/.test(raw)) return '';
-  return raw;
+  return window.ByMeVPNServerPresentation.friendlyLabel(value);
 }
 
 function automaticServerSubtitle() {
-  // Only the automatic mode owns this line: while a country or the mobile mode
-  // is chosen, the auto card must not claim the node that choice picked.
-  const autoChosen = state.selectedServer.code === 'auto';
-  const rawName = !autoChosen ? ''
-    : String(state.vpnConnected
-      ? (state.metrics?.server_name || '')
-      : (state.autoSelectedServer?.name || '')).trim();
-  const selectedName = friendlyServerLabel(rawName) || (state.vpnConnected && state.selectedServer.code === 'auto' ? String(state.metrics?.country || '').trim() : '');
-  if (!selectedName) return uiText('Подберём сервер', 'We will choose a server');
-  const ping = Number(state.autoSelectedServer?.ping) || Number(state.autoSelectedServer?.rtt_ms) || 0;
-  const suffix = Number.isFinite(ping) && ping > 0 ? ` · ${ping} ms` : '';
-  return uiText(`Выбран сервер: ${selectedName}${suffix}`, `Selected server: ${selectedName}${suffix}`);
+  return window.ByMeVPNServerPresentation.automaticSubtitle(
+    state.selectedServer,
+    state.vpnConnected,
+    state.metrics,
+    state.autoSelectedServer,
+    uiText
+  );
 }
 
 function serverLatencyPresentation(server) {
-  const measured = Number(server?.ping) || 0;
-  const rtt = Number(server?.rtt_ms) || 0;
-  const latency = measured > 0 ? measured : rtt > 0 ? rtt : measured;
-  const tone = latency > 0 ? (latency <= 200 ? 'measured' : latency <= 350 ? 'medium' : 'slow')
-    : latency === -2 ? 'failed'
-      : latency === -3 ? 'checking'
-        : latency === -4 ? 'queued' : 'unknown';
-  const label = latency > 0 ? `${latency} ms`
-    : latency === -2 ? uiText('Не удалось измерить', 'Could not measure')
-      : latency === -3 ? uiText('Проверяем…', 'Checking…')
-        : latency === -4 ? uiText('В очереди', 'Queued')
-          : uiText('Не проверен', 'Not tested');
-  // The value is the median of several handshakes, never the luckiest one. The
-  // range and the share of failed attempts travel with it, so a jumpy
-  // connection is visible instead of being hidden behind one number.
-  const min = Number(server?.rtt_min_ms) || 0;
-  const max = Number(server?.rtt_max_ms) || 0;
-  const loss = Number(server?.rtt_loss_percent) || 0;
-  const viaVpn = server?.ping_method === 'vpn_https';
-  const range = min > 0 && max > min ? uiText(`, от ${min} до ${max} ms`, `, ${min} to ${max} ms`) : '';
-  const unstable = loss > 0
-    ? uiText(`, не ответило ${loss}% попыток`, `, ${loss}% of attempts did not answer`)
-    : '';
-  const title = latency > 0
-    ? (viaVpn
-      ? uiText(`Задержка через VPN: медиана ${latency} ms${range}${unstable}`,
-        `Latency through the VPN: median ${latency} ms${range}${unstable}`)
-      : uiText(`Сетевая задержка до сервера (TCP): медиана ${latency} ms${range}${unstable}`,
-        `Round trip to the server (TCP): median ${latency} ms${range}${unstable}`))
-    : label;
-  return { latency, tone, label, title, aria: latency > 0 ? `${title}` : label };
+  return window.ByMeVPNServerLatencyPresentation(server, uiText);
 }
 
 // Windows draws no colour flag emoji, so a flag is painted in CSS from the ISO
@@ -4397,276 +2864,78 @@ function scheduleVpnUiUpdate() {
     : setTimeout(run, 16);
 }
 
+const serverListController = window.ByMeVPNServerListController.create({
+  state,
+  document,
+  uiText,
+  effectiveLanguage,
+  showToast,
+  invoke,
+  switchTab,
+  toggleVpn,
+  autoReconnectController,
+  updateVpnUi,
+  syncProfileButtons,
+  countryProfiles: COUNTRY_PROFILES,
+  mobileProfile: MOBILE_PROFILE,
+  selection: serverSelection,
+  translations: I18N,
+  automaticServerSubtitle,
+  serverDisplayName,
+  serverProtocolLabel,
+  serverTransportLabel,
+  friendlyServerLabel,
+  serverLatencyPresentation,
+  applyCountryFlag,
+  loadAvailableServers
+});
+
 function renderServersList(filter = state.serverSearchQuery) {
-  const autoSubtitle = document.querySelector('#recommended-server-auto .rec-server-info span');
-  if (autoSubtitle) autoSubtitle.textContent = automaticServerSubtitle();
-  const mobileSubtitle = document.querySelector('#recommended-server-mobile .rec-server-info span');
-  if (mobileSubtitle) {
-    const best = mobileCandidates(state.servers)[0];
-    const name = best
-      ? (friendlyServerLabel(effectiveLanguage() === 'en' ? best.name_en : best.name)
-        || (effectiveLanguage() === 'en' ? best.country_en : best.country) || '')
-      : '';
-    mobileSubtitle.textContent = name
-      ? uiText(`Выбран сервер: ${name}`, `Selected server: ${name}`)
-      : uiText('Устойчивее при раздаче с телефона', 'Steadier when tethering from a phone');
-  }
-  syncProfileButtons();
-  const container = document.getElementById('servers-dynamic-list');
-  if (!container) return;
-  const progress = document.getElementById('server-latency-progress');
-  if (progress) {
-    const checking = state.servers.filter(s => Number(s?.ping) === -3).length;
-    const queued = state.servers.filter(s => Number(s?.ping) === -4).length;
-    progress.classList.toggle('hidden', !checking && !queued);
-    progress.textContent = checking || queued ? uiText(`Проверяем: ${checking} · в очереди: ${queued}`, `Checking: ${checking} · queued: ${queued}`) : '';
-  }
-  container.replaceChildren();
-  const q = String(filter ?? '').toLocaleLowerCase().trim();
-  // Known popular countries come first; every other country returned by the
-  // catalog is appended so no paid location is hidden from the list.
-  const knownCodes = new Set(COUNTRY_PROFILES.map(profile => profile.code));
-  const extraProfiles = [];
-  const seenCodes = new Set();
-  for (const server of desktopServers(state.servers)) {
-    const code = String(server.country_code || '').trim().toUpperCase();
-    if (!/^[A-Z]{2}$/.test(code) || knownCodes.has(code) || seenCodes.has(code)) continue;
-    seenCodes.add(code);
-    extraProfiles.push({
-      code,
-      name: server.country || server.name || code,
-      name_en: server.country_en || server.name_en || server.country || code
-    });
-  }
-  const list = [...COUNTRY_PROFILES, ...extraProfiles]
-    .map(countryProfileServer)
-    .filter(Boolean)
-    .filter(s => !q || [s.name, s.name_en, s.country, s.country_en, s.city, s.city_en]
-      .some(value => String(value || '').toLocaleLowerCase().includes(q)));
-  if (!list.length) {
-    const empty = document.createElement('p');
-    empty.className = 'server-empty-message';
-    empty.textContent = uiText('Доступных серверов нет. Проверьте подписку и соединение.',
-      'No servers available. Check your subscription and connection.');
-    container.appendChild(empty);
-    return;
-  }
-  list.forEach(srv => {
-    const isSel = state.selectedServer.code === srv.code;
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = `glass-card server-stack-item ${isSel ? 'selected' : ''}`;
-    card.disabled = srv.supported === false;
-    card.setAttribute('aria-pressed', String(isSel));
-    card.dataset.code = srv.code;
-    const flag = document.createElement('span');
-    flag.className = 'server-item-flag';
-    applyCountryFlag(flag, srv);
-    const details = document.createElement('div');
-    details.className = 'server-item-text';
-    const title = document.createElement('strong');
-    title.textContent = serverDisplayName(srv);
-    const subtitle = document.createElement('span');
-    subtitle.textContent = srv.supported === false ?
-      uiText('Этот протокол пока не поддерживается', 'This protocol is not yet supported') :
-      ((effectiveLanguage() === 'en' ? srv.city_en : srv.city) ||
-        uiText('Основной сервер', 'Main server'));
-    details.append(title, subtitle);
-    const ping = document.createElement('span');
-    const latencyInfo = serverLatencyPresentation(srv);
-    ping.className = `server-latency-label ${latencyInfo.tone}`;
-    ping.textContent = latencyInfo.label;
-    ping.title = latencyInfo.title;
-    ping.setAttribute('aria-label', latencyInfo.aria);
-    const latencyDot = document.createElement('span');
-    latencyDot.className = `server-latency-dot ${latencyInfo.tone}`;
-    latencyDot.setAttribute('aria-hidden', 'true');
-    const protocol = document.createElement('span');
-    const security = String(srv.security || '').toLowerCase();
-    const isHysteria = String(srv.protocol || '').toLowerCase() === 'hysteria2' || String(srv.protocol || '').toLowerCase() === 'hy2';
-    protocol.className = `server-protocol-badge ${isHysteria ? 'hysteria' : security === 'reality' ? 'reality' : 'other'}`;
-    protocol.textContent = serverProtocolLabel(srv);
-    const transport = serverTransportLabel(srv);
-    const transportBadge = document.createElement('span');
-    if (transport) {
-      transportBadge.className = 'server-transport-badge';
-      transportBadge.textContent = transport;
-    }
-    const meta = document.createElement('span');
-    meta.className = 'server-item-meta';
-    meta.append(protocol);
-    if (transport) meta.append(transportBadge);
-    meta.append(latencyDot, ping);
-    const dot = document.createElement('span');
-    dot.className = 'radio-selection-dot';
-    details.append(meta);
-    card.append(flag, details, dot);
-    card.setAttribute('aria-label', `${serverDisplayName(srv)}, ${protocol.textContent}, ${transport || ''}, ${latencyInfo.label}`);
-    card.addEventListener('click', () => void selectServer(srv));
-    container.appendChild(card);
-  });
+  return serverListController.renderServersList(filter);
 }
 
-// Android reconnects when a different server is selected during an active
-// session. Keep the displayed endpoint tied to the actual tunnel: stop first,
-// persist the selection, then establish and verify the new session.
-async function selectServer(server) {
-  if (state.connectionBusy || state.serverSwitchBusy) {
-    showToast(uiText('Дождитесь завершения подключения.', 'Wait for the VPN operation to finish.'), true);
-    return;
-  }
-  if (server.code !== 'auto' && server.supported === false) return;
-  if (server.code === state.selectedServer.code) {
-    switchTab('tab-home');
-    return;
-  }
-  const previous = state.selectedServer;
-  const wasConnected = state.vpnConnected;
-  const shouldRestoreConnection = wasConnected;
-  const epoch = state.sessionEpoch;
-  state.serverSwitchBusy = true;
-  try {
-    if (shouldRestoreConnection) {
-      await toggleVpn(true);
-      if (state.vpnConnected) return; // Native stop failed; keep the old endpoint.
-    }
-    await invoke('save_setting', { key: 'selectedServerCode', value: server.code });
-    if (epoch !== state.sessionEpoch) return;
-    state.preferredServerCode = server.code;
-    state.selectedServer = server;
-    state.autoSelectedServer = null;
-    syncProfileButtons();
-    renderServersList();
-    updateVpnUi();
-    switchTab('tab-home');
-    if (shouldRestoreConnection && epoch === state.sessionEpoch) await toggleVpn(true);
-    if (state.vpnConnected || !shouldRestoreConnection) {
-      showToast(uiText('Выбран сервер: ', 'Server selected: ') + serverDisplayName(server));
-    }
-  } catch (error) {
-    showToast(uiText('Не удалось сменить сервер. Настройка не сохранена.',
-      'Could not switch servers. Selection was not saved.'), true);
-    if (epoch === state.sessionEpoch && shouldRestoreConnection && !state.vpnConnected &&
-        state.selectedServer === previous) {
-      await toggleVpn(true); // Restore the previous active endpoint when possible.
-    }
-  } finally {
-    state.serverSwitchBusy = false;
-    // Re-enable the main connect control after a completed or failed switch.
-    updateVpnUi();
-  }
+function selectServer(server) {
+  return serverListController.selectServer(server);
 }
 
 function automaticServerProtocolRank(server) {
-  const protocol = String(server?.protocol || '').toLowerCase();
-  const security = String(server?.security || '').toLowerCase();
-  // When no latency result exists yet, prefer Windows' best-supported
-  // transport instead of an arbitrary catalog entry. Measured latency still
-  // dominates this tie-break.
-  if (protocol === 'vless' && security === 'reality') return 0;
-  if (protocol === 'vless') return 1;
-  if (protocol === 'hysteria2' || protocol === 'hy2') return 2;
-  return 3;
+  return serverListController.automaticServerProtocolRank(server);
 }
 
 function automaticServerCandidates(servers) {
-  const supported = desktopServers(servers)
-    .filter(server => server && Number(server.ping) !== -2);
-  return rankCandidates(supported);
+  return serverListController.automaticServerCandidates(servers);
 }
 
-// Connection fallback must still work when every latency probe failed. The
-// measured-success list is tried first, then nodes whose probe failed, so an
-// all-“could not measure” catalog no longer disables automatic failover.
 function automaticFallbackCandidates(servers) {
-  const usable = desktopServers(servers)
-    .filter(server => server && ![-3, -4].includes(Number(server.ping)));
-  const measured = usable
-    .filter(serverHasFreshMeasurement)
-    .sort((a, b) => Number(a.ping) - Number(b.ping) ||
-      automaticServerProtocolRank(a) - automaticServerProtocolRank(b));
-  const unverified = usable
-    .filter(server => !measured.includes(server))
-    .sort((a, b) => automaticServerProtocolRank(a) - automaticServerProtocolRank(b));
-  return [...measured, ...unverified];
+  return serverListController.automaticFallbackCandidates(servers);
 }
 
-// Rank only measurements made through the selected outbound protocol. This
-// keeps automatic selection comparable across VLESS and Hysteria 2. When no
-// completed measurement exists the caller falls back to the protocol-ranked
-// catalog candidate instead of sending an unqualified backend auto request.
 function chooseAutomaticServer(servers) {
-  return automaticServerCandidates(servers)
-    .find(serverHasFreshMeasurement) || null;
+  return serverListController.chooseAutomaticServer(servers);
 }
 
-// Only a measurement taken inside the native cache window may rank automatic
-// selection; anything older is treated like an unmeasured candidate.
+function chooseBalancedServer(servers) {
+  return serverListController.chooseBalancedServer(servers);
+}
+
 function serverHasFreshMeasurement(server) {
-  if (!server || !['tcp_rtt', 'vpn_https'].includes(server.ping_method) ||
-      !(Number(server.ping) > 0)) return false;
-  const measuredAt = Number(state.measurementsAt || 0);
-  // Zero means the age is unknown (for example a catalog restored without a
-  // load timestamp); do not discard a usable measurement in that case.
-  return measuredAt === 0 || Date.now() - measuredAt < AUTOMATIC_MEASUREMENT_TTL_MS;
+  return serverListController.serverHasFreshMeasurement(server);
 }
 
 function isRetryableAutomaticServerFailure(error) {
-  const message = String(typeof error === 'string' ? error : error?.message || '');
-  return /Выбранный сервер не передал проверочный HTTPS-запрос|VPN не передаёт трафик \(server_unreachable\)|Сервер отвечает, но интернет через него не идёт|VPN остановился сразу после запуска|Windows не применила маршруты VPN|Xray завершился во время локальной проверки|Xray не открыл локальный порт проверки|Ошибка конфигурации Xray|Сервер вернул|Сервер не вернул|Сервер использует|Некорректные параметры Hysteria/i.test(message);
+  return serverListController.isRetryableAutomaticServerFailure(error);
 }
 
-// Automatic selection must also fail over when no latency result pinned a
-// node. Before this guard, an unmeasured "auto" attempt got exactly one try
-// and an auto-assigned dead server surfaced as a dead end.
-async function startVpnWithAutomaticFallback(code) {
-  try {
-    return await invoke('vpn_start', { nodeCode: code });
-  } catch (firstError) {
-    // Отмена — решение пользователя, а не повод пробовать другие страны.
-    if (state.cancelRequested ||
-        !['auto', MOBILE_PROFILE].includes(state.selectedServer.code) ||
-        !isRetryableAutomaticServerFailure(firstError)) {
-      throw firstError;
-    }
-    const attempted = new Set(code ? [code] : []);
-    const pool = state.selectedServer.code === MOBILE_PROFILE
-      ? [...mobileCandidates(state.servers), ...automaticFallbackCandidates(state.servers)]
-      : automaticFallbackCandidates(state.servers);
-    const fallbacks = pool
-      .filter(server => !attempted.has(server.code))
-      .slice(0, 2);
-    let lastError = firstError;
-    for (const fallback of fallbacks) {
-      state.autoSelectedServer = fallback;
-      updateVpnUi();
-      showToast(uiText(`Сервер не ответил. Проверяем ${serverDisplayName(fallback)}…`,
-        `The server did not respond. Trying ${serverDisplayName(fallback)}…`));
-      try {
-        return await invoke('vpn_start', { nodeCode: fallback.code });
-      } catch (error) {
-        lastError = error;
-        // A probe/route failure is not fixed by another catalog entry.
-        if (!isRetryableAutomaticServerFailure(error)) break;
-      }
-    }
-    throw lastError;
-  }
+function startVpnWithAutomaticFallback(code) {
+  return serverListController.startVpnWithAutomaticFallback(code);
 }
 
 function autoMeasureServerLatencyIfNeeded() {
-  if (state.vpnConnected || state.connectionBusy || state.serverSwitchBusy || state.latencyRefreshing) return;
-  if (!state.servers.length) return;
-  if (state.servers.some(server => serverHasFreshMeasurement(server) || [-3, -4].includes(Number(server.ping)))) return;
-  const now = Date.now();
-  if (now - serverLatencyAutoAttemptAt < 120000) return;
-  serverLatencyAutoAttemptAt = now;
-  void loadAvailableServers({ forceProbe: true });
+  return serverListController.autoMeasureServerLatencyIfNeeded();
 }
 
 function filterServers(query) {
-  state.serverSearchQuery = String(query ?? '');
-  renderServersList();
+  return serverListController.filterServers(query);
 }
 
 // Payment & Trial
@@ -5011,71 +3280,18 @@ function handleWhitelistAgain() {
   updateWhitelistScreen();
 }
 
-// ---------- Winter experience (snowfall, countdown, flyby, New Year) ----------
-let winterCountdownTimer = null;
-
+// The winter layer is isolated from connection, account and payment state.
 function initWinterExperience() {
-  const snow = document.getElementById('winter-snow');
-  if (snow && !snow.childElementCount) {
-    const crystals = ['❄', '✻', '❅', '❆', '❄', '•', '❄', '✻'];
-    for (let i = 0; i < 14; i += 1) {
-      const flake = document.createElement('span');
-      flake.className = 'winter-snowflake' + (i % 4 === 0 ? ' crystal' : '');
-      flake.textContent = crystals[i % crystals.length];
-      const size = 2 + (i * 5) % 6;
-      flake.style.left = `${(i * 37 + 13) % 100}%`;
-      flake.style.fontSize = `${size}px`;
-      flake.style.opacity = String(0.28 + ((i * 11) % 48) / 100);
-      flake.style.animationDuration = `${9 + (i * 7) % 17}s, ${6 + (i * 5) % 11}s`;
-      flake.style.animationDelay = `${-((i * 19) % 26)}s, ${-((i * 13) % 14)}s`;
-      flake.style.setProperty('--drift', `${-42 + (i * 23) % 84}px`);
-      snow.appendChild(flake);
-    }
-  }
-  const pause = () => document.documentElement.classList.toggle('winter-paused', document.hidden);
-  document.addEventListener('visibilitychange', pause);
-  pause();
-  updateWinterClock();
-  if (!winterCountdownTimer) winterCountdownTimer = setInterval(updateWinterClock, 60000);
-
+  window.ByMeVPNWinter?.init(uiText);
 }
 
 function winterCalendar(now) {
-  const isNewYearDay = now.getMonth() === 0 && now.getDate() === 1;
-  const celebrationWindow = isNewYearDay && now.getHours() < 6;
-  return { isNewYearDay, celebrationWindow };
+  return window.ByMeVPNWinter?.winterCalendar(now) ||
+    { isNewYearDay: false, celebrationWindow: false };
 }
 
 function updateWinterClock() {
-  const now = new Date();
-  const { isNewYearDay, celebrationWindow } = winterCalendar(now);
-  const countdown = document.getElementById('winter-countdown');
-  const celebration = document.getElementById('winter-celebration');
-  const atmosphere = document.getElementById('winter-atmosphere');
-  atmosphere?.classList.toggle('active', isNewYearDay);
-  if (isNewYearDay) {
-    countdown?.classList.add('hidden');
-    celebration?.classList.remove('hidden');
-    const note = document.getElementById('winter-celebration-note');
-    if (note) note.textContent = celebrationWindow
-      ? uiText('Пусть этот год начнётся ярко.', 'Let the year begin with a little magic.')
-      : uiText('Спасибо, что вы с ByMeVPN.', 'Thank you for being with ByMeVPN.');
-    return;
-  }
-  celebration?.classList.add('hidden');
-  countdown?.classList.remove('hidden');
-  const next = new Date(now.getFullYear() + 1, 0, 1, 0, 0, 0, 0);
-  const left = Math.max(0, next.getTime() - now.getTime());
-  const days = Math.floor(left / 86400000);
-  const hours = Math.floor(left / 3600000) % 24;
-  const minutes = Math.floor(left / 60000) % 60;
-  const pad = n => String(n).padStart(2, '0');
-  const d = document.getElementById('winter-days');
-  const h = document.getElementById('winter-hours');
-  const m = document.getElementById('winter-minutes');
-  if (d) d.textContent = pad(days);
-  if (h) h.textContent = pad(hours);
-  if (m) m.textContent = pad(minutes);
+  window.ByMeVPNWinter?.updateClock(uiText);
 }
 
 async function handlePayYooKassa() {
@@ -5182,656 +3398,176 @@ async function handlePayYooKassa() {
 // Windows has no per-app VPN builder: excluded processes are routed to the
 // physical adapter by Xray's process rule, so the picker stores absolute
 // executable paths.
-const SPLIT_RENDER_LIMIT = 300;
+const splitTunnelController = window.ByMeVPNSplitTunnelController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  showToast,
+  applySettingsToUi,
+  toggleVpn
+});
 
 function splitAppsSelected() {
-  const apps = state.settings?.splitTunnelingApps;
-  return Array.isArray(apps) ? apps.filter(path => typeof path === 'string') : [];
+  return splitTunnelController.splitAppsSelected();
 }
 
 function updateSplitTunnelSummary() {
-  const summary = document.getElementById('split-tunnel-summary');
-  if (!summary) return;
-  const count = splitAppsSelected().length;
-  summary.textContent = state.settings?.splitTunneling !== true
-    ? uiText('Исключить приложения из VPN', 'Bypass VPN for selected apps')
-    : count > 0
-      ? uiText(`Включено · исключено ${count}`, `Enabled · ${count} excluded`)
-      : uiText('Включено · выберите приложения', 'Enabled · choose apps');
+  return splitTunnelController.updateSplitTunnelSummary();
 }
 
 function updateSplitPendingCard() {
-  const card = document.getElementById('split-pending-card');
-  card?.classList?.toggle('hidden', !(state.splitPending && state.vpnConnected));
+  return splitTunnelController.updateSplitPendingCard();
 }
 
 function updateSplitToolbar() {
-  const count = splitAppsSelected().length;
-  const label = document.getElementById('split-count-label');
-  if (label) label.textContent = uiText(`Исключено приложений: ${count}`, `Bypassed apps: ${count}`);
-  document.getElementById('btn-split-reset')?.classList?.toggle('hidden', count === 0);
-  document.getElementById('btn-split-clear-search')?.classList?.toggle('hidden', state.splitQuery === '');
+  return splitTunnelController.updateSplitToolbar();
 }
 
-function setSplitStatus(text) {
-  const status = document.getElementById('split-status');
-  if (!status) return;
-  status.textContent = text;
-  status.classList.toggle('hidden', !text);
+function setSplitStatus(message) {
+  return splitTunnelController.setSplitStatus(message);
 }
 
 function splitAppRow(app, selected) {
-  const row = document.createElement('button');
-  row.type = 'button';
-  row.className = 'split-app-row' + (selected ? ' selected' : '');
-  row.dataset.path = app.path;
-  row.setAttribute('role', 'listitem');
-  row.setAttribute('aria-pressed', selected ? 'true' : 'false');
-
-  const badge = document.createElement('span');
-  badge.className = 'split-app-badge';
-  badge.setAttribute('aria-hidden', 'true');
-  badge.textContent = (app.name.trim()[0] || '?').toUpperCase();
-
-  const copy = document.createElement('span');
-  copy.className = 'split-app-copy';
-  const name = document.createElement('strong');
-  name.textContent = app.name;
-  const path = document.createElement('span');
-  path.textContent = app.path;
-  copy.append(name, path);
-
-  const check = document.createElement('span');
-  check.className = 'split-app-check';
-  check.setAttribute('aria-hidden', 'true');
-
-  row.append(badge, copy, check);
-  return row;
+  return splitTunnelController.splitAppRow(app, selected);
 }
 
 function renderSplitApps() {
-  const list = document.getElementById('split-app-list');
-  if (!list) return;
-  if (state.splitAppsLoading) {
-    list.replaceChildren();
-    setSplitStatus(uiText('Загружаем приложения…', 'Loading apps…'));
-    return;
-  }
-  if (!state.splitAppsLoaded) {
-    list.replaceChildren();
-    setSplitStatus('');
-    return;
-  }
-  const query = state.splitQuery.trim().toLowerCase();
-  const selected = new Set(splitAppsSelected().map(path => path.toLowerCase()));
-  const filtered = state.splitApps.filter(app => !query
-    || app.name.toLowerCase().includes(query)
-    || app.path.toLowerCase().includes(query));
-  // Android lists excluded apps first, then alphabetically.
-  filtered.sort((a, b) => {
-    const aSelected = selected.has(a.path.toLowerCase());
-    const bSelected = selected.has(b.path.toLowerCase());
-    if (aSelected !== bSelected) return aSelected ? -1 : 1;
-    return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
-  });
-  const visible = filtered.slice(0, SPLIT_RENDER_LIMIT);
-  const fragment = document.createDocumentFragment();
-  for (const app of visible) {
-    fragment.appendChild(splitAppRow(app, selected.has(app.path.toLowerCase())));
-  }
-  list.replaceChildren(fragment);
-  setSplitStatus(filtered.length === 0
-    ? uiText('Приложения не найдены', 'No matching apps found')
-    : filtered.length > visible.length
-      ? uiText(`Показаны первые ${visible.length}. Уточните поиск.`, `Showing the first ${visible.length}. Refine the search.`)
-      : '');
+  return splitTunnelController.renderSplitApps();
 }
 
-// Toggling an app updates the rendered rows in place: rebuilding the list on
-// every click would reset the scroll position inside the catalog.
 function syncSplitRows() {
-  const selected = new Set(splitAppsSelected().map(path => path.toLowerCase()));
-  document.querySelectorAll?.('.split-app-row')?.forEach(row => {
-    const active = selected.has(String(row.dataset?.path || '').toLowerCase());
-    row.classList?.toggle?.('selected', active);
-    row.setAttribute?.('aria-pressed', active ? 'true' : 'false');
-  });
-  updateSplitToolbar();
-  updateSplitTunnelSummary();
-  updateSplitPendingCard();
+  return splitTunnelController.syncSplitRows();
 }
 
-async function loadSplitApps() {
-  renderSplitApps();
-  updateSplitToolbar();
-  updateSplitPendingCard();
-  if (state.splitAppsLoaded || state.splitAppsLoading) return;
-  state.splitAppsLoading = true;
-  renderSplitApps();
-  try {
-    const apps = await invoke('list_installed_apps');
-    state.splitApps = (Array.isArray(apps) ? apps : [])
-      .filter(app => app && typeof app.path === 'string' && app.path.toLowerCase().endsWith('.exe'))
-      .map(app => ({ name: String(app.name || app.path), path: app.path }));
-    state.splitAppsLoaded = true;
-  } catch (err) {
-    state.splitApps = [];
-    state.splitAppsLoaded = true;
-    showToast(typeof err === 'string' ? err : 'Не удалось прочитать список приложений.', true);
-  } finally {
-    state.splitAppsLoading = false;
-    renderSplitApps();
-    updateSplitToolbar();
-  }
+function loadSplitApps() {
+  return splitTunnelController.loadSplitApps();
 }
 
-// Two quick taps can otherwise race: the earlier request can land after the
-// newer one and overwrite the list. Writes are serialized in tap order.
-let splitSaveQueue = Promise.resolve();
-
-async function writeSplitApps(nextPaths) {
-  try {
-    await invoke('save_setting', { key: 'splitTunnelingApps', value: nextPaths });
-    if (state.settings.splitTunneling === true && nextPaths.length > 0) {
-      await invoke('save_setting', { key: 'splitTunneling', value: true });
-    }
-  } catch (err) {
-    showToast(typeof err === 'string' ? err : uiText('Не удалось сохранить список приложений.',
-      'Could not save the app list.'), true);
-    // Re-read the authoritative list instead of guessing which write failed.
-    try {
-      const saved = await invoke('get_settings');
-      if (saved && Array.isArray(saved.splitTunnelingApps)) {
-        state.settings.splitTunnelingApps = saved.splitTunnelingApps;
-        state.settings.splitTunneling = saved.splitTunneling === true;
-        applySettingsToUi();
-        syncSplitRows();
-      }
-    } catch (_) { /* keep the optimistic list when the settings cannot be read */ }
-  }
+function writeSplitApps(nextPaths) {
+  return splitTunnelController.writeSplitApps(nextPaths);
 }
 
 function persistSplitApps(nextPaths) {
-  const enable = nextPaths.length > 0 && state.settings.splitTunneling !== true;
-  state.settings.splitTunnelingApps = nextPaths;
-  if (enable) state.settings.splitTunneling = true;
-  // A running tunnel keeps its loaded routing table until it reconnects.
-  state.splitPending = state.vpnConnected;
-  applySettingsToUi();
-  syncSplitRows();
-  splitSaveQueue = splitSaveQueue.then(() => writeSplitApps(nextPaths));
+  return splitTunnelController.persistSplitApps(nextPaths);
 }
 
 function toggleSplitApp(path) {
-  const current = splitAppsSelected();
-  const exists = current.some(entry => entry.toLowerCase() === path.toLowerCase());
-  persistSplitApps(exists
-    ? current.filter(entry => entry.toLowerCase() !== path.toLowerCase())
-    : [...current, path]);
+  return splitTunnelController.toggleSplitApp(path);
 }
 
-async function setSplitTunnelEnabled(enabled) {
-  const previous = state.settings.splitTunneling === true;
-  state.settings.splitTunneling = enabled;
-  applySettingsToUi();
-  try {
-    await invoke('save_setting', { key: 'splitTunneling', value: enabled });
-  } catch (err) {
-    state.settings.splitTunneling = previous;
-    applySettingsToUi();
-    showToast(typeof err === 'string' ? err : uiText('Не удалось сохранить настройку.',
-      'Could not save this setting.'), true);
-    return;
-  }
-  if (state.vpnConnected) {
-    state.splitPending = true;
-    updateSplitPendingCard();
-  }
-  updateSplitTunnelSummary();
+function setSplitTunnelEnabled(enabled) {
+  return splitTunnelController.setSplitTunnelEnabled(enabled);
 }
 
-async function reconnectForSplitTunnel() {
-  state.splitPending = false;
-  updateSplitPendingCard();
-  if (!state.vpnConnected || state.connectionBusy) return;
-  await toggleVpn();
-  if (!state.vpnConnected) await toggleVpn();
+function reconnectForSplitTunnel() {
+  return splitTunnelController.reconnectForSplitTunnel();
 }
 
 // The kernel kill switch lives in the privileged service. This client only
 // reads and toggles it, and it never claims protection the service has not
 // verified.
-function killSwitchDescription(status) {
-  const value = status && status.kill_switch ? status.kill_switch.state : '';
-  switch (value) {
-    case 'disabled':
-      return uiText(I18N.ru.killswitch_off, I18N.en.killswitch_off);
-    case 'arming':
-      return uiText(I18N.ru.killswitch_arming, I18N.en.killswitch_arming);
-    case 'active':
-      return uiText(I18N.ru.killswitch_active, I18N.en.killswitch_active);
-    case 'recovering':
-      return uiText(I18N.ru.killswitch_recovering, I18N.en.killswitch_recovering);
-    case 'failed':
-      return uiText(I18N.ru.killswitch_failed, I18N.en.killswitch_failed);
-    case 'recovery_required':
-      return uiText(I18N.ru.killswitch_recovery, I18N.en.killswitch_recovery);
-    default:
-      return uiText('Проверяем состояние…', 'Checking the current state…');
-  }
+const protectionController = window.ByMeVPNProtectionController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  I18N,
+  showToast
+});
+
+function refreshAdvancedStatus() {
+  return protectionController.refreshAdvancedStatus();
 }
 
-function applyKillSwitchStatus(status) {
-  const input = document.getElementById('set-killswitch');
-  const label = document.getElementById('killswitch-status');
-  state.killSwitchStatus = status;
-  if (input) {
-    input.checked = !!(status && status.kill_switch && status.kill_switch.requested);
-    input.disabled = false;
-  }
-  if (label) label.textContent = killSwitchDescription(status);
+function setKillSwitchEnabled(enabled) {
+  return protectionController.setKillSwitchEnabled(enabled);
 }
 
-// The service is the only source of VPN, routing and protection state. This
-// client displays what the service measured and never derives it itself.
-function serviceStatusText(status) {
-  const vpn = status && status.vpn ? status.vpn : null;
-  if (!vpn) return uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
-  const connection = vpn.connected
-    ? uiText(I18N.ru.service_connected, I18N.en.service_connected)
-    : vpn.state === 'failed'
-      ? uiText(I18N.ru.service_failed, I18N.en.service_failed)
-      : uiText(I18N.ru.service_ready, I18N.en.service_ready);
-  const parts = [
-    `VPN: ${connection}`,
-    vpn.routes_v4
-      ? uiText(I18N.ru.service_ipv4_inside, I18N.en.service_ipv4_inside)
-      : uiText(I18N.ru.service_ipv4_outside, I18N.en.service_ipv4_outside),
-    vpn.ipv6_protected
-      ? uiText(I18N.ru.service_ipv6_inside, I18N.en.service_ipv6_inside)
-      : uiText(I18N.ru.service_ipv6_outside, I18N.en.service_ipv6_outside),
-    vpn.dns_servers > 0
-      ? uiText(I18N.ru.service_dns_inside, I18N.en.service_dns_inside)
-      : uiText(I18N.ru.service_dns_outside, I18N.en.service_dns_outside)
-  ];
-  return parts.join(' · ');
-}
+const settingsController = window.ByMeVPNSettingsController.create({
+  state,
+  invoke,
+  document,
+  uiText,
+  I18N,
+  autoReconnectController,
+  updateVpnUi,
+  updateSplitTunnelSummary,
+  updateSplitToolbar,
+  applyLanguage,
+  scheduleUpdateChecks,
+  showToast
+});
 
-async function refreshServiceStatus() {
-  const label = document.getElementById('service-status');
-  if (!label) return;
-  try {
-    const status = await invoke('service_status');
-    label.textContent = serviceStatusText(status);
-  } catch (_) {
-    label.textContent = uiText(I18N.ru.service_unavailable, I18N.en.service_unavailable);
-  }
-}
-
-async function refreshKillSwitchStatus() {
-  const input = document.getElementById('set-killswitch');
-  const label = document.getElementById('killswitch-status');
-  try {
-    const status = await invoke('kill_switch_status');
-    applyKillSwitchStatus(status);
-  } catch (_) {
-    state.killSwitchStatus = null;
-    if (input) {
-      input.checked = false;
-      input.disabled = true;
-    }
-    if (label) label.textContent = uiText(I18N.ru.killswitch_unavailable, I18N.en.killswitch_unavailable);
-  }
-}
-
-async function setKillSwitchEnabled(enabled) {
-  const input = document.getElementById('set-killswitch');
-  if (input) input.disabled = true;
-  try {
-    const status = await invoke('kill_switch_set', { enabled });
-    applyKillSwitchStatus(status);
-    state.settings.killSwitch = enabled;
-    try {
-      await invoke('save_setting', { key: 'killSwitch', value: enabled });
-    } catch (_) {
-      // The kernel state is what matters; the preference is retried next time.
-    }
-  } catch (error) {
-    showToast(typeof error === 'string' ? error
-      : uiText('Не удалось изменить защиту.', 'Could not change protection.'), true);
-    await refreshKillSwitchStatus();
-  } finally {
-    if (input) input.disabled = false;
-  }
-}
-
-// Settings Persistence
-async function handleSettingChange(key, value) {
-  const previous = state.settings[key];
-  let startupChanged = false;
-  try {
-    if (key === 'autoStart') {
-      await invoke('set_startup', { enabled: value });
-      startupChanged = true;
-    }
-    await invoke('save_setting', { key, value });
-    state.settings[key] = value;
-    if (key === 'language') applyLanguage(value);
-    if (key === 'backgroundUpdates') scheduleUpdateChecks();
-    showToast(key === 'bypassRu'
-      ? uiText('Изменение маршрутизации применится при следующем подключении.',
-        'Routing changes take effect on your next connection.')
-      : uiText('Настройки сохранены', 'Settings saved.'));
-  } catch (err) {
-    // Persisting the preference can fail after changing the Windows registry.
-    // Restore the previous startup state so the switch never lies.
-    if (startupChanged) {
-      await invoke('set_startup', { enabled: previous }).catch(() => {});
-    }
-    state.settings[key] = previous;
-    applySettingsToUi();
-    showToast(uiText('Не удалось сохранить настройку. Изменение отменено.',
-      'Could not save this setting. The change was reverted.'), true);
-  }
+function handleSettingChange(key, value) {
+  return settingsController.handleSettingChange(key, value);
 }
 
 function applySettingsToUi() {
-  const s = state.settings;
-  const setAuto = document.getElementById('set-autostart');
-  const setAutoConnect = document.getElementById('set-autoconnect');
-  const setBg = document.getElementById('set-background');
-  const setBypass = document.getElementById('set-bypass');
-  const setDnsMode = document.getElementById('set-dns-mode');
-  const setAdBlock = document.getElementById('set-adblock');
-  const setSplitTunnel = document.getElementById('set-split-tunnel');
-  if (setSplitTunnel) setSplitTunnel.checked = s.splitTunneling === true;
-  updateSplitTunnelSummary();
-  updateSplitToolbar();
-
-  if (setAuto) setAuto.checked = !!s.autoStart;
-  if (setAutoConnect) setAutoConnect.checked = !!s.autoConnect;
-  if (setBg) setBg.checked = !!s.stayConnectedInBackground;
-  if (setBypass) setBypass.checked = !!s.bypassRu;
-  if (setAdBlock) setAdBlock.checked = (s.adBlock || 'recommended') !== 'none';
-  if (setDnsMode) setDnsMode.value = s.dnsMode || 'cloudflare';
-
-  applyLanguage(s.language || 'system');
+  return settingsController.applySettingsToUi();
 }
 
-// In-app updates. The native side reads the published release, verifies the
-// installer and runs it, so nobody has to open GitHub: the UI only offers
-// what the native check reports.
-const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000;
-let pendingUpdate = null;
-let dismissedUpdateVersion = '';
-let updateCheckTimer = null;
-let updateProgressBound = false;
-// The last real update step, so a repaint never falls back to "not started".
-let updateProgressState = null;
+// The native update lifecycle is owned by a dedicated feature controller.
+const updateController = window.ByMeVPNUpdateController.create({
+  state,
+  invoke,
+  uiText,
+  effectiveLanguage,
+  showToast,
+  document,
+  window
+});
 
 function setUpdateStatus(message) {
-  const status = document.getElementById('update-check-status');
-  if (status) status.textContent = message;
+  return updateController.setUpdateStatus(message);
 }
 
 function formatUpdateBytes(value) {
-  const bytes = Number(value) || 0;
-  if (bytes <= 0) return '';
-  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return updateController.formatUpdateBytes(value);
 }
 
-// The native side reports each real step with the bytes it has on disk, the
-// installer size and the speed over the last second. Nothing here invents a
-// percentage, and a step without a measurable share keeps the bar indeterminate.
 function renderUpdateProgress(payload) {
-  if (!payload) return;
-  updateProgressState = {...updateProgressState, ...payload};
-  const progress = document.getElementById('update-progress');
-  const track = progress?.querySelector('.update-progress-track');
-  const bar = document.getElementById('update-progress-bar');
-  const detail = document.getElementById('update-progress-detail');
-  const text = effectiveLanguage() === 'en' ? payload.en : payload.ru;
-  if (typeof text === 'string' && text) {
-    setUpdateStatus(text);
-    const bannerText = document.getElementById('update-banner-text');
-    if (bannerText && state.updateInstalling) bannerText.textContent = text;
-  }
-  if (!progress) return;
-  progress.classList.remove('hidden');
-  const total = Number(payload.total) || 0;
-  const received = Number(payload.received) || 0;
-  const percent = Math.max(0, Math.min(100, Number(payload.percent) || 0));
-  const measurable = total > 0 && received > 0;
-  progress.classList.toggle('is-indeterminate', !measurable);
-  if (measurable) {
-    if (bar) bar.style.width = `${percent}%`;
-    track?.setAttribute('aria-valuenow', String(percent));
-  } else {
-    if (bar) bar.style.width = '0%';
-    track?.setAttribute('aria-valuenow', '0');
-  }
-  if (detail) {
-    const size = measurable
-      ? `${formatUpdateBytes(received)} / ${formatUpdateBytes(total)}`
-      : '';
-    const speed = Number(payload.bytes_per_second) > 0
-      ? `${formatUpdateBytes(payload.bytes_per_second)}/s`
-      : '';
-    const parts = [measurable ? `${percent}%` : '', size, speed].filter(Boolean);
-    detail.textContent = parts.join(' · ');
-  }
+  return updateController.renderUpdateProgress(payload);
 }
 
 function bindUpdateProgress() {
-  if (updateProgressBound) return;
-  const listen = window.__TAURI__?.event?.listen;
-  if (typeof listen !== 'function') return;
-  updateProgressBound = true;
-  const progress = listen('update-progress', event => renderUpdateProgress(event?.payload));
-  if (progress && typeof progress.catch === 'function') {
-    progress.catch(() => { updateProgressBound = false; });
-  }
-  // The native side reports the verified outcome of an attempt, including one
-  // that finished while this window was closed for the installation.
-  const outcome = listen('update-state', event => applyUpdateSnapshot(event?.payload, {notify: true}));
-  if (outcome && typeof outcome.catch === 'function') outcome.catch(() => {});
+  return updateController.bindUpdateProgress();
 }
 
-function setUpdateBanner({title, text, tone = '', actions = false}) {
-  const banner = document.getElementById('update-banner');
-  if (!banner) return;
-  banner.classList.toggle('hidden', false);
-  banner.classList.toggle('is-error', tone === 'error');
-  banner.classList.toggle('is-done', tone === 'done');
-  const heading = document.getElementById('update-banner-title');
-  const body = document.getElementById('update-banner-text');
-  if (heading) heading.textContent = title;
-  if (body) body.textContent = text;
-  const buttons = document.getElementById('update-banner-actions');
-  if (buttons) buttons.classList.toggle('hidden', !actions);
-  const progress = document.getElementById('update-progress');
-  if (!state.updateInstalling && progress) progress.classList.add('hidden');
+function setUpdateBanner(options) {
+  return updateController.setUpdateBanner(options);
 }
 
-// A finished attempt is shown only after the native side has verified the new
-// version, the service and the pipe. "Installed" is never claimed by the UI
-// because a command returned.
-function applyUpdateSnapshot(snapshot, {notify = false} = {}) {
-  const phase = String(snapshot?.phase || '');
-  if (!phase || phase === 'idle') return;
-  const version = String(snapshot?.version || '');
-  if (phase === 'succeeded') {
-    dismissedUpdateVersion = version;
-    pendingUpdate = null;
-    renderUpdateBanner();
-    setUpdateBanner({
-      title: uiText('Обновление установлено', 'The update is installed'),
-      text: uiText(`ByMeVPN ${version} установлен и проверен.`,
-        `ByMeVPN ${version} is installed and verified.`),
-      tone: 'done',
-      actions: false,
-    });
-    if (notify) showToast(uiText(`ByMeVPN обновлён до ${version}.`,
-      `ByMeVPN was updated to ${version}.`));
-    void acknowledgeUpdate();
-    // A finished update is news for a moment, not a permanent banner. The
-    // old progress block must not sit on top of the new version.
-    setTimeout(() => {
-      if (!pendingUpdate || pendingUpdate.version === version) dismissUpdateBanner();
-    }, 8000);
-    return;
-  }
-  if (phase === 'failed' || phase === 'rolled_back') {
-    const message = String(snapshot?.message || '').trim() || uiText(
-      'Обновление не установилось. Приложение продолжает работать.',
-      'The update was not installed. The app keeps working.');
-    setUpdateBanner({
-      title: phase === 'rolled_back'
-        ? uiText('Обновление отменено', 'The update was cancelled')
-        : uiText('Обновление не установилось', 'The update failed'),
-      text: message,
-      tone: 'error',
-      actions: !!pendingUpdate,
-    });
-    if (notify) showToast(message, true);
-    void acknowledgeUpdate();
-  }
+function applyUpdateSnapshot(snapshot, options) {
+  return updateController.applyUpdateSnapshot(snapshot, options);
 }
 
-async function acknowledgeUpdate() {
-  try {
-    await invoke('update_acknowledge');
-  } catch (_) {
-    // The record is only a notice; failing to clear it changes nothing else.
-  }
+function acknowledgeUpdate() {
+  return updateController.acknowledgeUpdate();
 }
 
 function renderUpdateBanner() {
-  const banner = document.getElementById('update-banner');
-  if (!banner) return;
-  const show = !!pendingUpdate && dismissedUpdateVersion !== pendingUpdate.version;
-  banner.classList.toggle('hidden', !show);
-  if (!show) return;
-  if (state.updateInstalling) return;
-  banner.classList.remove('is-error', 'is-done');
-  const title = document.getElementById('update-banner-title');
-  const text = document.getElementById('update-banner-text');
-  if (title) title.textContent = uiText(`Доступно обновление ${pendingUpdate.version}`,
-    `Update ${pendingUpdate.version} is available`);
-  if (text) {
-    const size = formatUpdateBytes(pendingUpdate.size);
-    text.textContent = size
-      ? uiText(`Приложение скачает и установит обновление само (${size}).`,
-        `The app will download and install it by itself (${size}).`)
-      : uiText('Приложение обновится само, ничего скачивать не нужно.',
-        'The app updates itself; nothing to download.');
-  }
-  const buttons = document.getElementById('update-banner-actions');
-  if (buttons) buttons.classList.remove('hidden');
-  const progress = document.getElementById('update-progress');
-  if (progress) progress.classList.add('hidden');
+  return updateController.renderUpdateBanner();
 }
 
-async function checkForUpdates({ manual = false } = {}) {
-  if (manual) setUpdateStatus(uiText('Проверяем обновления…', 'Checking for updates…'));
-  try {
-    const update = await invoke('update_check');
-    if (update && update.version) {
-      if (pendingUpdate?.version !== update.version) dismissedUpdateVersion = '';
-      pendingUpdate = update;
-      setUpdateStatus(uiText(`Доступна версия ${update.version}`, `Version ${update.version} is available`));
-      renderUpdateBanner();
-    } else {
-      pendingUpdate = null;
-      setUpdateStatus(uiText('Установлена последняя версия', 'You are on the latest version'));
-      renderUpdateBanner();
-    }
-    return update;
-  } catch (error) {
-    // A background check never interrupts the user; a manual one explains itself.
-    if (manual) {
-      setUpdateStatus(uiText('Не удалось проверить обновления', 'Could not check for updates'));
-      showToast(error?.message || uiText('Не удалось проверить обновления', 'Could not check for updates'), true);
-    }
-    return null;
-  }
+function checkForUpdates(options) {
+  return updateController.checkForUpdates(options);
 }
 
-async function installAvailableUpdate() {
-  if (!pendingUpdate || state.updateInstalling) return;
-  const button = document.getElementById('btn-update-install');
-  state.updateInstalling = true;
-  updateProgressState = null;
-  bindUpdateProgress();
-  if (button) {
-    button.disabled = true;
-    button.textContent = uiText('Обновляем…', 'Updating…');
-  }
-  const later = document.getElementById('btn-update-later');
-  if (later) later.disabled = true;
-  renderUpdateBanner();
-  setUpdateBanner({
-    title: uiText(`Обновляем ByMeVPN до ${pendingUpdate.version}`,
-      `Updating ByMeVPN to ${pendingUpdate.version}`),
-    text: uiText('Загрузка начнётся сейчас. Это окно само откроется снова.',
-      'The download starts now. This window reopens by itself.'),
-    actions: false,
-  });
-  setUpdateStatus(uiText('Скачиваем обновление…', 'Downloading the update…'));
-  try {
-    // Resolves only once the helper has confirmed it owns the installation, so
-    // the window is never closed by a download or verification that failed.
-    await invoke('update_install', { version: pendingUpdate.version });
-    const title = document.getElementById('update-banner-title');
-    const text = document.getElementById('update-banner-text');
-    if (title) title.textContent = uiText('Устанавливаем обновление',
-      'Installing the update');
-    if (text) {
-      text.textContent = uiText('Приложение сейчас закроется, установит обновление и запустится снова само.',
-        'The app will close, install the update and start again by itself.');
-    }
-    setUpdateStatus(uiText('Передаём установку…', 'Handing over to the installer…'));
-  } catch (error) {
-    state.updateInstalling = false;
-    if (button) {
-      button.disabled = false;
-      button.textContent = uiText('Обновить', 'Update');
-    }
-    if (later) later.disabled = false;
-    setUpdateStatus(uiText('Обновление не установилось', 'The update was not installed'));
-    showToast(error?.message || uiText('Не удалось установить обновление.',
-      'Could not install the update.'), true);
-    renderUpdateBanner();
-  }
+function installAvailableUpdate() {
+  return updateController.installAvailableUpdate();
 }
 
 function dismissUpdateBanner() {
-  dismissedUpdateVersion = pendingUpdate?.version || '';
-  renderUpdateBanner();
+  return updateController.dismissUpdateBanner();
 }
 
-// The stored outcome of the last attempt, so a window that opens after an
-// installation reports what happened instead of looking untouched.
-async function loadUpdateOutcome() {
-  try {
-    const snapshot = await invoke('update_status');
-    applyUpdateSnapshot(snapshot, {notify: true});
-  } catch (_) {
-    // Without the record the window simply shows no update notice.
-  }
+function loadUpdateOutcome() {
+  return updateController.loadUpdateOutcome();
 }
 
 function scheduleUpdateChecks() {
-  if (updateCheckTimer) {
-    clearInterval(updateCheckTimer);
-    updateCheckTimer = null;
-  }
-  bindUpdateProgress();
-  void loadUpdateOutcome();
-  void checkForUpdates();
-  updateCheckTimer = setInterval(() => { void checkForUpdates(); }, UPDATE_CHECK_INTERVAL_MS);
+  return updateController.scheduleUpdateChecks();
 }
 
 function applyLanguage(lang) {
@@ -5887,85 +3623,21 @@ function applyLanguage(lang) {
   renderServersList();
 }
 
-// Refresh Account Snapshot
-let accountSnapshotInFlight = null;
+// Account snapshot state is owned by a dedicated controller.
+const accountSnapshotController = window.ByMeVPNAccountSnapshotController.create({
+  state,
+  invoke,
+  updateDevicesUi,
+  updateVpnUi,
+  updateUserUi,
+  updateSubscriptionUi,
+  setSubscription,
+  subscriptionExpired,
+  showToast
+});
 
-async function refreshAccountSnapshot(notify = false) {
-  if (!state.user) return;
-  const epoch = state.sessionEpoch;
-  const pending = accountSnapshotInFlight;
-  if (pending?.epoch === epoch) {
-    // Startup, window focus, subscription expiry and the retry button can all
-    // request a snapshot at once. Coalesce them into one request instead of
-    // racing device generations and discarding each other's result.
-    if (notify) pending.notify = true;
-    return pending.promise;
-  }
-  const entry = { epoch, notify, promise: null };
-  entry.promise = performAccountSnapshot(entry);
-  accountSnapshotInFlight = entry;
-  try {
-    return await entry.promise;
-  } finally {
-    if (accountSnapshotInFlight === entry) accountSnapshotInFlight = null;
-  }
-}
-
-async function performAccountSnapshot(entry) {
-  const { epoch } = entry;
-  const devicesGeneration = ++state.devicesRefreshGeneration;
-  state.devicesRefreshing = true;
-  updateDevicesUi();
-  state.subscriptionRefreshCount += 1;
-  if (!state.subscription || state.subscription.status === 'unknown' || subscriptionExpired(state.subscription)) {
-    updateVpnUi();
-  }
-  try {
-    const data = await invoke('account_snapshot');
-    if (epoch !== state.sessionEpoch) return;
-    if (data) {
-      if (data.user) state.user = data.user;
-      if (data.subscription) setSubscription(data.subscription);
-      if (devicesGeneration === state.devicesRefreshGeneration) {
-        const devicesAvailable = data.devices_supported !== false && Array.isArray(data.devices);
-        state.devices = devicesAvailable ? data.devices : [];
-        state.devicesSupported = devicesAvailable;
-        state.devicesUnavailable = !devicesAvailable;
-        state.devicesLoaded = true;
-      }
-      updateUserUi();
-      updateSubscriptionUi();
-      updateDevicesUi();
-      updateVpnUi();
-      if (entry.notify) showToast('Данные аккаунта обновлены');
-    } else if (devicesGeneration === state.devicesRefreshGeneration) {
-      state.devices = [];
-      state.devicesSupported = false;
-      state.devicesUnavailable = true;
-      state.devicesLoaded = true;
-      updateDevicesUi();
-    }
-  } catch (err) {
-    if (epoch === state.sessionEpoch && devicesGeneration === state.devicesRefreshGeneration) {
-      state.devices = [];
-      state.devicesSupported = false;
-      state.devicesUnavailable = true;
-      state.devicesLoaded = true;
-      updateDevicesUi();
-    }
-    if (entry.notify && epoch === state.sessionEpoch) {
-      showToast(typeof err === 'string' ? err : 'Не удалось обновить аккаунт', true);
-    }
-  } finally {
-    state.subscriptionRefreshCount = Math.max(0, state.subscriptionRefreshCount - 1);
-    if (epoch === state.sessionEpoch) {
-      if (devicesGeneration === state.devicesRefreshGeneration) {
-        state.devicesRefreshing = false;
-        updateDevicesUi();
-      }
-      updateVpnUi();
-    }
-  }
+function refreshAccountSnapshot(notify = false) {
+  return accountSnapshotController.refresh(notify);
 }
 
 // External Links

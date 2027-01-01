@@ -1,15 +1,12 @@
-// Physical network surveillance for the native tunnel watchdog.
+// Public-route observation for the native tunnel watchdog.
 //
-// Android reacts to a network switch through ConnectivityManager: a new Wi-Fi
-// or cellular link triggers an immediate route probe instead of waiting for the
-// next scheduled ping. Windows has no equivalent listener here, so the client
-// samples the interface Windows would use for the public internet with a
-// single cheap `GetBestInterface` call on every watchdog tick (2 s). The
-// interface index changes when the user switches from Wi-Fi to Ethernet,
-// connects to a different Wi-Fi network, or loses the link entirely.
+// Windows samples the interface selected for a public IPv4 destination with
+// GetBestInterface. This is a route-presence heuristic only: it does not prove
+// DNS or internet reachability, and a full-tunnel route may select ByMeVPN.
+// The watchdog separately verifies the tunnel and service state.
 //
-// Only the numeric index is observed: no adapter names, IP addresses or
-// gateways leave this module, and nothing here changes OS configuration.
+// Only the numeric interface index is observed. No adapter names, addresses
+// or gateways leave this module, and no OS network settings are changed.
 
 /// What changed between two samples of the physical default path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +41,12 @@ pub fn requires_immediate_probe(event: NetworkEvent) -> bool {
     )
 }
 
+/// Emits one reconnect hint only after an authoritative connected-to-disconnected
+/// transition. An unavailable status read must not be coerced into a drop.
+pub fn should_emit_disconnect(previously_connected: bool, connected: bool) -> bool {
+    previously_connected && !connected
+}
+
 #[cfg(windows)]
 mod sys {
     #[link(name = "iphlpapi")]
@@ -54,9 +57,9 @@ mod sys {
     }
 
     pub fn best_interface() -> Option<u32> {
-        // 1.1.1.1 in network byte order: a public destination that never
-        // resolves to a local subnet, so the answer is the route to the
-        // internet rather than a VPN adapter's own on-link route.
+        // 1.1.1.1 is a public destination outside local subnets. The result
+        // is the interface Windows would choose for that route; a full-tunnel
+        // policy may legitimately return the VPN adapter.
         const PUBLIC_DESTINATION: u32 = u32::from_ne_bytes([1, 1, 1, 1]);
         let mut index: u32 = 0;
         // SAFETY: `GetBestInterface` writes one u32 through the out pointer we
@@ -80,6 +83,13 @@ mod sys {
 /// Interface index currently used for public traffic, if any.
 pub fn current_interface_index() -> Option<u32> {
     sys::best_interface()
+}
+
+/// Whether Windows currently has a route to a public IPv4 destination.
+/// This is a routing hint, not a proof of internet reachability.
+#[tauri::command]
+pub fn public_route_available() -> bool {
+    current_interface_index().is_some()
 }
 
 #[cfg(test)]
@@ -113,8 +123,16 @@ mod tests {
     }
 
     #[test]
+    fn disconnect_hints_require_a_confirmed_state_transition() {
+        assert!(should_emit_disconnect(true, false));
+        assert!(!should_emit_disconnect(false, false));
+        assert!(!should_emit_disconnect(true, true));
+    }
+
+    #[test]
     fn sampling_never_panics_without_a_public_route() {
         // The sandbox has no Windows route table; the call must stay total.
         let _ = current_interface_index();
+        let _ = public_route_available();
     }
 }

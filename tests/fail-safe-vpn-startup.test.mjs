@@ -1,9 +1,10 @@
 import test from 'node:test';
+import { readServiceSource } from './helpers/service-source.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const service = read('src-tauri/src/service.rs');
+const service = readServiceSource();
 const engine = read('service/src/tunnel/engine.rs');
 const spec = read('service/src/tunnel/spec.rs');
 const config = read('service/src/tunnel/config.rs');
@@ -32,6 +33,30 @@ test('the selected server is proven without a TUN before the tunnel is built', (
   assert.match(start, /Маршруты Windows не менялись/);
 });
 
+test('a connected tunnel without Kill Switch remains running during reconciliation', () => {
+  const method = engine.split('pub fn reconcile_protection(')[1].split('/// Stops the tunnel and returns the machine')[0];
+  assert.match(method, /if matches!\(phase, Phase::Connected \| Phase::Repairing\) \{[\s\S]*?if switch\.requested \{[\s\S]*?if switch\.blocking \{[\s\S]*?self\.stop_owned\(\)\?;[\s\S]*?return Ok\(\(\)\);[\s\S]*?self\.update\(\|report\| report\.kill_switch = false\);\s+return Ok\(\(\)\);/);
+});
+
+test('Kill Switch reconciliation shares the tunnel operation mutex', () => {
+  const method = engine.split('pub fn reconcile_protection(')[1].split('/// Stops the tunnel and returns the machine')[0];
+  assert.match(method, /self\s*\.op\s*\.lock\(\)/);
+  assert.match(method, /let switch = self\.protector\.switch_status\(\)/);
+  assert.match(method, /if switch\.blocking \{\s*if phase == Phase::Connected && network_ready/);
+  assert.match(method, /if switch\.requested \{[\s\S]*?self\.protector\.reconcile\(\)/);
+  assert.match(method, /self\.stop_owned\(\)\?/);
+});
+
+test('a new connection retries cleanup of a previous failed or interrupted tunnel first', () => {
+  const start = engine.slice(
+    engine.indexOf('pub fn start('),
+    engine.indexOf('/// Starts the core and waits for the adapter', engine.indexOf('pub fn start(')),
+  );
+  assert.match(start, /let phase = self\.phase\(\)/);
+  assert.match(start, /let switch = self\.protector\.switch_status\(\);\s*if phase != Phase::Idle \|\| switch\.blocking \|\| switch\.requested \{\s*self\.stop_owned\(\)\?/);
+  assert.match(start, /self\.stop_owned\(\)\?;[\s\S]*?self\.ensure_engine\(\)\?/);
+});
+
 test('the service starts the core only after the kill switch is armed', () => {
   const start = engine.indexOf('pub fn start(');
   const body = engine.slice(start, engine.indexOf('fn launch(', start));
@@ -39,7 +64,10 @@ test('the service starts the core only after the kill switch is armed', () => {
   assert.match(body, /self\.protector\.set_endpoint\(Some\(prepared\.endpoint\.clone\(\)\)\)/);
   const arm = body.indexOf('self.protector.arm()');
   assert.ok(arm > 0, 'the switch is armed inside the start path');
-  assert.match(body, /self\.reset_after_failure\(\)/, 'a refused arm must abort the start');
+  assert.match(body, /let cleanup = netcheck::cleanup_adapter\(\);[\s\S]*?cleanup_failure\(&cleanup, gone\)/,
+    'a refused arm must restore adapter routes and DNS before disarming');
+  assert.match(body, /self\.reset_after_failure\(cleanup_problem\.is_none\(\)\)/,
+    'a failed cleanup must keep the kernel protection armed');
 });
 
 test('an unproven traffic check keeps a running tunnel instead of failing the connect', () => {
@@ -62,12 +90,14 @@ test('an unproven traffic check keeps a running tunnel instead of failing the co
 test('a refused start rolls routes and DNS back before it reports failure', () => {
   const body = engine.slice(engine.indexOf('fn abort_start('), engine.indexOf('fn reset_after_failure('));
   assert.match(body, /self\.release_core\(\)/);
-  assert.match(body, /netcheck::cleanup_adapter\(\)/);
+  assert.match(body, /let cleanup = netcheck::cleanup_adapter\(\)/);
+  assert.match(body, /cleanup_failure\(&cleanup, gone\)/);
+  assert.match(body, /self\.reset_after_failure\(cleanup_problem\.is_none\(\)\)/);
   assert.match(body, /Phase::Failed/);
   const start = engine.indexOf('pub fn start(');
   assert.match(
-    engine.slice(start, start + 4000),
-    /Err\(error\) => \{\s*self\.abort_start/,
+    engine.slice(start, start + 5000),
+    /let cleanup_problem = self\.abort_start\(&error\);\s*Err\(cleanup_problem\.unwrap_or\(error\)\)/,
   );
 });
 

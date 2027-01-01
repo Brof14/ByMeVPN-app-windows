@@ -10,13 +10,16 @@ const updater = read('src-tauri/src/updater.rs');
 const state = read('src-tauri/src/update_state.rs');
 const main = read('src-tauri/src/main.rs');
 const service = read('src-tauri/src/service.rs');
+const settings = read('src-tauri/src/settings.rs');
 const html = read('ui/index.html');
 const app = read('ui/app.js');
+const update = read('ui/features/update/controller.js');
 const config = JSON.parse(read('src-tauri/tauri.conf.json'));
 const setupConfig = JSON.parse(read('setup/tauri.conf.json'));
 const installer = read('setup/src/install.rs');
 const setupMain = read('setup/src/main.rs');
 const payload = read('setup/src/payload.rs');
+const buildSetup = read('scripts/build-setup.ps1');
 const setupPage = read('setup-ui/index.html');
 
 test('the download path stays private, verified and resumable', () => {
@@ -69,8 +72,11 @@ test('the installer replaces the files itself and confirms the handoff', () => {
   // a mixture of old and new binaries.
   assert.match(installer, /\.setup-staging/);
   assert.match(installer, /fn move_into_place\(staging: &Path, destination: &Path\)/);
-  // The uninstaller is the installer without its payload.
-  assert.match(payload, /pub fn copy_image_without_payload/);
+  // The uninstaller is an independent signed setup executable in the ZIP.
+  // Its uninstall path exits before parsing the self-extractor payload footer.
+  assert.match(buildSetup, /Copy-Item -LiteralPath \$uninstallerTemplate -Destination \(Join-Path \$payload 'Uninstall\.exe'\)/);
+  assert.match(installer, /let uninstaller = directory\.join\(UNINSTALLER\)/);
+  assert.match(setupMain, /Uninstall mode never parses the installer's footer or embedded archive/);
   // Whatever happened, the user ends up with a running application.
   assert.match(setupMain, /install::launch\(&directory\);/);
 });
@@ -143,18 +149,18 @@ test('an update runs inside the application, never in a second window', () => {
   assert.match(setupMain, /fn run_update\(request_path: &Path\) -> i32/);
   // The application shows the download and the verification in its own window.
   assert.match(html, /id="update-banner"/);
-  assert.match(app, /listen\('update-progress'/);
-  assert.match(app, /invoke\('update_install', \{ version: pendingUpdate\.version \}\)/);
+  assert.match(update, /listen\('update-progress'/);
+  assert.match(update, /invoke\('update_install', \{ version: pendingUpdate\.version \}\)/);
 });
 
 test('background updates always run and have no redundant switch', () => {
-  assert.match(service, /"backgroundUpdates": true,/);
+  assert.match(settings, /"backgroundUpdates": true,/);
   assert.doesNotMatch(html, /id="set-background-updates"/);
   assert.doesNotMatch(html, /data-i18n="background_updates_title"/);
   assert.doesNotMatch(app, /handleSettingChange\('backgroundUpdates'/);
   assert.doesNotMatch(app, /backgroundUpdates === false/);
-  assert.match(app, /void checkForUpdates\(\);/);
-  assert.match(app, /setInterval\(\(\) => \{ void checkForUpdates\(\); \}, UPDATE_CHECK_INTERVAL_MS\)/);
+  assert.match(update, /void checkForUpdates\(\);/);
+  assert.match(update, /setInterval\(\(\) => \{ void checkForUpdates\(\); \}, UPDATE_CHECK_INTERVAL_MS\)/);
 });
 
 test('the window shows real download progress, never a guessed percentage', () => {
@@ -162,11 +168,11 @@ test('the window shows real download progress, never a guessed percentage', () =
   assert.match(html, /id="update-progress-bar"/);
   assert.match(html, /id="update-progress-detail"/);
   assert.match(html, /role="progressbar"/);
-  assert.match(app, /function renderUpdateProgress\(payload\)/);
-  assert.match(app, /payload\.bytes_per_second/);
-  assert.match(app, /payload\.percent/);
+  assert.match(update, /function renderUpdateProgress\(payload\)/);
+  assert.match(update, /payload\.bytes_per_second/);
+  assert.match(update, /payload\.percent/);
   // A step without a measurable share stays indeterminate.
-  assert.match(app, /classList\.toggle\('is-indeterminate', !measurable\)/);
+  assert.match(update, /classList\.toggle\('is-indeterminate', !measurable\)/);
 });
 
 test('an available update is offered in the app, never in a GitHub page', () => {
@@ -174,13 +180,13 @@ test('an available update is offered in the app, never in a GitHub page', () => 
   assert.match(html, /id="btn-update-install"/);
   assert.match(html, /id="btn-update-later"/);
   assert.match(html, /id="btn-check-updates"/);
-  assert.match(app, /invoke\('update_check'\)/);
-  assert.match(app, /invoke\('update_install', \{ version: pendingUpdate\.version \}\)/);
+  assert.match(update, /invoke\('update_check'\)/);
+  assert.match(update, /invoke\('update_install', \{ version: pendingUpdate\.version \}\)/);
   assert.match(app, /scheduleUpdateChecks\(\);/);
   // The window reports the verified outcome, and the old instruction to reopen
   // the app by hand is gone.
-  assert.match(app, /invoke\('update_status'\)/);
-  assert.match(app, /listen\('update-state'/);
+  assert.match(update, /invoke\('update_status'\)/);
+  assert.match(update, /listen\('update-state'/);
   assert.doesNotMatch(app, /откройте его снова/);
   assert.doesNotMatch(app, /open it again/);
 });

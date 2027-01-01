@@ -516,10 +516,15 @@ pub fn install(
     }
     moved?;
 
-    // A previous version left its own uninstaller; it is replaced by a copy of
-    // this executable without the payload, so removal always matches the
-    // installed build and costs a few megabytes instead of the whole setup.
-    payload.copy_image_without_payload(&directory.join(UNINSTALLER))?;
+    // The standalone uninstaller is shipped inside the payload and carries
+    // its own Authenticode signature. Do not copy the final self-extractor:
+    // that executable has an overlay certificate table after its payload.
+    let uninstaller = directory.join(UNINSTALLER);
+    if !uninstaller.is_file()
+        || std::fs::metadata(&uninstaller).map(|metadata| metadata.len() < 1024).unwrap_or(true)
+    {
+        return Err("В установочном наборе отсутствует корректный файл удаления.".into());
+    }
 
     report(Stage::Service, Stage::Service.ru().to_string(), 82);
     install_service(directory)?;

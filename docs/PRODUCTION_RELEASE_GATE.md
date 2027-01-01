@@ -1,17 +1,17 @@
-# Production release gate — Windows (2026-11-06)
+# Production release gate — Windows (2026-12-30)
 
 **Current decision: NO-GO for paying customers.** Source-level fixes and passing CI, if achieved, do not demonstrate a secure working VPN on a Windows host. Do not publish a stable release or claim leak-free protection until all P0 gates are evidenced.
 
 ## Architecture gate (P0)
 
-- [ ] UI and Tauri WebView launch with `asInvoker`, never with `requireAdministrator`.
+- [x] UI and Tauri WebView launch with `asInvoker`, never with `requireAdministrator` (manifest/source verified; hardware smoke still required).
 - [ ] Install a dedicated, signed Windows VPN Service with elevated permissions **once during installation**. Service is the sole owner of Xray/Wintun, routes, DNS and WFP rules.
 - [ ] Restrict IPC to verified user/session SIDs with named-pipe ACLs and impersonation or explicit OS-token identity checks. Never use world-writable pipes, plaintext files, command-line tokens or shell interpolation.
 - [ ] Service independently authorizes each connect operation against live backend entitlements. UI cannot submit arbitrary executable paths, unvalidated raw Xray configs, routes or WFP commands.
 - [ ] Handle simultaneous users, service restart/crash, Windows Update, uninstall and failure rollback. A UI crash must not leave an unprotected routing state; a service crash must fail closed or unmistakably report disconnection.
 - [ ] Install and uninstall service/driver without permanent admin privileges for the UI. An occasional UAC during trusted installation or service repair is acceptable; repeated UAC at application launch is not.
 
-The app now runs as a standard user: the manifest is `asInvoker` and the privileged broker exists (`ByMeVPNService.exe`, typed pipe protocol, pinned client image). The ticked items above are therefore satisfied at source level; the remaining evidence is a hardware acceptance run, because the routing, DNS and leak behaviour still has to be measured on a real Windows 10/11 machine.
+The desktop manifest is `asInvoker`; this satisfies only the first architecture gate at source level. Service signing, IPC boundary review, service failure handling, install/rollback and clean-machine tests remain open. Source review and CI cannot establish routing, DNS or leak behaviour on a real Windows 10/11 host.
 
 ## Network correctness gate (P0)
 
@@ -28,7 +28,7 @@ For clean Windows 10 x64 and Windows 11 x64, both Wi-Fi and Ethernet, with IPv6 
 ## Account/payment gates (P0)
 
 - [ ] Email/Telegram/Google successful and aborted login, expired/refresh/revoked tokens; no secret exposed to WebView, CLI flags, installer, logs or screenshots.
-- [ ] Trial eligibility and actual one-time 3-day provisioning against production-like backend.
+- [ ] Trial eligibility and the current 7-day / 10 ₽ offer, including payment confirmation, idempotent provisioning and backend entitlement checks against the production-like backend.
 - [ ] Plans and invoices for 2/5/10-device variants, checkout cancellation, YooKassa webhook confirmation, refunds, auto-renewal and device-limit enforcement.
 - [ ] Session revocation on failed start, crash, disconnect and logout; no phantom paid entitlements.
 - [ ] Installation with one Windows account must not leak credentials to another.
@@ -41,8 +41,8 @@ Suggested acceptance targets, **not measured results**: cold start p95 under 2 s
 
 ## Distribution gate (P0)
 
-- [ ] CI frontend and native tests green, NSIS `.exe` install + uninstall smoke test green.
-- [ ] Microsoft Authenticode-signed executables/installers with publicly verifiable certificate, verified Xray/Wintun provenance and pinned checksums; package manifest/resources tested.
+- [ ] CI frontend and native tests green, custom self-extracting `.exe` install + uninstall smoke test green.
+- [ ] Microsoft Authenticode-signed GUI, service, standalone uninstaller and installer with publicly verifiable certificate, verified Xray/Wintun provenance and pinned checksums; package manifest/resources tested.
 - [ ] Clean machine installation and rollback, without disabling SmartScreen, UAC, Defender or AV.
 - [ ] Controlled staged rollout, signed release notes, reproducible versioned release and support rollback path.
 - [ ] Written approval from a named release owner, with actual test evidence attached.

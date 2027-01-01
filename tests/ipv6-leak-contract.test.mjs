@@ -1,10 +1,11 @@
 import test from 'node:test';
+import { readServiceSource } from './helpers/service-source.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const health = read('src-tauri/src/tun_health.rs');
-const service = read('src-tauri/src/service.rs');
+const service = readServiceSource();
 const ui = read('ui/app.js');
 const updater = read('src-tauri/src/updater.rs');
 

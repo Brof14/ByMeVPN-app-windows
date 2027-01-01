@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
@@ -44,7 +45,7 @@ function makeClient(native) {
     setTimeout,
     clearTimeout
   });
-  runInContext(source, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { calls, connectButton, eval: expression => runInContext(expression, sandbox) };
 }
 
@@ -150,6 +151,6 @@ test('parity controls are reachable and error state remains visible', () => {
   assert.match(html, /id="btn-refresh-servers"/);
   assert.equal(client.eval('I18N.en.refresh_servers'), 'Refresh servers');
   assert.equal(client.eval('I18N.ru.no_plan_trial_badge'), '7 ДНЕЙ ЗА 10 ₽');
-  assert.match(source, /state\.connectionError = errMsg/);
+  assert.match(source, /state\.connectionError = automaticReconnect\s*\?/);
   assert.match(source, /state\.serverSwitchBusy/);
 });

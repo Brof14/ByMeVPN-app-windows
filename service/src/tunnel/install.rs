@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use crate::audit;
 use crate::tunnel::integrity;
 use crate::tunnel::pins::{
-    GEOIP_FILE, GEOSITE_FILE, WINTUN_FILE, WINTUN_SHA256, XRAY_FILE, XRAY_SHA256,
+    GEOIP_FILE, GEOIP_SHA256, GEOSITE_FILE, GEOSITE_SHA256, WINTUN_FILE, WINTUN_SHA256, XRAY_FILE,
+    XRAY_SHA256,
 };
 
 /// Directory the service launches the engine from.
@@ -53,7 +54,8 @@ pub fn install_engine(source: &Path) -> Result<usize, String> {
     // are read from the engine directory. Publishing only the binaries left
     // the core unable to load any configuration, so every server looked
     // unsuitable until these were copied too.
-    for name in [GEOIP_FILE, GEOSITE_FILE] {
+    for (name, expected) in [(GEOIP_FILE, GEOIP_SHA256), (GEOSITE_FILE, GEOSITE_SHA256)] {
+        integrity::verify_pinned_file(&source.join(name), expected)?;
         integrity::publish_data_file(&source.join(name), &directory, name)?;
     }
     // The logs live beside the engine and must be readable by the app through

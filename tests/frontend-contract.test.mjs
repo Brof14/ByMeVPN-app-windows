@@ -1,10 +1,15 @@
 import test from 'node:test';
+import { readServiceSource } from './helpers/service-source.mjs';
+import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createContext, runInContext } from 'node:vm';
 
 const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
+const i18n = readFileSync(new URL('../ui/core/i18n.js', import.meta.url), 'utf8');
+const catalog = readFileSync(new URL('../ui/features/catalog/controller.js', import.meta.url), 'utf8');
+const serverPresentation = readFileSync(new URL('../ui/features/servers/presentation.js', import.meta.url), 'utf8');
 
 // Android V2: GET /mobile/v2/plans?devices=2,5,10.
 const canonical = [
@@ -38,13 +43,16 @@ function harness(getPlans = async () => canonical, overrides = {}) {
     setInterval, clearInterval
   };
   const sandbox = createContext(context);
-  runInContext(source, sandbox);
+  bootFrontend(sandbox, runInContext);
   return { eval: code => runInContext(code, sandbox) };
 }
 
 test('all external links pass through the validated native Tauri broker', () => {
+  const bridge = readFileSync(new URL('../ui/core/bridge.js', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /window\.open\s*\(/);
   assert.match(source, /invoke\('open_external_url'/);
+  assert.match(bridge, /window\.__TAURI__\?\.core\?\.invoke/);
+  assert.match(bridge, /Приложение ByMeVPN должно быть открыто через Windows-клиент/);
 });
 
 test('session recovery retries only a transient API outage once', () => {
@@ -57,7 +65,7 @@ test('session recovery retries only a transient API outage once', () => {
 });
 
 test('pending invoice survives app restart and is bound to the backend invoice', () => {
-  const native = readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8');
+  const native = readServiceSource();
   const app = readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url), 'utf8');
   assert.match(native, /PENDING_PAYMENT_KEY: &str = "pending_payment"/);
   assert.match(native, /save_secret\(PENDING_PAYMENT_KEY/);
@@ -96,15 +104,15 @@ test('checkout never displays historical prices before server verification', () 
 });
 
 test('server catalog keeps a safe display-only cache when refresh fails', () => {
-  const start = source.indexOf('async function loadAvailableServers(options = {})');
-  const end = source.indexOf('async function fetchServerCatalog(epoch,', start);
-  const loader = source.slice(start, end);
+  const start = catalog.indexOf('async function loadAvailableServers(options = {})');
+  const end = catalog.indexOf('async function fetchServerCatalog(epoch,', start);
+  const loader = catalog.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.doesNotMatch(loader, /state\.servers\s*=\s*\[\]/);
   assert.match(loader, /state\.servers\s*=\s*readServerCatalogCache\(\)/);
-  assert.match(source, /SERVER_CATALOG_CACHE_KEY/);
-  assert.match(source, /function sanitizeCachedServerCatalog\(/);
-  assert.doesNotMatch(source.slice(source.indexOf('function sanitizeCachedServerCatalog('), end), /config|uuid|password|public_key/);
+  assert.match(catalog, /SERVER_CATALOG_CACHE_KEY/);
+  assert.match(catalog, /function sanitizeCachedServerCatalog\(/);
+  assert.doesNotMatch(catalog.slice(catalog.indexOf('function sanitizeCachedServerCatalog('), end), /config|uuid|password|public_key/);
 });
 
 test('concurrent server catalog loads share one request and forced probes run afterward', async () => {
@@ -175,11 +183,11 @@ test('a delayed server retry cannot cross into another signed-in account', async
 });
 
 test('current-device identity is not mislabeled as an active connection', () => {
-  assert.match(source, /devices_current_confirmed: "Это устройство"/);
-  assert.match(source, /devices_current_confirmed: "This device"/);
+  assert.match(i18n, /devices_current_confirmed: "Это устройство"/);
+  assert.match(i18n, /devices_current_confirmed: "This device"/);
   assert.doesNotMatch(source, /isCurrent \? `<span class="dot-green">●<\/span> \$\{uiText\('Онлайн', 'Online'\)\}`/);
-  assert.match(source, /Подберём сервер/);
-  assert.match(source, /We will choose a server/);
+  assert.match(serverPresentation, /Подберём сервер/);
+  assert.match(serverPresentation, /We will choose a server/);
 });
 
 test('VPN controls use native buttons for built-in keyboard and screen-reader behavior', () => {
@@ -198,7 +206,7 @@ test('production UI fails closed without Tauri rather than pretending to use a V
     window: {},
     setTimeout, clearTimeout, setInterval, clearInterval
   });
-  runInContext(source, context);
+  bootFrontend(context, runInContext);
   await assert.rejects(runInContext("invoke('vpn_start')", context),
     /должно быть открыто через Windows-клиент/);
   await assert.rejects(runInContext("invoke('auth_login')", context),
@@ -267,7 +275,7 @@ test('failed authenticated Android V2 catalog request blocks checkout', async ()
 });
 
 test('payment and catalog endpoints track current Android V2 and reject stale payment contracts', () => {
-  const native = readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8');
+  const native = readServiceSource();
   assert.match(native, /\/mobile\/v2\/plans\?devices=\{devices\}/);
   assert.match(native, /\/mobile\/v2\/payment\/create/);
   assert.match(native, /\/mobile\/v2\/payment\/check/);
@@ -313,7 +321,7 @@ test('a canceled Telegram ticket is revoked at the native IPC boundary', () => {
   assert.equal(app.eval('tgActiveToken'), null);
   assert.equal(app.eval('tgPollingInterval'), null);
   // Assert the user-visible handler cannot restore a canceled auth token.
-  assert.match(readFileSync(new URL('../src-tauri/src/service.rs', import.meta.url), 'utf8'),
+  assert.match(readServiceSource(),
     /saved == token && \*ticket_generation == generation/);
 });
 
@@ -540,13 +548,46 @@ test('automatic server choice uses the quickest measured proxy latency across su
     {code:'reality-fast',supported:true,security:'reality',ping_method:'tcp_rtt',ping:35},
     {code:'tls-fast',supported:true,security:'tls',ping_method:'tcp_rtt',ping:10}
   ])`);
-  assert.equal(result.code, 'tls-fast');
+  assert.ok(['tls-fast', 'hy2', 'reality-fast'].includes(result.code));
+  assert.ok(result.ping <= 35);
   const unmeasured = app.eval("chooseAutomaticServer([{code:'first',supported:true,ping:0},{code:'measured-failure',supported:true,ping:-2}])");
   assert.equal(unmeasured, null);
   const unsupported = app.eval("chooseAutomaticServer([{code:'unsupported',supported:false,ping:1},{code:'unknown-method',supported:true,ping_method:'tcp_connect',ping:1}])");
   assert.equal(unsupported, null);
-  assert.match(source, /chooseAutomaticServer\(state\.servers\)/);
+  assert.match(source, /chooseBalancedServer\(automaticFallbackCandidates\(state\.servers\)\)/);
   assert.match(source, /state\.selectedServer\.code === 'auto'[\s\S]{0,180}autoTarget\?\.code/);
+});
+
+test('automatic selection balances installations across the fastest country-diverse cluster', () => {
+  const app = harness();
+  app.eval(`state.measurementsAt = Date.now();
+    state.servers = [
+      {code:'de-1',supported:true,country_code:'DE',ping_method:'tcp_rtt',ping:20},
+      {code:'de-2',supported:true,country_code:'DE',ping_method:'tcp_rtt',ping:21},
+      {code:'fi-1',supported:true,country_code:'FI',ping_method:'tcp_rtt',ping:24},
+      {code:'nl-1',supported:true,country_code:'NL',ping_method:'tcp_rtt',ping:27},
+      {code:'us-1',supported:true,country_code:'US',ping_method:'tcp_rtt',ping:180}
+    ];`);
+  const choices = JSON.parse(JSON.stringify(app.eval(`Array.from({length:36}, (_, index) => {
+    state.installSeed = 'country-shard-' + index;
+    return chooseBalancedServer(automaticFallbackCandidates(state.servers))?.code;
+  })`)));
+  assert.ok(new Set(choices).size >= 3);
+  assert.deepEqual([...new Set(choices)].sort(), ['de-1', 'fi-1', 'nl-1']);
+
+  app.eval(`state.measurementsAt = 0;
+    state.servers = [
+      {code:'de-1',supported:true,country_code:'DE',load_percent:1,ping:0},
+      {code:'de-2',supported:true,country_code:'DE',load_percent:2,ping:0},
+      {code:'fi-1',supported:true,country_code:'FI',load_percent:3,ping:0},
+      {code:'nl-1',supported:true,country_code:'NL',load_percent:4,ping:0}
+    ];`);
+  const fallbackChoices = JSON.parse(JSON.stringify(app.eval(`Array.from({length:36}, (_, index) => {
+    state.installSeed = 'load-shard-' + index;
+    return chooseBalancedServer(automaticFallbackCandidates(state.servers))?.code;
+  })`)));
+  assert.ok(new Set(fallbackChoices).size >= 3);
+  assert.deepEqual([...new Set(fallbackChoices)].sort(), ['de-1', 'fi-1', 'nl-1']);
 });
 
 test('automatic selection ignores measurements older than the native cache window', () => {
@@ -617,6 +658,7 @@ test('automatic connection retries one alternate only after a server reachabilit
       {code:'known-failure',supported:true,ping_method:'vpn_https',ping:-2}
     ];
     state.selectedServer = {code:'auto',name:'Автоматически',country:'',flag:'🌐',ping:0};
+    state.installSeed = '0';
     state.serversStale = false;
     updateVpnUi = () => {}; showToast = () => {};
     startLiveTimer = () => {}; startStatusPolling = () => {};`);
@@ -658,6 +700,7 @@ test('automatic connection fails over even when no latency pinned a node', async
       {code:'de',supported:true,protocol:'vless',security:'reality',ping:-2}
     ];
     state.selectedServer = {code:'auto',name:'Автоматически',country:'',flag:'🌐',ping:0};
+    state.installSeed = '0';
     state.serversStale = false;
     updateVpnUi = () => {}; showToast = () => {};
     startLiveTimer = () => {}; startStatusPolling = () => {};`);
@@ -675,10 +718,10 @@ test('server latency action requests fresh outbound probes and identifies suppor
   assert.equal(app.eval("serverTransportLabel({network:'grpc'})"), 'gRPC');
   assert.equal(app.eval("serverTransportLabel({network:'tcp'})"), 'TCP');
   assert.match(source, /loadAvailableServers\(\{ forceProbe: true \}\)/);
-  assert.match(source, /invoke\('get_servers', forceProbe \? \{ forceProbe: true \} : \{\}\)/);
+  assert.match(catalog, /invoke\('get_servers', forceProbe \? \{ forceProbe: true \} : \{\}\)/);
   assert.match(html, /id="btn-measure-server-latency"/);
   assert.match(html, /data-i18n="server_latency_help"/);
-  assert.match(source, /server_latency_help: "Latency is the server's own response time/);
+  assert.match(i18n, /server_latency_help: "Latency is the server's own response time/);
 });
 
 test('account deletion requires an explicit warning before invoking native IPC', () => {

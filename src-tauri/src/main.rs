@@ -12,6 +12,7 @@ mod protection;
 mod repair;
 mod service;
 mod service_health;
+mod settings;
 mod support_report;
 mod tray;
 mod tun_health;
@@ -20,7 +21,7 @@ mod updater;
 mod vpn_engine;
 mod window_layout;
 
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 #[cfg(all(debug_assertions, windows))]
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -79,15 +80,15 @@ fn main() {
             tauri::async_runtime::spawn(async move {
                 let _ = crate::updater::startup_recovery(&recovery).await;
             });
-            // Keep the tray icon and the network-change hint current without
-            // waking the process constantly. The service repairs a running
-            // tunnel on its own; the desktop never reconnects or disconnects
-            // the VPN by itself.
+            // Keep tray state and public-route observations current.
+            // The native watchdog never creates a new VPN session; a confirmed
+            // drop is retried by the user's bounded auto-reconnect preference.
             let watchdog = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
                 interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 let mut physical_link = crate::net_watch::current_interface_index();
+                let mut previously_connected = false;
                 loop {
                     interval.tick().await;
                     let link = crate::net_watch::current_interface_index();
@@ -96,16 +97,22 @@ fn main() {
                     if crate::net_watch::requires_immediate_probe(event) {
                         service::on_physical_network_change(&watchdog, link.is_some());
                     }
-                    let status = service::vpn_status(
-                        watchdog.clone(),
-                        watchdog.state::<service::AppState>(),
-                    )
-                    .await;
-                    let connected = status
-                        .as_ref()
-                        .map(|metrics| metrics.connected)
-                        .unwrap_or(false);
-                    tray::set_connected(&watchdog, connected);
+                    // A failed status read is not a disconnect. Preserve the
+                    // last confirmed tray/UI state until the service answers.
+                    if let Ok(metrics) =
+                        service::vpn_status(watchdog.clone(), watchdog.state::<service::AppState>())
+                            .await
+                    {
+                        let connected = metrics.connected;
+                        tray::set_connected(&watchdog, connected);
+                        // The WebView owns bounded retry policy; tell it only about
+                        // an authoritative connected -> disconnected transition.
+                        if crate::net_watch::should_emit_disconnect(previously_connected, connected)
+                        {
+                            let _ = watchdog.emit("vpn-watchdog-disconnected", ());
+                        }
+                        previously_connected = connected;
+                    }
                 }
             });
             Ok(())
@@ -145,6 +152,7 @@ fn main() {
             service::vpn_stop,
             service::vpn_status,
             service::vpn_health_report,
+            service::get_installation_seed,
             service::get_settings,
             service::save_setting,
             service::list_installed_apps,
@@ -163,6 +171,7 @@ fn main() {
             protection::service_health,
             protection::service_logs,
             protection::kill_switch_set,
+            net_watch::public_route_available,
             protection::service_status,
             protection::diagnostics_report,
             repair::vpn_repair,

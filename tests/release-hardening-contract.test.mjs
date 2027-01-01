@@ -1,9 +1,10 @@
 import test from 'node:test';
+import { readServiceSource } from './helpers/service-source.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-const native = read('src-tauri/src/service.rs');
+const native = readServiceSource();
 const main = read('src-tauri/src/main.rs');
 const job = read('service/src/tunnel/process.rs');
 const engine = read('service/src/tunnel/engine.rs');
@@ -102,12 +103,59 @@ test('catalogue latency is a median of several handshakes, never the minimum', (
   );
 });
 
-test('preview builds stay drafts while a tagged release is published', () => {
+test('preview and tagged releases stay unpublished until the production gate passes', () => {
   assert.match(ci, /preview-release:/);
   assert.match(ci, /draft: true/);
   const release = read('.github/workflows/release.yml');
-  assert.match(release, /draft: false/);
-  assert.doesNotMatch(release, /prerelease: true/);
+  assert.match(release, /draft: true/);
+  assert.match(release, /prerelease: true/);
+  assert.match(release, /make_latest: false/);
+});
+
+test('the installer and draft release wait for Windows service, IPC and WFP integration', () => {
+  assert.match(ci, /package-windows:[\s\S]*?needs: \[frontend, test, service\]/);
+  assert.match(ci, /preview-release:[\s\S]*?needs: \[package-windows\]/);
+});
+
+test('Authenticode signing is enabled only with a complete certificate pair', () => {
+  const release = read('.github/workflows/release.yml');
+  assert.match(release, /name: Check Authenticode signing configuration[\s\S]*?id: signing/);
+  assert.match(release, /steps\.signing\.outputs\.enabled == 'true'/);
+  assert.match(release, /hasCertificate -ne \$hasPassword/);
+  assert.match(release, /WINDOWS_CERTIFICATE_BASE64: \$\{\{ secrets\.WINDOWS_CERTIFICATE_BASE64 \}\}/);
+});
+
+test('release workflow signs GUI/service before embedding and signs installer after embedding', () => {
+  const release = read('.github/workflows/release.yml');
+  const signer = read('scripts/sign-binaries.ps1');
+  const smoke = read('scripts/smoke-setup.ps1');
+  const template = release.indexOf('name: Build installer template and standalone uninstaller');
+  const payload = release.indexOf('name: Sign GUI, service and standalone uninstaller payload');
+  const build = release.indexOf('name: Build the ByMeVPN installer with signed payload');
+  const installer = release.indexOf('name: Sign the final payload-appended installer');
+  const verify = release.indexOf('name: Install, verify runtime hashes, service, record and uninstall');
+  const packageStep = release.indexOf('name: Package .exe installer, checksums and update manifest');
+  assert.ok(template >= 0 && payload > template && build > payload && installer > build && verify > installer && packageStep > verify);
+  assert.match(release, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Payload/);
+  assert.match(release, /run: \.\/scripts\/sign-binaries\.ps1 -Phase Installer/);
+  assert.match(signer, /Get-AuthenticodeSignature/);
+  assert.match(smoke, /BYMEVPN_EXPECT_AUTHENTICODE_SIGNED/);
+  assert.match(signer, /\$targets = @\(\$gui, \$serviceExe, \$uninstallerExe\)/);
+  assert.match(smoke, /\$signatureTargets = @\(\$installer, \$app, \$service, \$uninstaller\)/);
+});
+test('first stable release bootstrap skips only missing baselines and records the skip', () => {
+  const release = read('.github/workflows/release.yml');
+  const upgrade = read('scripts/update-upgrade-smoke.ps1');
+  assert.match(release, /Detect previous published stable release/);
+  assert.match(release, /steps\.previous-stable\.outputs\.available == 'true'/);
+  assert.match(release, /Record first-release update bootstrap/);
+  assert.match(release, /No previous public stable release exists/);
+  assert.doesNotMatch(release, /BYMEVPN_BASELINE_VERSION: v0\.0\.1/);
+  assert.match(upgrade, /releases\/latest/);
+  assert.match(upgrade, /statusCode -eq 404/);
+  assert.match(upgrade, /verified = \$false/);
+  assert.match(upgrade, /skipped = \$true/);
+  assert.match(upgrade, /baselineParsed -ge \$candidateParsed/);
 });
 
 test('Telegram login ticket is never sent in a URL on server errors', () => {
@@ -142,7 +190,8 @@ test('catalogue latency is painted from the catalogue response itself', () => {
   // JSON and renders synchronously.
   assert.doesNotMatch(frontend, /setupServerLatencyListener/);
   assert.doesNotMatch(frontend, /server-latency-update/);
-  assert.match(frontend, /const rtt = Number\(server\?\.rtt_ms\) \|\| 0;/);
+  const latencyPresentation = read('ui/features/servers/latency-presentation.js');
+  assert.match(latencyPresentation, /const rtt = Number\(server\?\.rtt_ms\) \|\| 0;/);
   assert.match(frontend, /serverLatencyPresentation/);
 });
 

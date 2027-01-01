@@ -3033,33 +3033,15 @@ function serverDisplayName(server) {
 }
 
 function serverProtocolLabel(server) {
-  const protocol = String(server?.protocol || 'vless').toLowerCase();
-  const security = String(server?.security || '').toLowerCase();
-  if (protocol === 'hysteria2' || protocol === 'hy2') return 'Hysteria 2';
-  if (protocol === 'vless' && security === 'reality') return 'VLESS Reality';
-  if (protocol === 'vless' && security === 'tls') return 'VLESS TLS';
-  return protocol.toUpperCase();
+  return window.ByMeVPNServerPresentation.protocolLabel(server);
 }
 
-// Android names the transport under the protocol chip, so a server card
-// explains how the tunnel actually runs instead of only naming the protocol.
 function serverTransportLabel(server) {
-  const network = String(server?.network || '').toLowerCase();
-  if (network === 'grpc') return 'gRPC';
-  if (network === 'xhttp') return 'XHTTP';
-  if (network === 'ws') return 'WebSocket';
-  if (network === 'httpupgrade') return 'HTTPUpgrade';
-  if (network === 'hysteria' || network === 'udp') return 'QUIC';
-  if (network === 'tcp' || network === 'raw') return 'TCP';
-  return '';
+  return window.ByMeVPNServerPresentation.transportLabel(server);
 }
 
 function friendlyServerLabel(value) {
-  const raw = String(value || '').trim();
-  if (!raw) return '';
-  // Hide technical hostnames, domains, IPs and ports from the client-facing UI.
-  if (/[.:\/]/.test(raw)) return '';
-  return raw;
+  return window.ByMeVPNServerPresentation.friendlyLabel(value);
 }
 
 function automaticServerSubtitle() {

@@ -30,6 +30,7 @@ export function bootFrontend(context, runInContext) {
   runInContext(readUiFile('features/billing/presentation.js'), context);
   runInContext(readUiFile('features/protection/controller.js'), context);
   runInContext(readUiFile('features/settings/controller.js'), context);
+  runInContext(readUiFile('features/split-tunnel/controller.js'), context);
   runInContext(readUiFile('features/account/snapshot-controller.js'), context);
   runInContext(readUiFile('features/vpn/health-controller.js'), context);
   runInContext(readUiFile('features/vpn/auto-reconnect.js'), context);

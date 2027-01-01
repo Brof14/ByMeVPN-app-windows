@@ -1,9 +1,9 @@
-# Android ↔ Windows parity: 30 December 2026
+# Android ↔ Windows parity: 1 January 2027
 
 ## Source revisions
 
 - Windows base before this work: dbe9eb61dcb0a6dcaafb2dbe0c1f5de4393f9355.
-- Android reference inspected: 0febb7061105808ab2b4b851f26a062474f6cb14.
+- Android reference inspected on 1 January 2027: f4624a20a0681fcb60d9e183b3b8fd314c480f03.
 - Windows changes are prepared in branch refactor/android-parity-2026-12-30.
 
 ## Synchronized behavior
@@ -27,6 +27,17 @@ The schedule matches Android ReconnectPolicy.RETRY_BACKOFF_MS:
 | 5+ | 20 s |
 
 Windows checks for a public IPv4 route with GetBestInterface before attempting a connection. This is a route-presence hint, not proof of internet reachability; periods without a route do not consume a retry attempt. Manual actions, disabling the preference and changing account session cancel pending retries.
+
+### Automatic server selection
+
+Windows mirrors the current Android primary-node selection policy:
+
+- Fresh measured nodes are ordered by latency and load; only nodes within max(25 ms, best latency / 4) are eligible for the balanced cluster.
+- The cluster prefers one server per country before filling remaining slots, and is capped at three nodes.
+- A stable per-installation UUID is read from the same native app-data file already used for API device identity. Java/Kotlin-compatible string hashing chooses one node deterministically, spreading installations across the fast country-diverse cluster.
+- If no fresh successful probe exists, healthy candidates are ordered by load and country before the same installation-specific selection.
+
+Windows starts one explicit primary server per session. Android additionally builds a bounded secondary Xray least-ping outbound pool from previously cached compatible session configurations; Windows does not yet reproduce that multi-outbound pool. The primary server distribution is aligned, but dynamic multi-outbound balancing remains a documented parity gap.
 
 ### Direct routing
 
@@ -58,6 +69,7 @@ The token check is source-level. It does not claim screenshot-level or pixel-lev
 ## Still not accepted
 
 - Full feature-by-feature parity across all Android screens and edge states.
+- Android's secondary Xray least-ping outbound pool and in-session multi-outbound balancing.
 - Full feature-level decomposition of `ui/app.js` remains open; Tauri command logic has been split into auth, catalogue, billing, tunnel, settings and desktop modules.
 - Generated shared Kotlin/CSS token source.
 - Windows 10/11 physical acceptance for IPv4/IPv6, DNS, sleep/resume, adapter handover, WFP Kill Switch, 100 cycles and 24-hour soak.

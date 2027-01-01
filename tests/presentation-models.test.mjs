@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 
 const accessSource = readFileSync(new URL('../ui/features/access/presentation.js', import.meta.url), 'utf8');
+const billingSource = readFileSync(new URL('../ui/features/billing/presentation.js', import.meta.url), 'utf8');
 const latencySource = readFileSync(new URL('../ui/features/servers/latency-presentation.js', import.meta.url), 'utf8');
 const translate = (ru, en) => ru;
 const expired = subscription => subscription?.status === 'expired';
@@ -11,6 +12,7 @@ const expired = subscription => subscription?.status === 'expired';
 function boot() {
   const context = createContext({ window: {} });
   runInContext(accessSource, context);
+  runInContext(billingSource, context);
   runInContext(latencySource, context);
   return context.window;
 }
@@ -63,4 +65,30 @@ test('trial presentation only enables payment for a signed-in, eligible and avai
   assert.equal(unavailable.canPay, false);
   const expiredAccess = present({ status: 'expired', trial_available: true }, false, false, true, offer, expired, translate);
   assert.equal(expiredAccess.offerTrial, false);
+});
+
+
+test('billing presentation keeps unknown renewal distinct from disabled renewal', () => {
+  const present = boot().ByMeVPNBillingPresentation;
+  assert.equal(present.renewalStatus(true, translate).badgeClass, 'badge-auto-renew');
+  assert.equal(present.renewalStatus(false, translate).short, 'Отключено');
+  assert.equal(present.renewalStatus(null, translate).short, 'Информация недоступна');
+  assert.equal(present.renewalPage(false, false, null, false, translate).showCancel, false);
+  assert.equal(present.renewalPage(true, false, false, true, translate).showEnable, true);
+});
+
+test('billing presentation requires a complete server-confirmed plan set for best value', () => {
+  const present = boot().ByMeVPNBillingPresentation;
+  const types = {
+    month: { days: 30 }, quarter: { days: 90 },
+    half_year: { days: 180 }, year: { days: 360 }
+  };
+  const full = {
+    month: { price: 300, days: 30 }, quarter: { price: 800, days: 90 },
+    half_year: { price: 1600, days: 180 }, year: { price: 2700, days: 360 }
+  };
+  assert.equal(present.androidBestValuePlan(full, types), 'year');
+  assert.equal(present.androidBestValuePlan({ month: full.month }, types), null);
+  assert.equal(present.priceNoteForOffer('year', { price: 991, days: 450 }, translate), '67 ₽ / месяц');
+  assert.equal(present.pricingCatalog({ pricingLoading: true, catalogReady: false }, {}, translate).retry, false);
 });

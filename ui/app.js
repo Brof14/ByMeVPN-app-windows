@@ -433,13 +433,8 @@ function serverCatalogErrorMessage(error) {
     'Could not reach the server API. Check your internet and press “Refresh”.');
 }
 
-// Android V2 offers exact device-scoped SKUs; prices are never extrapolated.
-const VERIFIED_PLAN_TYPES = Object.freeze({
-  month: { sku: '1m', days: 30, months: 1 },
-  quarter: { sku: '3m', days: 90, months: 3 },
-  half_year: { sku: '6m', days: 180, months: 6 },
-  year: { sku: '12m', days: 360, months: 12 }
-});
+// Exact Android V2 device-scoped SKUs are defined by the billing domain module.
+const VERIFIED_PLAN_TYPES = window.ByMeVPNBillingPresentation.planTypes;
 
 async function loadPricingCatalog() {
   const epoch = state.sessionEpoch;
@@ -496,15 +491,11 @@ function pricingCatalogErrorMessage(error) {
 let subscriptionExpiryTimer = null;
 
 function subscriptionRemaining(sub) {
-  const seconds = sub?.seconds_remaining;
-  if (!Number.isFinite(seconds) || seconds <= 0) return null;
-  const syncedAt = sub._receivedAt;
-  if (!Number.isFinite(syncedAt)) return seconds;
-  return Math.max(0, seconds - Math.floor(Math.max(0, Date.now() - syncedAt) / 1000));
+  return window.ByMeVPNAccessPresentation.subscriptionRemaining(sub, Date.now());
 }
 
 function subscriptionExpired(sub) {
-  return subscriptionRemaining(sub) === 0;
+  return window.ByMeVPNAccessPresentation.subscriptionExpired(sub, Date.now());
 }
 
 function setSubscription(value) {
@@ -2845,7 +2836,7 @@ function priceNoteForOffer(code, offer) {
 }
 
 function androidBestValuePlan(offers) {
-  return window.ByMeVPNBillingPresentation.androidBestValuePlan(offers, VERIFIED_PLAN_TYPES);
+  return window.ByMeVPNBillingPresentation.androidBestValuePlan(offers);
 }
 
 function pricingCatalogPresentation(appState, offers) {

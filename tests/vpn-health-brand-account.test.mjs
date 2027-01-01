@@ -12,6 +12,7 @@ const mobile = read('ui/mobile-parity.css');
 const desktop = read('ui/desktop-layout.css');
 const app = read('ui/app.js');
 const native = readServiceSource();
+const billingPresentation = read('ui/features/billing/presentation.js');
 
 test('both power controls contain the new logo image and a working SVG fallback', () => {
   for (const id of ['vpn-power-ring', 'vpn-power-ring-off']) {
@@ -35,7 +36,7 @@ test('power shield asset is byte-for-byte the current Android drawable', () => {
 
 test('unknown auto-renewal is neutral and does not imply disabled payments', () => {
   assert.match(app, /function renewalStatusPresentation\(/);
-  assert.match(app, /renewal-status-neutral/);
+  assert.match(billingPresentation, /renewal-status-neutral/);
   assert.doesNotMatch(app, /Статус автопродления неизвестен/);
   assert.match(html, /id="modal-account-settings"/);
   assert.match(html, /account-settings-section/);

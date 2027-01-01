@@ -548,13 +548,46 @@ test('automatic server choice uses the quickest measured proxy latency across su
     {code:'reality-fast',supported:true,security:'reality',ping_method:'tcp_rtt',ping:35},
     {code:'tls-fast',supported:true,security:'tls',ping_method:'tcp_rtt',ping:10}
   ])`);
-  assert.equal(result.code, 'tls-fast');
+  assert.ok(['tls-fast', 'hy2', 'reality-fast'].includes(result.code));
+  assert.ok(result.ping <= 35);
   const unmeasured = app.eval("chooseAutomaticServer([{code:'first',supported:true,ping:0},{code:'measured-failure',supported:true,ping:-2}])");
   assert.equal(unmeasured, null);
   const unsupported = app.eval("chooseAutomaticServer([{code:'unsupported',supported:false,ping:1},{code:'unknown-method',supported:true,ping_method:'tcp_connect',ping:1}])");
   assert.equal(unsupported, null);
   assert.match(source, /chooseAutomaticServer\(state\.servers\)/);
   assert.match(source, /state\.selectedServer\.code === 'auto'[\s\S]{0,180}autoTarget\?\.code/);
+});
+
+test('automatic selection balances installations across the fastest country-diverse cluster', () => {
+  const app = harness();
+  app.eval(`state.measurementsAt = Date.now();
+    state.servers = [
+      {code:'de-1',supported:true,country_code:'DE',ping_method:'tcp_rtt',ping:20},
+      {code:'de-2',supported:true,country_code:'DE',ping_method:'tcp_rtt',ping:21},
+      {code:'fi-1',supported:true,country_code:'FI',ping_method:'tcp_rtt',ping:24},
+      {code:'nl-1',supported:true,country_code:'NL',ping_method:'tcp_rtt',ping:27},
+      {code:'us-1',supported:true,country_code:'US',ping_method:'tcp_rtt',ping:180}
+    ];`);
+  const choices = JSON.parse(JSON.stringify(app.eval(`Array.from({length:36}, (_, index) => {
+    state.installSeed = 'country-shard-' + index;
+    return chooseBalancedServer(automaticFallbackCandidates(state.servers))?.code;
+  })`)));
+  assert.ok(new Set(choices).size >= 3);
+  assert.deepEqual([...new Set(choices)].sort(), ['de-1', 'fi-1', 'nl-1']);
+
+  app.eval(`state.measurementsAt = 0;
+    state.servers = [
+      {code:'de-1',supported:true,country_code:'DE',load_percent:1,ping:0},
+      {code:'de-2',supported:true,country_code:'DE',load_percent:2,ping:0},
+      {code:'fi-1',supported:true,country_code:'FI',load_percent:3,ping:0},
+      {code:'nl-1',supported:true,country_code:'NL',load_percent:4,ping:0}
+    ];`);
+  const fallbackChoices = JSON.parse(JSON.stringify(app.eval(`Array.from({length:36}, (_, index) => {
+    state.installSeed = 'load-shard-' + index;
+    return chooseBalancedServer(automaticFallbackCandidates(state.servers))?.code;
+  })`)));
+  assert.ok(new Set(fallbackChoices).size >= 3);
+  assert.deepEqual([...new Set(fallbackChoices)].sort(), ['de-1', 'fi-1', 'nl-1']);
 });
 
 test('automatic selection ignores measurements older than the native cache window', () => {
@@ -625,6 +658,7 @@ test('automatic connection retries one alternate only after a server reachabilit
       {code:'known-failure',supported:true,ping_method:'vpn_https',ping:-2}
     ];
     state.selectedServer = {code:'auto',name:'Автоматически',country:'',flag:'🌐',ping:0};
+    state.installSeed = '0';
     state.serversStale = false;
     updateVpnUi = () => {}; showToast = () => {};
     startLiveTimer = () => {}; startStatusPolling = () => {};`);
@@ -666,6 +700,7 @@ test('automatic connection fails over even when no latency pinned a node', async
       {code:'de',supported:true,protocol:'vless',security:'reality',ping:-2}
     ];
     state.selectedServer = {code:'auto',name:'Автоматически',country:'',flag:'🌐',ping:0};
+    state.installSeed = '0';
     state.serversStale = false;
     updateVpnUi = () => {}; showToast = () => {};
     startLiveTimer = () => {}; startStatusPolling = () => {};`);

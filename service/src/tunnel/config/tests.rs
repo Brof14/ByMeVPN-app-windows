@@ -1,5 +1,3 @@
-#[cfg(test)]
-mod tests {
 use super::*;
 use serde_json::json;
 
@@ -904,5 +902,4 @@ fn xhttp_carries_mux_keepalive_and_only_bounded_session_overrides() {
     assert!(tcp["outbounds"][0]["streamSettings"]
         .get("xhttpSettings")
         .is_none());
-}
 }

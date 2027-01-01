@@ -180,7 +180,7 @@ function sanitizeCachedServerCatalog(value, fresh = false) {
 
 function readServerCatalogCache() {
   try {
-    const cached = JSON.parse(localStorage.getItem(SERVER_CATALOG_CACHE_KEY) || 'null');
+    const cached = JSON.parse(storage.getItem(SERVER_CATALOG_CACHE_KEY) || 'null');
     const savedAt = Number(cached?.savedAt || 0);
     const age = Date.now() - savedAt;
     const fresh = !Array.isArray(cached) && savedAt > 0 && age >= 0 && age < 10 * 60 * 1000;
@@ -193,7 +193,7 @@ function readServerCatalogCache() {
 function saveServerCatalogCache(servers) {
   try {
     const safe = sanitizeCachedServerCatalog(servers, true);
-    if (safe.length) localStorage.setItem(SERVER_CATALOG_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), servers: safe }));
+    if (safe.length) storage.setItem(SERVER_CATALOG_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), servers: safe }));
   } catch (_) {
     // Storage is only a convenience; the live API remains authoritative.
   }

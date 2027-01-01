@@ -80,19 +80,11 @@ impl Runtime {
                 Ok(Some(status))
             }
             Command::KillSwitchSet { enabled } => {
-                if enabled {
-                    self.protector.arm().map_err(|message| {
-                        Problem::with_message(Code::KillSwitchFailed, message)
-                    })?;
-                } else {
-                    self.protector.disarm().map_err(|message| {
-                        Problem::with_message(Code::KillSwitchFailed, message)
-                    })?;
-                }
+                self.tunnel.set_kill_switch(enabled)?;
                 Ok(Some(self.status()))
             }
             Command::KillSwitchReconcile => {
-                self.protector.reconcile();
+                self.tunnel.reconcile_protection()?;
                 Ok(Some(self.status()))
             }
             Command::EndpointSet { host, port } => {
@@ -102,26 +94,11 @@ impl Runtime {
                         "Некорректный адрес VPN-сервера.",
                     )
                 })?;
-                self.protector.set_endpoint(Some(endpoint));
-                if !self.protector.endpoint_ready() {
-                    self.protector.set_endpoint(None);
-                    return Err(Problem::with_message(
-                        Code::EndpointUnreachable,
-                        "Не удалось определить адрес VPN-сервера.",
-                    ));
-                }
-                if self.protector.switch_status().requested {
-                    self.protector.reconcile();
-                }
+                self.tunnel.set_endpoint(endpoint)?;
                 Ok(Some(self.status()))
             }
             Command::EndpointClear => {
-                if self.protector.switch_status().requested {
-                    self.protector.disarm().map_err(|message| {
-                        Problem::with_message(Code::KillSwitchFailed, message)
-                    })?;
-                }
-                self.protector.set_endpoint(None);
+                self.tunnel.clear_endpoint()?;
                 Ok(Some(self.status()))
             }
             Command::NetworkRecover => {
@@ -192,14 +169,18 @@ impl Runtime {
 
     /// Watchdog tick: repair the switch plan and the tunnel.
     pub fn reconcile(&self) {
-        self.protector.reconcile();
+        if let Err(problem) = self.tunnel.reconcile_protection() {
+            crate::audit::line(&format!("kill switch reconcile pending: {}", problem.code));
+        }
         self.tunnel.health_tick();
     }
 
     /// Stops the tunnel and releases the switch for a service shutdown.
     pub fn shutdown(&self) {
         self.tunnel.shutdown();
-        self.protector.reconcile();
+        if let Err(problem) = self.tunnel.reconcile_protection() {
+            crate::audit::line(&format!("shutdown cleanup pending: {}", problem.code));
+        }
     }
 }
 

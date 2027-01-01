@@ -8,6 +8,7 @@ import { createContext, runInContext } from 'node:vm';
 
 const source = readFileSync(new URL('../ui/app.js', import.meta.url), 'utf8');
 const i18n = readFileSync(new URL('../ui/core/i18n.js', import.meta.url), 'utf8');
+const catalog = readFileSync(new URL('../ui/features/catalog/controller.js', import.meta.url), 'utf8');
 const serverPresentation = readFileSync(new URL('../ui/features/servers/presentation.js', import.meta.url), 'utf8');
 
 // Android V2: GET /mobile/v2/plans?devices=2,5,10.
@@ -103,15 +104,15 @@ test('checkout never displays historical prices before server verification', () 
 });
 
 test('server catalog keeps a safe display-only cache when refresh fails', () => {
-  const start = source.indexOf('async function loadAvailableServers(options = {})');
-  const end = source.indexOf('async function fetchServerCatalog(epoch,', start);
-  const loader = source.slice(start, end);
+  const start = catalog.indexOf('async function loadAvailableServers(options = {})');
+  const end = catalog.indexOf('async function fetchServerCatalog(epoch,', start);
+  const loader = catalog.slice(start, end);
   assert.ok(start >= 0 && end > start);
   assert.doesNotMatch(loader, /state\.servers\s*=\s*\[\]/);
   assert.match(loader, /state\.servers\s*=\s*readServerCatalogCache\(\)/);
-  assert.match(source, /SERVER_CATALOG_CACHE_KEY/);
-  assert.match(source, /function sanitizeCachedServerCatalog\(/);
-  assert.doesNotMatch(source.slice(source.indexOf('function sanitizeCachedServerCatalog('), end), /config|uuid|password|public_key/);
+  assert.match(catalog, /SERVER_CATALOG_CACHE_KEY/);
+  assert.match(catalog, /function sanitizeCachedServerCatalog\(/);
+  assert.doesNotMatch(catalog.slice(catalog.indexOf('function sanitizeCachedServerCatalog('), end), /config|uuid|password|public_key/);
 });
 
 test('concurrent server catalog loads share one request and forced probes run afterward', async () => {
@@ -682,7 +683,7 @@ test('server latency action requests fresh outbound probes and identifies suppor
   assert.equal(app.eval("serverTransportLabel({network:'grpc'})"), 'gRPC');
   assert.equal(app.eval("serverTransportLabel({network:'tcp'})"), 'TCP');
   assert.match(source, /loadAvailableServers\(\{ forceProbe: true \}\)/);
-  assert.match(source, /invoke\('get_servers', forceProbe \? \{ forceProbe: true \} : \{\}\)/);
+  assert.match(catalog, /invoke\('get_servers', forceProbe \? \{ forceProbe: true \} : \{\}\)/);
   assert.match(html, /id="btn-measure-server-latency"/);
   assert.match(html, /data-i18n="server_latency_help"/);
   assert.match(i18n, /server_latency_help: "Latency is the server's own response time/);

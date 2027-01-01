@@ -554,7 +554,7 @@ test('automatic server choice uses the quickest measured proxy latency across su
   assert.equal(unmeasured, null);
   const unsupported = app.eval("chooseAutomaticServer([{code:'unsupported',supported:false,ping:1},{code:'unknown-method',supported:true,ping_method:'tcp_connect',ping:1}])");
   assert.equal(unsupported, null);
-  assert.match(source, /chooseAutomaticServer\(state\.servers\)/);
+  assert.match(source, /chooseBalancedServer\(automaticFallbackCandidates\(state\.servers\)\)/);
   assert.match(source, /state\.selectedServer\.code === 'auto'[\s\S]{0,180}autoTarget\?\.code/);
 });
 

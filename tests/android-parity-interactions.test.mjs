@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readServiceSource } from './helpers/service-source.mjs';
 import { bootFrontend } from './helpers/boot-frontend.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ const html = read('ui/index.html');
 const css = read('ui/styles.css');
 const parityCss = read('ui/mobile-parity.css');
 const desktopLayout = read('ui/desktop-layout.css');
-const native = read('src-tauri/src/service.rs');
+const native = readServiceSource();
 const nativeMain = read('src-tauri/src/main.rs');
 const protectionController = read('ui/features/protection/controller.js');
 
@@ -378,7 +379,7 @@ test('Android account places devices, plans, and renewal in the management group
 });
 
 test('VPN captures original egress before starting the full tunnel and rolls back failed sessions', () => {
-  const rust = read('src-tauri/src/service.rs');
+  const rust = read('src-tauri/src/settings.rs');
   const start = rust.indexOf('pub async fn vpn_start(');
   const startupHeader = rust.slice(start, rust.indexOf('let connection_result:', start));
   assert.ok(start > 0);

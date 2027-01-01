@@ -105,7 +105,8 @@ pub fn network_recover_blocking() -> Result<(), String> {
     {
         return Ok(());
     }
-    crate::vpn_engine::call(bymevpn_service::protocol::Command::NetworkRecover)?;
+    crate::vpn_engine::call(bymevpn_service::protocol::Command::NetworkRecover)?
+        .ok_or_else(crate::vpn_engine::service_unavailable)?;
     Ok(())
 }
 

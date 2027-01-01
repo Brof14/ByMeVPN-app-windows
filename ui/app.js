@@ -54,7 +54,9 @@ const catalogController = window.ByMeVPNCatalogController.create({
   renderServersList,
   updateVpnUi,
   subscriptionExpired,
-  storage: window.localStorage
+  storage: typeof localStorage !== 'undefined' ? localStorage : window.localStorage,
+  setTimeout,
+  clearTimeout
 });
 const PRICING_MATRIX = catalogController.pricingMatrix;
 

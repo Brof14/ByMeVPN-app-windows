@@ -2,6 +2,13 @@
 (function (root) {
   'use strict';
 
+  const PLAN_TYPES = Object.freeze({
+    month: Object.freeze({ sku: '1m', days: 30, months: 1 }),
+    quarter: Object.freeze({ sku: '3m', days: 90, months: 3 }),
+    half_year: Object.freeze({ sku: '6m', days: 180, months: 6 }),
+    year: Object.freeze({ sku: '12m', days: 360, months: 12 })
+  });
+
   function renewalStatus(value, text) {
     if (value === true) return {
       label: text('Автопродление включено', 'Auto-renewal enabled'),
@@ -50,7 +57,7 @@
     return text(`${price} / месяц`, `${price}/month`);
   }
 
-  function androidBestValuePlan(offers, verifiedPlanTypes) {
+  function androidBestValuePlan(offers, verifiedPlanTypes = PLAN_TYPES) {
     const codes = Object.keys(verifiedPlanTypes);
     const confirmed = codes.map(code => ({
       code,
@@ -90,6 +97,7 @@
   }
 
   root.ByMeVPNBillingPresentation = Object.freeze({
+    planTypes: PLAN_TYPES,
     renewalStatus,
     renewalPage,
     priceNoteForOffer,

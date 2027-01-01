@@ -99,20 +99,16 @@ fn main() {
                     }
                     // A failed status read is not a disconnect. Preserve the
                     // last confirmed tray/UI state until the service answers.
-                    if let Ok(metrics) = service::vpn_status(
-                        watchdog.clone(),
-                        watchdog.state::<service::AppState>(),
-                    )
-                    .await
+                    if let Ok(metrics) =
+                        service::vpn_status(watchdog.clone(), watchdog.state::<service::AppState>())
+                            .await
                     {
                         let connected = metrics.connected;
                         tray::set_connected(&watchdog, connected);
                         // The WebView owns bounded retry policy; tell it only about
                         // an authoritative connected -> disconnected transition.
-                        if crate::net_watch::should_emit_disconnect(
-                            previously_connected,
-                            connected,
-                        ) {
+                        if crate::net_watch::should_emit_disconnect(previously_connected, connected)
+                        {
                             let _ = watchdog.emit("vpn-watchdog-disconnected", ());
                         }
                         previously_connected = connected;

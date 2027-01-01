@@ -54,7 +54,8 @@ test('GeoIP and GeoSite are pinned to Android routing-data release and verified 
   assert.ok(pins.includes('ROUTING_DATA_RELEASE: &str = "202612290344"'));
   assert.ok(pins.includes('GEOIP_SHA256: &str = "ee2eef2e340ee28729eb2a81929e20fc4662a98151f893f1a04bf4b275606ffc"'));
   assert.ok(pins.includes('GEOSITE_SHA256: &str = "ec84273c9e8512618f0d0afd3b582034b35748b64d903990ba48eb7e9af694dd"'));
-  assert.ok(integrity.includes('verify_data_file_hash'));
+  assert.ok(integrity.includes('verify_pinned_file(&directory.join(GEOIP_FILE), GEOIP_SHA256)'));
+  assert.ok(integrity.includes('verify_pinned_file(&directory.join(GEOSITE_FILE), GEOSITE_SHA256)'));
   assert.ok(runtime.includes('Loyalsoldier/v2ray-rules-dat'));
 });
 

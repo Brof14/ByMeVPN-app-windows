@@ -152,6 +152,7 @@ fn main() {
             service::vpn_stop,
             service::vpn_status,
             service::vpn_health_report,
+            service::get_installation_seed,
             service::get_settings,
             service::save_setting,
             service::list_installed_apps,

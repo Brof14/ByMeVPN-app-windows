@@ -130,3 +130,26 @@ test('server selection keeps auto, mobile, desktop and country profiles distinct
     { code: 'FR', name: 'Франция', name_en: 'France' }, servers
   ), null);
 });
+
+
+test('subscription clock preserves unknown and expired states without mutating server data', () => {
+  const present = boot().ByMeVPNAccessPresentation;
+  const sub = { seconds_remaining: 120, _receivedAt: 1000 };
+  assert.equal(present.subscriptionRemaining(sub, 1000), 120);
+  assert.equal(present.subscriptionRemaining(sub, 31000), 90);
+  assert.equal(present.subscriptionRemaining(sub, 121000), 0);
+  assert.equal(present.subscriptionRemaining({ seconds_remaining: 0 }, 1000), null);
+  assert.equal(present.subscriptionExpired(sub, 121000), true);
+  assert.equal(sub.seconds_remaining, 120);
+});
+
+test('billing plan types are immutable, exact Android V2 SKU metadata', () => {
+  const types = boot().ByMeVPNBillingPresentation.planTypes;
+  assert.deepEqual(JSON.parse(JSON.stringify(types)), {
+    month: { sku: '1m', days: 30, months: 1 },
+    quarter: { sku: '3m', days: 90, months: 3 },
+    half_year: { sku: '6m', days: 180, months: 6 },
+    year: { sku: '12m', days: 360, months: 12 }
+  });
+  assert.equal(Object.isFrozen(types), true);
+});

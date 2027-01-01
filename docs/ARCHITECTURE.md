@@ -31,7 +31,14 @@
 ### Tauri / Rust
 
 - src-tauri/src/main.rs — запуск приложения, регистрация Tauri-команд, tray и native watchdog.
-- src-tauri/src/service.rs — API, аккаунт, подписки, платежи и координация VPN lifecycle. Файл остаётся крупным и требует дальнейшего разделения.
+- src-tauri/src/service.rs — общий API transport/session state, типы аккаунта, состояние приложения и фасад команд; предметные реализации вынесены в дочерние модули.
+- src-tauri/src/service/auth.rs — вход, Telegram/Google/email, восстановление сессии, удаление аккаунта и согласованный snapshot профиля.
+- src-tauri/src/service/catalog.rs — серверный каталог, RTT, тарифные планы, пробный доступ и устройства.
+- src-tauri/src/service/billing.rs — счета, подписки, автопродление, пробный период и пакеты белых списков.
+- src-tauri/src/service/tunnel.rs — запуск/остановка, проверка и восстановление VPN-туннеля, обработка смены сети и health report.
+- src-tauri/src/service/settings_store.rs — чтение и типизированное сохранение настроек; чистые defaults/validation находятся в src-tauri/src/settings.rs.
+- src-tauri/src/service/desktop.rs — автозапуск, окна, внешние ссылки и поддержка.
+- src-tauri/src/service/tests.rs — unit tests командного слоя; профиль аккаунта кэшируется через service/profile_cache.rs.
 - src-tauri/src/settings.rs — типизированные значения по умолчанию и валидация пользовательских настроек; модуль не зависит от Tauri runtime.
 - src-tauri/src/protection.rs — typed client для защищённой службы, включая Kill Switch.
 - src-tauri/src/net_watch.rs — read-only наблюдение за публичным маршрутом и команда best-effort проверки маршрута.
@@ -84,7 +91,7 @@ CI должен подтверждать синтаксис, тесты, сбо�
 ## Известная архитектурная работа
 
 - ui/app.js остаётся крупным orchestrator; feature controllers вынесены, но auth/commerce/VPN lifecycle не декомпозированы полностью на независимые feature entrypoints.
-- src-tauri/src/service.rs остаётся крупным координатором.
+- src-tauri/src/service.rs сохраняет общие API/session primitives и command exports; доменные реализации разделены на auth, catalog, billing, tunnel, settings_store и desktop. Его общую инфраструктуру следует держать компактной и покрывать интеграционными контрактами.
 - service/src/tunnel/config.rs содержит несколько связанных частей генерации конфигурации и должен быть разделён после фиксации fixture-тестов.
 - Единый shared source design tokens для Kotlin и CSS пока не генерируется автоматически: текущие значения синхронизированы и защищены contract test, но это не полноценная генерация из одного файла.
 - Полная UI-приёмка по эталонным скриншотам, DPI и аппаратным тестам ещё не выполнена.

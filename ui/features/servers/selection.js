@@ -2,12 +2,19 @@
 (function (root) {
   'use strict';
 
+  function automaticServerProtocolRank(server) {
+    const protocol = String(server?.protocol || '').toLowerCase();
+    const security = String(server?.security || '').toLowerCase();
+    // Measured latency dominates; prefer VLESS Reality when probes tie.
+    if (protocol === 'vless' && security === 'reality') return 0;
+    if (protocol === 'vless') return 1;
+    if (protocol === 'hysteria2' || protocol === 'hy2') return 2;
+    return 3;
+  }
+
   function create(options = {}) {
     const mobileProfile = options.mobileProfile || 'mobile';
-    const protocolRank = options.automaticServerProtocolRank;
-    if (typeof protocolRank !== 'function') {
-      throw new TypeError('automaticServerProtocolRank must be a function');
-    }
+    const protocolRank = automaticServerProtocolRank;
 
     function isMobileNode(server) {
       return String(server?.network || '').toLowerCase() === 'xhttp';
@@ -67,6 +74,7 @@
     }
 
     return Object.freeze({
+      automaticServerProtocolRank,
       isMobileNode,
       desktopServers,
       rankCandidates,
@@ -76,5 +84,5 @@
     });
   }
 
-  root.ByMeVPNServerSelection = Object.freeze({ create });
+  root.ByMeVPNServerSelection = Object.freeze({ create, automaticServerProtocolRank });
 })(window);

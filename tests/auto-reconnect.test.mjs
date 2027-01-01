@@ -115,7 +115,8 @@ test('the native watchdog signals a hidden window after a disconnected status', 
   assert.ok(main.includes('previously_connected,'));
   assert.ok(main.includes('if let Ok(metrics) = service::vpn_status'));
   assert.ok(!main.includes('unwrap_or(false);\n                    tray::set_connected(&watchdog, connected);\n                    if !connected'));
-  assert.ok(netWatch.includes('previous_connected && !current_connected'));
+  assert.match(netWatch, /previously_connected: bool, connected: bool/);
+  assert.ok(netWatch.includes('previously_connected && !connected'));
   assert.match(app, /listen\('vpn-watchdog-disconnected'/);
   assert.match(app, /if \(document\.hidden && state\.vpnConnected && !state\.connectionBusy\)/);
   assert.match(app, /void checkVpnStatus\(\)/);

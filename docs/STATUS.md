@@ -1,6 +1,6 @@
 # ByMeVPN Windows — implementation status
 
-**Updated:** 2026-12-30  
+**Updated:** 2027-01-01  
 **Source version:** 0.0.17  
 **Release classification:** Experimental candidate / draft prerelease only. **Not production-ready.**
 
@@ -14,17 +14,17 @@
 - Persisted Kill Switch preference separated from live WFP status; preference is applied before the next tunnel start.
 - Optional automatic reconnect, independent from launch-time auto-connect, with 1.5 / 3 / 6 / 12 / 20 second backoff and route-presence gating.
 - Android-aligned design tokens in `ui/styles/tokens.css`, consumed by shared base, parity and desktop styles.
-- Frontend boundaries now include an IPC bridge, state store, RU/EN/system localization, account snapshot, settings, protection, server latency, VPN health and automatic reconnect controllers. `ui/app.js` remains the application orchestrator; the refactor is partial, not complete.
+- Frontend boundaries include an IPC bridge, state store, RU/EN/system localization, account snapshot, settings, protection, server latency, VPN health and automatic reconnect controllers. `ui/app.js` remains the application orchestrator; auth/commerce/VPN lifecycle extraction is still partial.
+- Tauri command implementation is split into `service/auth.rs`, `catalog.rs`, `billing.rs`, `tunnel.rs`, `settings_store.rs` and `desktop.rs`; tests live in `service/tests.rs`. `service.rs` is the shared state/API layer and re-export facade.
 - CI contracts cover frontend behavior, settings validation, routing-data pins, installer packaging, service IPC and WFP self-tests.
 
 ## Current acceptance state
 
-- Source-level JavaScript checks and frontend contract tests: verified by the current CI run.
-- Windows service, IPC and WFP integration job: verified by CI.
-- Backend Rust unit tests: verified by CI.
-- Installer build, install/uninstall smoke test and runtime-hash publication: passed in CI run [#52779746041](https://github.com/Brof14/ByMeVPN-app-windows/actions/runs/52779746041).
-- Installer package: `ByMeVPN_0.0.17_x64-setup.exe`; SHA-256 verified against the included `SHA256SUMS.txt` file (34,517,762 bytes).
-- Authenticode: not tested in the pull-request build; signing is intentionally skipped when repository secrets are unavailable to PR workflows. The main-branch preview will report whether a certificate pair is configured.
+- Frontend syntax and contract suite: passed on the current modular-service candidate branch.
+- Windows service, IPC and WFP integration: passed on the preceding candidate commit, including WFP IPv4/IPv6 enforcement, named-pipe operations, engine integrity and uninstall cleanup. The current module-extraction head is being revalidated.
+- Backend Cargo check/unit tests and final installer build: pending on the current head; do not treat the previous installer artifact as the module-extraction build.
+- The previous CI installer was built from an earlier commit and is not the final candidate artifact.
+- Authenticode: not established by PR builds when repository certificate secrets are unavailable. A release must report whether signing was configured.
 - Real Windows 10/11 network acceptance: not completed.
 - Stable release approval: not granted.
 

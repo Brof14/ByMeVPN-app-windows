@@ -14,10 +14,10 @@
     const autoReconnectController = dependencies.autoReconnectController;
     const updateVpnUi = dependencies.updateVpnUi;
     const syncProfileButtons = dependencies.syncProfileButtons;
-    const profileCountryList = dependencies.countryProfiles;
-    const mobileProfile = dependencies.mobileProfile;
-    const selection = dependencies.selection;
-    const international = dependencies.translations;
+    const COUNTRY_PROFILES = dependencies.countryProfiles;
+    const MOBILE_PROFILE = dependencies.mobileProfile;
+    const serverSelection = dependencies.selection;
+    const I18N = dependencies.translations;
     const automaticServerSubtitle = dependencies.automaticServerSubtitle;
     const serverDisplayName = dependencies.serverDisplayName;
     const serverProtocolLabel = dependencies.serverProtocolLabel;

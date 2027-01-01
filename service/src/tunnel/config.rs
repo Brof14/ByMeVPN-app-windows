@@ -24,13 +24,8 @@ const RU_DOMAINS: [&str; 20] = [
     "geosite:category-ru",
     "geosite:category-gov-ru",
     "domain:ru",
-    "domain:su",
     "domain:xn--p1ai",
-    "domain:gosuslugi.ru",
-    "domain:yandex.net",
-    "domain:vk.com",
-    "domain:mail.ru",
-    "domain:mos.ru",
+    "domain:su",
     "domain:moscow",
     "domain:xn--80adxhks",
     "domain:xn--p1acf",
@@ -41,6 +36,11 @@ const RU_DOMAINS: [&str; 20] = [
     "domain:alfabank.com",
     "domain:moex.com",
     "domain:spbexchange.com",
+    "domain:gosuslugi.ru",
+    "domain:yandex.net",
+    "domain:vk.com",
+    "domain:mail.ru",
+    "domain:mos.ru",
 ];
 
 fn text<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
@@ -844,8 +844,16 @@ pub fn enforce_invariants(config: &Value) -> Result<(), String> {
             return Err(broken());
         }
     }
-    if settings["autoSystemWfpBlockLeak"].as_array().is_none() {
-        return Err(broken());
+    let leak_protection = settings["autoSystemWfpBlockLeak"]
+        .as_array()
+        .ok_or_else(broken)?;
+    // These are mandatory safety controls, not optional performance flags:
+    // DNS must not escape the TUN and traffic rejected by a misconfigured TUN
+    // must not fall through to a physical adapter.
+    for required in ["dns", "misconfigtun"] {
+        if !leak_protection.iter().any(|entry| entry == required) {
+            return Err(broken());
+        }
     }
 
     let outbounds = config["outbounds"].as_array().ok_or_else(broken)?;
@@ -875,32 +883,6 @@ mod tests {
           "uuid":"11111111-1111-4111-8111-111111111111", "security":"reality",
           "server_name":"example.com", "public_key":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
           "short_id":"0123456789abcdef", "network":"tcp"})
-    }
-
-    #[test]
-    fn direct_russian_financial_domains_match_android() {
-        let config = build_tun_config_ext(&session(), true, "none", "cloudflare").unwrap();
-        let direct_rule = config["routing"]["rules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|rule| rule["outboundTag"] == "direct" && rule["domain"].is_array())
-            .expect("direct domain routing rule");
-        let domains = direct_rule["domain"].as_array().unwrap();
-        for domain in [
-            "domain:moscow",
-            "domain:xn--80adxhks",
-            "domain:xn--p1acf",
-            "domain:sberbank.com",
-            "domain:tinkoff.com",
-            "domain:tbank.tech",
-            "domain:vtb.com",
-            "domain:alfabank.com",
-            "domain:moex.com",
-            "domain:spbexchange.com",
-        ] {
-            assert!(domains.contains(&json!(domain)), "missing {domain}");
-        }
     }
 
     #[test]
@@ -938,6 +920,24 @@ mod tests {
             result["outbounds"][0]["streamSettings"]["security"],
             "reality"
         );
+    }
+
+    #[test]
+    fn refuses_tun_configs_without_both_dns_and_misconfig_leak_protections() {
+        let config = build_tun_config(&session()).unwrap();
+        assert!(enforce_tun_invariants(&config).is_ok());
+
+        for required in ["dns", "misconfigtun"] {
+            let mut unsafe_config = config.clone();
+            let rules = unsafe_config["inbounds"][0]["settings"]["autoSystemWfpBlockLeak"]
+                .as_array_mut()
+                .unwrap();
+            rules.retain(|entry| entry != required);
+            assert!(
+                enforce_tun_invariants(&unsafe_config).is_err(),
+                "TUN config must retain the {required} WFP leak protection"
+            );
+        }
     }
 
     #[test]
@@ -1703,6 +1703,27 @@ mod tests {
             rule["network"] == "udp" && rule["port"] == "443"
         })
         .is_none());
+    }
+
+    #[test]
+    fn russian_direct_domains_match_the_android_financial_and_country_list() {
+        for domain in [
+            "domain:sberbank.com",
+            "domain:tinkoff.com",
+            "domain:tbank.tech",
+            "domain:vtb.com",
+            "domain:alfabank.com",
+            "domain:moex.com",
+            "domain:spbexchange.com",
+            "domain:moscow",
+            "domain:xn--80adxhks",
+            "domain:xn--p1acf",
+        ] {
+            assert!(
+                RU_DOMAINS.contains(&domain),
+                "missing Android direct route: {domain}"
+            );
+        }
     }
 
     #[test]

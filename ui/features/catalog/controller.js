@@ -100,7 +100,7 @@ async function loadAvailableServersOnce(options, epoch) {
 }
 
 function clearServerCatalogRetry() {
-  if (serverCatalogRetryTimer !== null) clearTimeout(serverCatalogRetryTimer);
+  if (serverCatalogRetryTimer !== null) clearTimeoutFn(serverCatalogRetryTimer);
   serverCatalogRetryTimer = null;
   serverCatalogRetryAttempt = 0;
   serverCatalogRetryOwner = null;
@@ -129,7 +129,7 @@ function scheduleServerCatalogRetry(epoch, accountId) {
   const delay = SERVER_CATALOG_RETRY_DELAYS_MS[serverCatalogRetryAttempt];
   if (delay === undefined) return;
   serverCatalogRetryAttempt += 1;
-  serverCatalogRetryTimer = setTimeout(async () => {
+  serverCatalogRetryTimer = setTimeoutFn(async () => {
     serverCatalogRetryTimer = null;
     if (!canRetryServerCatalog(epoch, accountId)) {
       clearServerCatalogRetry();
@@ -207,7 +207,7 @@ async function fetchServerCatalog(epoch, { forceProbe = false } = {}) {
       const raw = String(typeof error === 'string' ? error : error?.message || '');
       const retryable = /HTTP (?:429|5\d\d)|timeout|истекло время ожидания|не удалось установить защищённое TLS-соединение|ошибка сетевого обмена|не удалось связаться с ByMeVPN API/i.test(raw);
       if (attempt !== 0 || !retryable) throw error;
-      await new Promise(resolve => setTimeout(resolve, 500));
+      await new Promise(resolve => setTimeoutFn(resolve, 500));
       if (epoch !== state.sessionEpoch) return null;
     }
   }

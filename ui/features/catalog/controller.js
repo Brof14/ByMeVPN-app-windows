@@ -18,11 +18,6 @@
     const setTimeoutFn = dependencies.setTimeout || root.setTimeout.bind(root);
     const clearTimeoutFn = dependencies.clearTimeout || root.clearTimeout.bind(root);
     const SERVER_CATALOG_RETRY_DELAYS_MS = [8_000, 30_000];
-    const SERVER_CATALOG_CACHE_KEY = 'bymevpn.server-catalog.v1';
-    const SERVER_CATALOG_FIELDS = [
-      'name', 'name_en', 'country', 'country_en', 'country_code', 'city', 'city_en', 'flag',
-      'protocol', 'security'
-    ];
     const VERIFIED_PLAN_TYPES = root.ByMeVPNBillingPresentation.planTypes;
     const PRICING_MATRIX = { 2: {}, 5: {}, 10: {} };
     let serverCatalogInFlight = null;
@@ -247,7 +242,7 @@ function serverCatalogErrorMessage(error) {
 }
 
 // Exact Android V2 device-scoped SKUs are defined by the billing domain module.
-const VERIFIED_PLAN_TYPES = window.ByMeVPNBillingPresentation.planTypes;
+const VERIFIED_PLAN_TYPES = root.ByMeVPNBillingPresentation.planTypes;
 
 async function loadPricingCatalog() {
   const epoch = state.sessionEpoch;

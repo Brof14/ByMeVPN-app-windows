@@ -59,6 +59,7 @@ const catalogController = window.ByMeVPNCatalogController.create({
   clearTimeout
 });
 const PRICING_MATRIX = catalogController.pricingMatrix;
+const VERIFIED_PLAN_TYPES = window.ByMeVPNBillingPresentation.planTypes;
 
 // Kept as wrappers for existing screen handlers; all stateful catalog behavior
 // lives in the feature controller.
@@ -102,10 +103,16 @@ function pricingCatalogErrorMessage(error) {
   return catalogController.pricingCatalogErrorMessage(error);
 }
 
-Object.defineProperty(window, 'serverCatalogRetryTimer', {
+Object.defineProperty(globalThis, 'serverCatalogRetryTimer', {
   configurable: true,
   get: () => catalogController.serverCatalogRetryTimer
 });
+if (window !== globalThis) {
+  Object.defineProperty(window, 'serverCatalogRetryTimer', {
+    configurable: true,
+    get: () => catalogController.serverCatalogRetryTimer
+  });
+}
 
 // Translations Dictionary (RU / EN)
 const I18N = window.ByMeVPNI18N;

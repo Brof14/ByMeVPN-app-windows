@@ -26,7 +26,7 @@
 - ui/features/access/presentation.js — home/trial access presentation и чистый расчёт remaining seconds/expiry; таймеры и обновления account snapshot остаются в app orchestrator.
 - ui/features/protection/controller.js и settings/controller.js — Kill Switch/WFP presentation и сохранение пользовательских настроек.
 - ui/features/catalog/controller.js — authenticated server catalog, safe local cache, bounded retry, exact Android V2 pricing catalog и device-scoped price matrix.
-- ui/features/servers/latency-presentation.js, servers/presentation.js и servers/selection.js — отображение RTT, протокола/транспорта, безопасных подписей и выбор серверов/профилей.
+- ui/features/servers/latency-presentation.js, servers/presentation.js, servers/selection.js и servers/list-controller.js — отображение RTT, протокола/транспорта, безопасных подписей, выбор профилей, список серверов, смена активного сервера и automatic failover.
 - ui/features/vpn/health-controller.js и auto-reconnect.js — наблюдение за состоянием туннеля и ограниченная Android-совместимая политика повторного подключения.
 - ui/features/winter/winter.js — отдельный сезонный слой, не участвующий в VPN lifecycle.
 - ui/features/update/controller.js — in-app update state, проверка версии, native progress events, handoff и отображение подтверждённого результата установки.

@@ -189,7 +189,8 @@ test('catalogue latency is painted from the catalogue response itself', () => {
   // JSON and renders synchronously.
   assert.doesNotMatch(frontend, /setupServerLatencyListener/);
   assert.doesNotMatch(frontend, /server-latency-update/);
-  assert.match(frontend, /const rtt = Number\(server\?\.rtt_ms\) \|\| 0;/);
+  const latencyPresentation = read('ui/features/servers/latency-presentation.js');
+  assert.match(latencyPresentation, /const rtt = Number\(server\?\.rtt_ms\) \|\| 0;/);
   assert.match(frontend, /serverLatencyPresentation/);
 });
 

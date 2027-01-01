@@ -22,6 +22,7 @@
 - ui/core/state.js — единый state store с отдельными областями состояния аккаунта, VPN, подписки и UI.
 - ui/core/i18n.js — RU/EN/system локализация и строки интерфейса.
 - ui/features/access/presentation.js и account/snapshot-controller.js — представление доступа и согласованное обновление снимка аккаунта.
+- ui/features/billing/presentation.js — чистые RU/EN view models автопродления, цены за 30 дней и состояния каталога тарифов; без DOM и Tauri calls.
 - ui/features/protection/controller.js и settings/controller.js — Kill Switch/WFP presentation и сохранение пользовательских настроек.
 - ui/features/servers/latency-presentation.js — отображение измерений серверов.
 - ui/features/vpn/health-controller.js и auto-reconnect.js — наблюдение за состоянием туннеля и ограниченная Android-совместимая политика повторного подключения.

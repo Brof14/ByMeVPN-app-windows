@@ -273,8 +273,12 @@ test('routing databases are pinned to the same immutable release as Android', ()
   assert.match(pins, /ROUTING_DATA_RELEASE: &str = "202612290344"/);
   assert.match(pins, /GEOIP_SHA256: &str = "ee2eef2e340ee28729eb2a81929e20fc4662a98151f893f1a04bf4b275606ffc"/);
   assert.match(pins, /GEOSITE_SHA256: &str = "ec84273c9e8512618f0d0afd3b582034b35748b64d903990ba48eb7e9af694dd"/);
-  assert.match(setup, /Install-PinnedRoutingData "geoip\.dat" \$expectedGeoipHash/);
-  assert.match(setup, /Install-PinnedRoutingData "geosite\.dat" \$expectedGeositeHash/);
+  assert.match(setup, /\$routingDataRelease = Get-PinnedValue "ROUTING_DATA_RELEASE"/);
+  assert.match(setup, /Name = "geoip\.dat"; Pin = "GEOIP_SHA256"/);
+  assert.match(setup, /Name = "geosite\.dat"; Pin = "GEOSITE_SHA256"/);
+  assert.match(setup, /Verify-FileHash \$target \$expectedHash/);
+  assert.match(setup, /Verify-FileHash \$temporary \$expectedHash/);
+  assert.match(setup, /Loyalsoldier\/v2ray-rules-dat\/releases\/download\/\$routingDataRelease/);
   assert.match(integrity, /verify_pinned_file\(&directory\.join\(GEOIP_FILE\), GEOIP_SHA256\)/);
   assert.match(integrity, /verify_pinned_file\(&directory\.join\(GEOSITE_FILE\), GEOSITE_SHA256\)/);
 });

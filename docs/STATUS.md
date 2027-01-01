@@ -14,7 +14,7 @@
 - Persisted Kill Switch preference separated from live WFP status; preference is applied before the next tunnel start.
 - Optional automatic reconnect, independent from launch-time auto-connect, with 1.5 / 3 / 6 / 12 / 20 second backoff and route-presence gating.
 - Android-aligned design tokens in `ui/styles/tokens.css`, consumed by shared base, parity and desktop styles.
-- Frontend boundaries include an IPC bridge, state store, RU/EN/system localization, account snapshot, settings, protection, server latency/selection, access/billing view models and a pure subscription-expiry clock, plus VPN health and automatic reconnect controllers. `ui/app.js` remains the application orchestrator; auth/commerce/VPN lifecycle extraction is still partial.
+- Frontend boundaries include an IPC bridge, state store, RU/EN/system localization, account snapshot, settings, protection, server latency/selection, access/billing view models, a pure subscription-expiry clock, VPN health/auto-reconnect and the dedicated native update lifecycle controller. `ui/app.js` remains the application orchestrator; auth/commerce/VPN lifecycle extraction is still partial.
 - Tauri command implementation is split into `service/auth.rs`, `catalog.rs`, `billing.rs`, `tunnel.rs`, `settings_store.rs` and `desktop.rs`; tests live in `service/tests.rs`. `service.rs` is the shared state/API layer and re-export facade.
 - The 900-line Xray configuration regression suite is isolated in `service/src/tunnel/config/tests.rs`; production config builders remain separate from test fixtures.
 - CI contracts cover frontend behavior, settings validation, routing-data pins, installer packaging, service IPC and WFP self-tests.

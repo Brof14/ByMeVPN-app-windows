@@ -82,7 +82,7 @@ fn main() {
             });
             // Keep tray state and public-route observations current.
             // The native watchdog never creates a new VPN session; a confirmed
-            // drop is retried by the user-configured UI policy.
+            // drop is retried by the user's bounded auto-reconnect preference.
             let watchdog = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut interval = tokio::time::interval(std::time::Duration::from_secs(5));
@@ -99,21 +99,24 @@ fn main() {
                     }
                     // A failed status read is not a disconnect. Preserve the
                     // last confirmed tray/UI state until the service answers.
-                    let Ok(metrics) = service::vpn_status(
+                    if let Ok(metrics) = service::vpn_status(
                         watchdog.clone(),
                         watchdog.state::<service::AppState>(),
                     )
-                    .await else {
-                        continue;
-                    };
-                    let connected = metrics.connected;
-                    tray::set_connected(&watchdog, connected);
-                    // The WebView owns bounded retry policy; tell it only about
-                    // an authoritative connected -> disconnected transition.
-                    if previously_connected && !connected {
-                        let _ = watchdog.emit("vpn-watchdog-disconnected", ());
+                    .await
+                    {
+                        let connected = metrics.connected;
+                        tray::set_connected(&watchdog, connected);
+                        // The WebView owns bounded retry policy; tell it only about
+                        // an authoritative connected -> disconnected transition.
+                        if crate::net_watch::should_emit_disconnect(
+                            previously_connected,
+                            connected,
+                        ) {
+                            let _ = watchdog.emit("vpn-watchdog-disconnected", ());
+                        }
+                        previously_connected = connected;
                     }
-                    previously_connected = connected;
                 }
             });
             Ok(())

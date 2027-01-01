@@ -51,7 +51,7 @@
 - service/src/protocol.rs и service/src/ipc/ — ограниченный типизированный IPC.
 - service/src/runtime.rs — исполнение команд службы.
 - service/src/tunnel/engine.rs — запуск, проверка и остановка VPN engine.
-- service/src/tunnel/config.rs — генерация и валидация Xray-конфигурации, DNS, RU/LAN и split-tunneling rules.
+- service/src/tunnel/config.rs — production-код генерации и валидации Xray-конфигурации, DNS, RU/LAN и split-tunneling rules; большой набор fixtures и regression cases вынесен в service/src/tunnel/config/tests.rs.
 - service/src/tunnel/pins.rs — SHA-256 pins Xray, Wintun, GeoIP и GeoSite.
 - service/src/tunnel/integrity.rs — проверка бинарных компонентов и routing databases.
 - service/src/killswitch/ и service/src/wfp.rs — план фильтров и WFP operations.

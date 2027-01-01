@@ -655,4 +655,5 @@ pub(crate) use billing::*;
 pub(crate) use catalog::*;
 pub(crate) use desktop::*;
 pub(crate) use settings_store::*;
+pub use tunnel::select_fastest_server_latency;
 pub(crate) use tunnel::*;

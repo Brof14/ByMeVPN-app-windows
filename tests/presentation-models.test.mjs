@@ -154,3 +154,27 @@ test('billing plan types are immutable, exact Android V2 SKU metadata', () => {
   });
   assert.equal(Object.isFrozen(types), true);
 });
+
+
+test('server display and automatic labels follow language without exposing host details', () => {
+  const present = boot().ByMeVPNServerPresentation;
+  const text = (ru, en) => en;
+  assert.equal(present.displayName({ code: 'auto' }, 'en', text), 'Automatic');
+  assert.equal(present.displayName({
+    code: 'de-1', profile: 'country', name: 'Германия', name_en: 'Germany'
+  }, 'en', text), 'Germany');
+  assert.equal(present.displayName({
+    code: 'de-1', name: 'Берлин', name_en: 'Berlin', country_en: 'Germany'
+  }, 'en', text), 'Berlin');
+  assert.equal(present.displayName({
+    code: 'de-1', name: 'de.example.net'
+  }, 'ru', text), 'de.example.net');
+  assert.equal(present.modeHint('mobile', 'mobile', text), 'For phone tethering');
+  assert.equal(present.modeHint('auto', 'mobile', text), 'Fastest right now');
+  assert.equal(present.automaticSubtitle(
+    { code: 'auto' }, false, null, { name: 'de.example.net', ping: 21 }, text
+  ), 'We will choose a server');
+  assert.equal(present.automaticSubtitle(
+    { code: 'auto' }, true, { country: 'Germany' }, { rtt_ms: 18 }, text
+  ), 'Selected server: Germany · 18 ms');
+});

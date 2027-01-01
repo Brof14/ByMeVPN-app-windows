@@ -1,4 +1,3 @@
-use super::*;
 use super::auth::device_is_current;
 use super::billing::{
     confirm_renewal_activation, confirm_renewal_cancellation, payment_url_is_allowed,
@@ -6,6 +5,7 @@ use super::billing::{
 };
 use super::catalog::{mobile_catalog_plans, server_array};
 use super::desktop::support_mailto;
+use super::*;
 
 use super::*;
 
@@ -17,9 +17,7 @@ fn renewal_changes_are_accepted_only_with_explicit_server_confirmation() {
     assert!(!renewal_can_enable(&json!({"can_enable": false})).unwrap());
     assert!(renewal_can_enable(&json!({"can_enable": 1})).is_err());
     assert!(confirm_renewal_activation(&json!({"enabled": true, "auto_renew": true})).is_ok());
-    assert!(
-        confirm_renewal_activation(&json!({"enabled": true, "auto_renew": false})).is_err()
-    );
+    assert!(confirm_renewal_activation(&json!({"enabled": true, "auto_renew": false})).is_err());
     assert!(confirm_renewal_cancellation(
         &json!({"cancelled": true, "auto_renew": false, "paid_access_preserved": true})
     )

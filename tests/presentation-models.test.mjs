@@ -167,8 +167,11 @@ test('server display and automatic labels follow language without exposing host 
     code: 'de-1', name: 'Берлин', name_en: 'Berlin', country_en: 'Germany'
   }, 'en', text), 'Berlin');
   assert.equal(present.displayName({
-    code: 'de-1', name: 'de.example.net'
-  }, 'ru', text), 'de.example.net');
+    code: 'de-1', name: 'de.example.net', country: 'Германия'
+  }, 'ru', text), 'Германия');
+  assert.equal(present.automaticSubtitle(
+    { code: 'auto' }, true, { country: 'de.example.net' }, null, text
+  ), 'We will choose a server');
   assert.equal(present.modeHint('mobile', 'mobile', text), 'For phone tethering');
   assert.equal(present.modeHint('auto', 'mobile', text), 'Fastest right now');
   assert.equal(present.automaticSubtitle(

@@ -111,17 +111,7 @@ test('server labels expose protocol/transport clearly without leaking hostnames 
 
 
 test('server selection keeps auto, mobile, desktop and country profiles distinct', () => {
-  const select = boot().ByMeVPNServerSelection.create({
-    mobileProfile: 'mobile',
-    automaticServerProtocolRank: server => {
-      const protocol = String(server?.protocol || '').toLowerCase();
-      const security = String(server?.security || '').toLowerCase();
-      if (protocol === 'vless' && security === 'reality') return 0;
-      if (protocol === 'vless') return 1;
-      if (protocol === 'hysteria2' || protocol === 'hy2') return 2;
-      return 3;
-    }
-  });
+  const select = boot().ByMeVPNServerSelection.create({ mobileProfile: 'mobile' });
   const servers = [
     { country_code: 'DE', name: 'de-fast', network: 'tcp', ping: 45 },
     { country_code: 'DE', name: 'de-reality', network: 'tcp', protocol: 'vless', security: 'reality', ping: 45 },

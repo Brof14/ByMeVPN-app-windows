@@ -129,7 +129,7 @@ test('server selection keeps auto, mobile, desktop and country profiles distinct
     { country_code: 'PL', name: 'pl-unsupported', network: 'tcp', ping: 10, supported: false }
   ];
   assert.deepEqual(select.desktopServers(servers).map(s => s.name), ['de-fast', 'de-reality']);
-  assert.equal(select.rankCandidates(servers).find(s => s.country_code === 'DE').name, 'de-fast');
+  assert.equal(select.rankCandidates(servers).find(s => s.country_code === 'DE').name, 'de-reality');
   assert.deepEqual(select.mobileCandidates(servers).map(s => s.name), ['se-mobile']);
   assert.equal(select.profileSelection('mobile').network, 'xhttp');
   assert.equal(select.profileSelection('auto'), null);

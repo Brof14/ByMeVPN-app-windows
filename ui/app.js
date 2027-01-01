@@ -2414,41 +2414,13 @@ function updateUserUi() {
 }
 
 function renewalStatusPresentation(value) {
-  if (value === true) return {
-    label: uiText('Автопродление включено', 'Auto-renewal enabled'),
-    short: uiText('Включено', 'Enabled'),
-    badgeClass: 'badge-auto-renew'
-  };
-  if (value === false) return {
-    label: uiText('Автопродление отключено', 'Auto-renewal disabled'),
-    short: uiText('Отключено', 'Disabled'),
-    badgeClass: 'renewal-status-neutral'
-  };
-  // Unknown is not an error, a failed payment, or proof of disabled renewal.
-  return {
-    label: uiText('Информация об автопродлении недоступна',
-      'Auto-renewal information unavailable'),
-    short: uiText('Информация недоступна', 'Information unavailable'),
-    badgeClass: 'renewal-status-neutral'
-  };
+  return window.ByMeVPNBillingPresentation.renewalStatus(value, uiText);
 }
 
 function renewalPagePresentation(checked, refreshing, enabled, canEnable) {
-  const status = refreshing ? uiText('Проверяем…', 'Checking…')
-    : !checked ? uiText('Не удалось проверить', 'Could not check')
-      : enabled === true ? uiText('Включено', 'On')
-        : enabled === false ? uiText('Отключено', 'Off')
-          : uiText('Не удалось проверить', 'Could not check');
-  return {
-    statusLine: `${uiText('Статус:', 'Status:')} ${status}`,
-    showCancel: checked && enabled === true,
-    showEnable: checked && enabled === false && canEnable === true,
-    showTelegram: false,
-    showPricing: checked && enabled === false && canEnable === false,
-    showSavedMethodHint: checked && enabled === false && canEnable === false,
-    refreshLabel: refreshing ? uiText('Обновляем…', 'Refreshing…')
-      : uiText('Обновить статус', 'Refresh status')
-  };
+  return window.ByMeVPNBillingPresentation.renewalPage(
+    checked, refreshing, enabled, canEnable, uiText
+  );
 }
 
 function updateRenewalUi() {
@@ -2869,40 +2841,15 @@ function escapeHtml(str) {
 
 // Pricing Matrix UI Calculation
 function priceNoteForOffer(code, offer) {
-  if (!offer || !Number.isFinite(offer.price) || offer.price <= 0 || !Number.isFinite(offer.days) || offer.days <= 0) return uiText('Тариф пока недоступен', 'Plan unavailable');
-  // Android displays the server-confirmed price per 30 days, rounded up.
-  const monthly = Math.ceil(offer.price * 30 / offer.days);
-  const price = uiText(`${monthly} ₽`, `${monthly} RUB`);
-  if (code === 'month') return uiText(`${price} за месяц`, `${price} per month`);
-  return uiText(`${price} / месяц`, `${price}/month`);
+  return window.ByMeVPNBillingPresentation.priceNoteForOffer(code, offer, uiText);
 }
 
 function androidBestValuePlan(offers) {
-  const codes = Object.keys(VERIFIED_PLAN_TYPES);
-  const confirmed = codes.map(code => ({ code, offer: offers?.[code], terms: VERIFIED_PLAN_TYPES[code] }));
-  if (confirmed.some(({ offer, terms }) => !offer || !Number.isSafeInteger(offer.price) || offer.price <= 0 || offer.days !== terms.days)) return null;
-  return confirmed.reduce((best, current) =>
-    current.offer.price / current.terms.days < best.offer.price / best.terms.days ? current : best
-  ).code;
+  return window.ByMeVPNBillingPresentation.androidBestValuePlan(offers, VERIFIED_PLAN_TYPES);
 }
 
 function pricingCatalogPresentation(appState, offers) {
-  if (appState.pricingLoading) {
-    return {
-      message: appState.catalogReady
-        ? uiText('Обновляем цены…', 'Updating prices…')
-        : uiText('Загружаем тарифы…', 'Loading plans…'),
-      retry: false
-    };
-  }
-  if (appState.pricingLoadError) return { message: appState.pricingLoadError, retry: true };
-  if (!appState.catalogReady || !Object.keys(offers || {}).length) {
-    return {
-      message: uiText('Тарифы для выбранного числа устройств пока недоступны.', 'Plans for the selected number of devices are not available yet.'),
-      retry: true
-    };
-  }
-  return { message: '', retry: false };
+  return window.ByMeVPNBillingPresentation.pricingCatalog(appState, offers, uiText);
 }
 
 function updatePricingMatrixUi() {

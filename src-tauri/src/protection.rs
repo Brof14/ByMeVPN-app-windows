@@ -95,9 +95,8 @@ pub fn network_recover_blocking() -> Result<(), String> {
     // A window startup is not evidence that the tunnel is stale. Ask the
     // service first and leave a connected or repairing service-owned tunnel
     // untouched; only recover routes when the authoritative state is idle.
-    let status = crate::vpn_engine::request_blocking(bymevpn_service::protocol::Command::Status)
-        .map_err(|problem| problem.to_string())?
-        .ok_or_else(crate::vpn_engine::service_unavailable)?;
+    let status = crate::vpn_engine::status_blocking()
+        .map_err(|problem| problem.to_string())?;
     if status.vpn.connected
         || matches!(
             status.vpn.state.as_str(),
@@ -106,8 +105,7 @@ pub fn network_recover_blocking() -> Result<(), String> {
     {
         return Ok(());
     }
-    crate::vpn_engine::request_blocking(bymevpn_service::protocol::Command::NetworkRecover)
-        .map_err(|problem| problem.to_string())?;
+    crate::vpn_engine::call(bymevpn_service::protocol::Command::NetworkRecover)?;
     Ok(())
 }
 

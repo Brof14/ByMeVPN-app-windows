@@ -2970,16 +2970,7 @@ function syncProfileButtons() {
 }
 
 function modeHintText() {
-  const code = state.selectedServer?.code;
-  // One short line: a sentence that explains how the mode works belongs in the
-  // picker, not under the name of the server in the dock.
-  if (code === MOBILE_PROFILE) {
-    return uiText('Для раздачи с телефона', 'For phone tethering');
-  }
-  if (code === 'auto') {
-    return uiText('Ближайший по скорости', 'Fastest right now');
-  }
-  return uiText('Постоянный сервер', 'Fixed server');
+  return window.ByMeVPNServerPresentation.modeHint(state.selectedServer?.code, MOBILE_PROFILE, uiText);
 }
 
 function countryProfileServer(profile) {
@@ -2988,15 +2979,7 @@ function countryProfileServer(profile) {
 
 // Render Servers
 function serverDisplayName(server) {
-  if (!server || server.code === 'auto') return uiText('Автоматически', 'Automatic');
-  // A country row is labelled by its country, never by a node name.
-  if (server.profile === 'country') {
-    return (effectiveLanguage() === 'en' ? server.name_en : server.name) || server.code;
-  }
-  if (effectiveLanguage() !== 'en') return server.name || server.code;
-  if (server.name_en && server.name_en !== server.country_en) return server.name_en;
-  const country = server.country_en || server.name || server.code;
-  return server.city_en ? country + ' • ' + server.city_en : country;
+  return window.ByMeVPNServerPresentation.displayName(server, effectiveLanguage(), uiText);
 }
 
 function serverProtocolLabel(server) {
@@ -3012,18 +2995,13 @@ function friendlyServerLabel(value) {
 }
 
 function automaticServerSubtitle() {
-  // Only the automatic mode owns this line: while a country or the mobile mode
-  // is chosen, the auto card must not claim the node that choice picked.
-  const autoChosen = state.selectedServer.code === 'auto';
-  const rawName = !autoChosen ? ''
-    : String(state.vpnConnected
-      ? (state.metrics?.server_name || '')
-      : (state.autoSelectedServer?.name || '')).trim();
-  const selectedName = friendlyServerLabel(rawName) || (state.vpnConnected && state.selectedServer.code === 'auto' ? String(state.metrics?.country || '').trim() : '');
-  if (!selectedName) return uiText('Подберём сервер', 'We will choose a server');
-  const ping = Number(state.autoSelectedServer?.ping) || Number(state.autoSelectedServer?.rtt_ms) || 0;
-  const suffix = Number.isFinite(ping) && ping > 0 ? ` · ${ping} ms` : '';
-  return uiText(`Выбран сервер: ${selectedName}${suffix}`, `Selected server: ${selectedName}${suffix}`);
+  return window.ByMeVPNServerPresentation.automaticSubtitle(
+    state.selectedServer,
+    state.vpnConnected,
+    state.metrics,
+    state.autoSelectedServer,
+    uiText
+  );
 }
 
 function serverLatencyPresentation(server) {

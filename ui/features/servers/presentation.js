@@ -30,9 +30,43 @@
     return raw;
   }
 
+  function modeHint(code, mobileProfile, text) {
+    if (code === mobileProfile) return text('Для раздачи с телефона', 'For phone tethering');
+    if (code === 'auto') return text('Ближайший по скорости', 'Fastest right now');
+    return text('Постоянный сервер', 'Fixed server');
+  }
+
+  function displayName(server, language, text) {
+    if (!server || server.code === 'auto') return text('Автоматически', 'Automatic');
+    if (server.profile === 'country') {
+      return (language === 'en' ? server.name_en : server.name) || server.code;
+    }
+    if (language !== 'en') return server.name || server.code;
+    if (server.name_en && server.name_en !== server.country_en) return server.name_en;
+    const country = server.country_en || server.name || server.code;
+    return server.city_en ? country + ' • ' + server.city_en : country;
+  }
+
+  function automaticSubtitle(selectedServer, vpnConnected, metrics, autoSelectedServer, text) {
+    const autoChosen = selectedServer?.code === 'auto';
+    const rawName = !autoChosen ? ''
+      : String(vpnConnected
+        ? (metrics?.server_name || '')
+        : (autoSelectedServer?.name || '')).trim();
+    const selectedName = friendlyLabel(rawName) ||
+      (vpnConnected && selectedServer?.code === 'auto' ? String(metrics?.country || '').trim() : '');
+    if (!selectedName) return text('Подберём сервер', 'We will choose a server');
+    const ping = Number(autoSelectedServer?.ping) || Number(autoSelectedServer?.rtt_ms) || 0;
+    const suffix = Number.isFinite(ping) && ping > 0 ? ` · ${ping} ms` : '';
+    return text(`Выбран сервер: ${selectedName}${suffix}`, `Selected server: ${selectedName}${suffix}`);
+  }
+
   root.ByMeVPNServerPresentation = Object.freeze({
     protocolLabel,
     transportLabel,
-    friendlyLabel
+    friendlyLabel,
+    modeHint,
+    displayName,
+    automaticSubtitle
   });
 })(window);

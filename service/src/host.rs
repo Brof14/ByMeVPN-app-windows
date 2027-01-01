@@ -854,17 +854,16 @@ fn probe_addr(address: SocketAddr) -> String {
     }
 }
 
-/// Exercises the full IPC command path against the running service.
-///
-/// Arms the real plan, confirms the kernel reports the expected filters,
-/// then disarms. The armed window is a few hundred milliseconds and is always
-/// cleaned up, even on failure.
+/// Exercises the typed IPC path and proves Kill Switch fails closed when no
+/// real tunnel is active. The dedicated --wfp-selftest separately installs,
+/// enumerates, verifies and removes real kernel filters; this test must never
+/// block the CI machine's network without a running tunnel.
 pub fn ipc_selftest() -> Result<Vec<String>, String> {
     let mut report = Vec::new();
     let mut client = ServiceClient::connect().map_err(|error| error.to_string())?;
-    let status = client.status().map_err(|error| error.to_string())?;
-    report.push(format!("version={}", status.service_version));
-    report.push(format!("initial_state={}", status.kill_switch.state));
+    let initial = client.status().map_err(|error| error.to_string())?;
+    report.push(format!("version={}", initial.service_version));
+    report.push(format!("initial_state={}", initial.kill_switch.state));
 
     let endpoint = client
         .call(Command::EndpointSet {
@@ -872,40 +871,55 @@ pub fn ipc_selftest() -> Result<Vec<String>, String> {
             port: 443,
         })
         .map_err(|error| format!("endpoint: {error}"))?;
-    if let Some(status) = &endpoint {
-        report.push(format!(
-            "endpoint_addresses={}",
-            status.network.endpoint_addresses
-        ));
-    }
+    let endpoint_addresses = endpoint
+        .as_ref()
+        .map(|status| status.network.endpoint_addresses)
+        .unwrap_or_default();
+    report.push(format!("endpoint_addresses={endpoint_addresses}"));
 
-    let armed = client
+    // An endpoint address alone is not proof of an active TUN. Enabling must
+    // be rejected until Tunnel::start has prepared and verified a real tunnel.
+    let rejected = client
         .call(Command::KillSwitchSet { enabled: true })
-        .map_err(|error| format!("arm: {error}"))?;
-    let armed_state = armed
+        .is_err();
+    let after_rejection = client.status().map_err(|error| error.to_string())?;
+    let still_disabled = after_rejection.kill_switch.state == "disabled"
+        && !after_rejection.kill_switch.requested
+        && after_rejection.filters.installed == 0;
+    report.push(format!(
+        "arm_without_tunnel_refused={rejected} still_disabled={still_disabled}"
+    ));
+
+    // Keep cleanup idempotent and verify the IPC command can release any stale
+    // owned filters from a previous test/installation.
+    let disarmed = client
+        .call(Command::KillSwitchSet { enabled: false })
+        .map_err(|error| format!("disarm: {error}"))?;
+    let after = disarmed
         .as_ref()
         .map(|status| status.kill_switch.state.clone())
         .unwrap_or_default();
-    let verified = armed
-        .as_ref()
-        .map(|status| status.filters.verified)
-        .unwrap_or(false);
-    report.push(format!("armed_state={armed_state} verified={verified}"));
-
-    let disarmed = client.call(Command::KillSwitchSet { enabled: false });
-    let after = disarmed
-        .as_ref()
-        .ok()
-        .and_then(|status| status.clone())
-        .map(|status| status.kill_switch.state)
-        .unwrap_or_default();
     report.push(format!("after_disable={after}"));
 
-    if armed_state != "active" || !verified {
-        return Err("kill switch did not verify".to_string());
+    // EndpointSet is part of this test's setup, not persistent service state.
+    // Clear it and confirm no remote address exception survives the self-test.
+    let cleared = client
+        .call(Command::EndpointClear)
+        .map_err(|error| format!("endpoint cleanup: {error}"))?;
+    let endpoint_clean = cleared
+        .as_ref()
+        .map(|status| !status.network.endpoint_configured && status.network.endpoint_addresses == 0)
+        .unwrap_or(false);
+    report.push(format!("endpoint_cleared={endpoint_clean}"));
+
+    if !rejected || !still_disabled {
+        return Err("Kill Switch was not safely refused without an active VPN tunnel".to_string());
     }
     if after != "disabled" {
-        return Err("kill switch did not disable".to_string());
+        return Err("Kill Switch did not remain disabled after cleanup".to_string());
+    }
+    if !endpoint_clean {
+        return Err("The IPC selftest left an endpoint exception behind".to_string());
     }
     Ok(report)
 }

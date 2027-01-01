@@ -6,6 +6,7 @@ import { createContext, runInContext } from 'node:vm';
 const accessSource = readFileSync(new URL('../ui/features/access/presentation.js', import.meta.url), 'utf8');
 const billingSource = readFileSync(new URL('../ui/features/billing/presentation.js', import.meta.url), 'utf8');
 const latencySource = readFileSync(new URL('../ui/features/servers/latency-presentation.js', import.meta.url), 'utf8');
+const serverPresentationSource = readFileSync(new URL('../ui/features/servers/presentation.js', import.meta.url), 'utf8');
 const translate = (ru, en) => ru;
 const expired = subscription => subscription?.status === 'expired';
 
@@ -14,6 +15,7 @@ function boot() {
   runInContext(accessSource, context);
   runInContext(billingSource, context);
   runInContext(latencySource, context);
+  runInContext(serverPresentationSource, context);
   return context.window;
 }
 
@@ -91,4 +93,16 @@ test('billing presentation requires a complete server-confirmed plan set for bes
   assert.equal(present.androidBestValuePlan({ month: full.month }, types), null);
   assert.equal(present.priceNoteForOffer('year', { price: 991, days: 450 }, translate), '67 ₽ / месяц');
   assert.equal(present.pricingCatalog({ pricingLoading: true, catalogReady: false }, {}, translate).retry, false);
+});
+
+
+test('server labels expose protocol/transport clearly without leaking hostnames or endpoints', () => {
+  const present = boot().ByMeVPNServerPresentation;
+  assert.equal(present.protocolLabel({ protocol: 'vless', security: 'reality' }), 'VLESS Reality');
+  assert.equal(present.protocolLabel({ protocol: 'hysteria2', security: 'tls' }), 'Hysteria 2');
+  assert.equal(present.transportLabel({ network: 'grpc' }), 'gRPC');
+  assert.equal(present.transportLabel({ network: 'tcp' }), 'TCP');
+  assert.equal(present.friendlyLabel('Germany'), 'Germany');
+  assert.equal(present.friendlyLabel('de.example.com'), '');
+  assert.equal(present.friendlyLabel('192.0.2.1:443'), '');
 });

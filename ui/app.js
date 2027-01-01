@@ -2943,8 +2943,7 @@ const COUNTRY_PROFILES = [
 ];
 
 const serverSelection = window.ByMeVPNServerSelection.create({
-  mobileProfile: MOBILE_PROFILE,
-  automaticServerProtocolRank
+  mobileProfile: MOBILE_PROFILE
 });
 
 function isMobileNode(server) {
@@ -3237,15 +3236,7 @@ async function selectServer(server) {
 }
 
 function automaticServerProtocolRank(server) {
-  const protocol = String(server?.protocol || '').toLowerCase();
-  const security = String(server?.security || '').toLowerCase();
-  // When no latency result exists yet, prefer Windows' best-supported
-  // transport instead of an arbitrary catalog entry. Measured latency still
-  // dominates this tie-break.
-  if (protocol === 'vless' && security === 'reality') return 0;
-  if (protocol === 'vless') return 1;
-  if (protocol === 'hysteria2' || protocol === 'hy2') return 2;
-  return 3;
+  return serverSelection.automaticServerProtocolRank(server);
 }
 
 function automaticServerCandidates(servers) {

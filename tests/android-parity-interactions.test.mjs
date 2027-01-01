@@ -290,7 +290,7 @@ test('Android system locale resolves English variants and defaults to Russian ot
     assert.equal(app.eval('effectiveLanguage()'), expected, 'locale ' + locale);
     assert.equal(app.eval("uiText('Привет', 'Hello')"), expected === 'en' ? 'Hello' : 'Привет');
   }
-  assert.match(read('src-tauri/src/service.rs'), /"language": "system"/);
+  assert.match(read('src-tauri/src/settings.rs'), /"language": "system"/);
   assert.match(read('ui/index.html'), /data-lang="system"/);
 });
 

@@ -13,7 +13,7 @@
 - Auto-reconnect is a separate preference from launch-time auto-connect. It uses a bounded retry schedule and checks for a public route before attempting a new session.
 - Xray, Wintun, GeoIP and GeoSite are verified against pinned SHA-256 values before use.
 - Windows RU direct-route entries include the current Android financial-service domains.
-- Frontend state, localization, pricing terms, server profile selection, subscription/trial/renewal presentation and reconnect policy now have separate modules. The main UI orchestrator and several native Rust modules are still large.
+- Frontend state, localization, server profile selection, subscription/account presentation, settings, protection, latency, VPN health and reconnect policy have separate modules. Tauri command implementations are separated into auth/session, catalog, billing, tunnel, settings persistence and desktop modules. The main UI orchestrator and Windows tunnel configuration remain substantial files.
 
 These are source and CI observations, not proof of leak-free traffic on user machines.
 

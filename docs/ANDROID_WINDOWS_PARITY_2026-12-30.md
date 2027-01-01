@@ -58,7 +58,7 @@ The token check is source-level. It does not claim screenshot-level or pixel-lev
 ## Still not accepted
 
 - Full feature-by-feature parity across all Android screens and edge states.
-- Complete frontend and Rust module decomposition.
+- Full feature-level decomposition of `ui/app.js` remains open; Tauri command logic has been split into auth, catalogue, billing, tunnel, settings and desktop modules.
 - Generated shared Kotlin/CSS token source.
 - Windows 10/11 physical acceptance for IPv4/IPv6, DNS, sleep/resume, adapter handover, WFP Kill Switch, 100 cycles and 24-hour soak.
 - Publicly trusted Authenticode signing.
@@ -67,4 +67,4 @@ The production release gate remains NO-GO until the required evidence exists.
 
 ## Frontend module boundaries
 
-The Windows UI uses a single state store and IPC bridge, RU/EN/system localization, and isolated controllers for account snapshots, settings, protection, server latency, VPN health, automatic reconnect and seasonal presentation. `ui/app.js` remains the DOM and native-command orchestrator; its full auth/commerce/VPN lifecycle decomposition is still open. Android-aligned design tokens are maintained in `ui/styles/tokens.css` and consumed by the base and layout stylesheets.
+The Windows UI uses a single state store and IPC bridge, RU/EN/system localization, and isolated controllers for account snapshots, settings, protection, server latency, VPN health, automatic reconnect and seasonal presentation. `ui/app.js` remains the DOM and native-command orchestrator; its full auth/commerce/VPN lifecycle decomposition is still open. The Tauri command layer has separate modules for auth/session, catalog, billing, settings persistence, tunnel lifecycle and desktop integration, with shared infrastructure and re-exports in `service.rs`. Android-aligned design tokens are maintained in `ui/styles/tokens.css` and consumed by the base and layout stylesheets.
